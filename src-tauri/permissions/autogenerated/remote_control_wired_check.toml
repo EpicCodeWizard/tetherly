@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remote-control-wired-check"
+description = "Enables the remote_control_wired_check command without any pre-configured scope."
+commands.allow = ["remote_control_wired_check"]
+
+[[permission]]
+identifier = "deny-remote-control-wired-check"
+description = "Denies the remote_control_wired_check command without any pre-configured scope."
+commands.deny = ["remote_control_wired_check"]

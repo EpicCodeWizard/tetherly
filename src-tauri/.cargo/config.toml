@@ -1,0 +1,4 @@
+# x86-64-v2 (SSE4.2, POPCNT; any x86-64 CPU from about 2009 on). Scoped to the x86_64 target only, so
+# the i686 build keeps the default i686 target CPU.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-cpu=x86-64-v2"]

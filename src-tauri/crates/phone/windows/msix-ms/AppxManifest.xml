@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  EXPERIMENT (dev machine only, not shippable): present a Microsoft publisher
+  identity (publisher hash 8wekyb3d8bbwe) + the phone capabilities Phone Link
+  declares, to test whether PhoneLineTransportDevice.RegisterApp's 22H2+ runtime
+  gate is publisher-based (spoofable in dev mode) or signature/license-based
+  (not). A different Name avoids clobbering the real Phone Link package.
+  Register with:  Add-AppxPackage -Register msix-ms\AppxManifest.xml
+  Run via alias:  hfpms.exe   (starts tetherly.exe)
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  IgnorableNamespaces="uap uap3 rescap desktop">
+
+  <Identity Name="Microsoft.YourPhoneHfpTest"
+            Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+            Version="1.0.0.0"
+            ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>YourPhone HFP Test</DisplayName>
+    <PublisherDisplayName>Microsoft Corporation</PublisherDisplayName>
+    <Logo>logo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26200.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="phoneLineTransportManagement" />
+    <DeviceCapability Name="bluetooth" />
+  </Capabilities>
+
+  <Applications>
+    <Application Id="hfpms"
+                 Executable="tetherly.exe"
+                 EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+          DisplayName="YourPhone HFP Test"
+          Description="RegisterApp gate experiment"
+          BackgroundColor="transparent"
+          Square150x150Logo="logo.png"
+          Square44x44Logo="logo.png">
+      </uap:VisualElements>
+      <Extensions>
+        <uap3:Extension Category="windows.appExecutionAlias"
+                        Executable="tetherly.exe"
+                        EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="hfpms.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

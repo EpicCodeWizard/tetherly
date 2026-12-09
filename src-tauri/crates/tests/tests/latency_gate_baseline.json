@@ -1,0 +1,468 @@
+{
+  "alone": {
+    "camera": {
+      "au to decode thread": {
+        "p50_us": 1,
+        "p99_us": 5,
+        "seconds": 15
+      },
+      "boundary wait": {
+        "p50_us": 2,
+        "p99_us": 9,
+        "seconds": 15
+      },
+      "decode completion": {
+        "p50_us": 1249,
+        "p99_us": 1439,
+        "seconds": 15
+      },
+      "dma cpu": {
+        "p50_us": 345,
+        "p99_us": 518,
+        "seconds": 15
+      },
+      "dma gpu": {
+        "p50_us": 316,
+        "p99_us": 444,
+        "seconds": 15
+      },
+      "first byte to publish": {
+        "p50_us": 1835,
+        "p99_us": 2316,
+        "seconds": 15
+      },
+      "last byte to publish": {
+        "p50_us": 1835,
+        "p99_us": 2316,
+        "seconds": 15
+      },
+      "map": {
+        "p50_us": 105,
+        "p99_us": 519,
+        "seconds": 15
+      },
+      "map to published ds": {
+        "p50_us": 346,
+        "p99_us": 519,
+        "seconds": 15
+      },
+      "parse and decode submit": {
+        "p50_us": 62,
+        "p99_us": 220,
+        "seconds": 15
+      },
+      "recv first to last byte": {
+        "p50_us": 0,
+        "p99_us": 0,
+        "seconds": 15
+      },
+      "submit to mapper": {
+        "p50_us": 15,
+        "p99_us": 142,
+        "seconds": 15
+      }
+    },
+    "microphone": {
+      "capture to publish": {
+        "p50_us": 2669,
+        "p99_us": 2689,
+        "seconds": 17
+      },
+      "receive to publish": {
+        "p50_us": 0,
+        "p99_us": 1,
+        "seconds": 17
+      },
+      "usb and usbmuxd": {
+        "p50_us": 0,
+        "p99_us": 2,
+        "seconds": 17
+      }
+    },
+    "screen-mirror": {
+      "annexb": {
+        "p50_us": 0,
+        "p99_us": 0,
+        "seconds": 16
+      },
+      "assemble": {
+        "p50_us": 3,
+        "p99_us": 8,
+        "seconds": 16
+      },
+      "copy enqueue": {
+        "p50_us": 66,
+        "p99_us": 218,
+        "seconds": 16
+      },
+      "copy gpu": {
+        "p50_us": 82,
+        "p99_us": 206,
+        "seconds": 16
+      },
+      "decode": {
+        "p50_us": 2098,
+        "p99_us": 3445,
+        "seconds": 16
+      },
+      "frame interval": {
+        "p50_us": 17507,
+        "p99_us": 32949,
+        "seconds": 16
+      },
+      "handoff": {
+        "p50_us": 33,
+        "p99_us": 161,
+        "seconds": 16
+      },
+      "last byte to flip": {
+        "p50_us": 2515,
+        "p99_us": 3929,
+        "seconds": 16
+      },
+      "map": {
+        "p50_us": 149,
+        "p99_us": 303,
+        "seconds": 16
+      },
+      "parse and submit": {
+        "p50_us": 55,
+        "p99_us": 122,
+        "seconds": 16
+      },
+      "present call": {
+        "p50_us": 480,
+        "p99_us": 737,
+        "seconds": 16
+      },
+      "present to flip": {
+        "p50_us": 411,
+        "p99_us": 871,
+        "seconds": 16
+      },
+      "receiver": {
+        "p50_us": 2899,
+        "p99_us": 4063,
+        "seconds": 16
+      }
+    }
+  },
+  "together": {
+    "camera": {
+      "au to decode thread": {
+        "p50_us": 1,
+        "p99_us": 4,
+        "seconds": 14
+      },
+      "boundary wait": {
+        "p50_us": 2,
+        "p99_us": 7,
+        "seconds": 14
+      },
+      "decode completion": {
+        "p50_us": 1248,
+        "p99_us": 3193,
+        "seconds": 14
+      },
+      "dma cpu": {
+        "p50_us": 289,
+        "p99_us": 543,
+        "seconds": 14
+      },
+      "dma gpu": {
+        "p50_us": 279,
+        "p99_us": 422,
+        "seconds": 14
+      },
+      "first byte to publish": {
+        "p50_us": 1843,
+        "p99_us": 3823,
+        "seconds": 14
+      },
+      "last byte to publish": {
+        "p50_us": 1843,
+        "p99_us": 3823,
+        "seconds": 14
+      },
+      "map": {
+        "p50_us": 174,
+        "p99_us": 446,
+        "seconds": 14
+      },
+      "map to published ds": {
+        "p50_us": 290,
+        "p99_us": 544,
+        "seconds": 14
+      },
+      "parse and decode submit": {
+        "p50_us": 62,
+        "p99_us": 114,
+        "seconds": 14
+      },
+      "recv first to last byte": {
+        "p50_us": 0,
+        "p99_us": 0,
+        "seconds": 14
+      },
+      "submit to mapper": {
+        "p50_us": 18,
+        "p99_us": 161,
+        "seconds": 14
+      }
+    },
+    "microphone": {
+      "capture to publish": {
+        "p50_us": 2669,
+        "p99_us": 2681,
+        "seconds": 16
+      },
+      "receive to publish": {
+        "p50_us": 0,
+        "p99_us": 1,
+        "seconds": 16
+      },
+      "usb and usbmuxd": {
+        "p50_us": 0,
+        "p99_us": 0,
+        "seconds": 16
+      }
+    },
+    "screen-mirror": {
+      "annexb": {
+        "p50_us": 0,
+        "p99_us": 0,
+        "seconds": 16
+      },
+      "assemble": {
+        "p50_us": 3,
+        "p99_us": 8,
+        "seconds": 16
+      },
+      "copy enqueue": {
+        "p50_us": 90,
+        "p99_us": 163,
+        "seconds": 16
+      },
+      "copy gpu": {
+        "p50_us": 84,
+        "p99_us": 151,
+        "seconds": 16
+      },
+      "decode": {
+        "p50_us": 2161,
+        "p99_us": 3997,
+        "seconds": 16
+      },
+      "frame interval": {
+        "p50_us": 17466,
+        "p99_us": 33287,
+        "seconds": 16
+      },
+      "handoff": {
+        "p50_us": 38,
+        "p99_us": 417,
+        "seconds": 16
+      },
+      "last byte to flip": {
+        "p50_us": 2553,
+        "p99_us": 4513,
+        "seconds": 16
+      },
+      "map": {
+        "p50_us": 97,
+        "p99_us": 182,
+        "seconds": 16
+      },
+      "parse and submit": {
+        "p50_us": 54,
+        "p99_us": 124,
+        "seconds": 16
+      },
+      "present call": {
+        "p50_us": 458,
+        "p99_us": 701,
+        "seconds": 16
+      },
+      "present to flip": {
+        "p50_us": 473,
+        "p99_us": 860,
+        "seconds": 16
+      },
+      "receiver": {
+        "p50_us": 2969,
+        "p99_us": 4909,
+        "seconds": 16
+      }
+    }
+  },
+  "together-files": {
+    "camera": {
+      "au to decode thread": {
+        "p50_us": 1,
+        "p99_us": 2,
+        "seconds": 14
+      },
+      "boundary wait": {
+        "p50_us": 2,
+        "p99_us": 7,
+        "seconds": 14
+      },
+      "decode completion": {
+        "p50_us": 1257,
+        "p99_us": 3093,
+        "seconds": 14
+      },
+      "dma cpu": {
+        "p50_us": 301,
+        "p99_us": 554,
+        "seconds": 14
+      },
+      "dma gpu": {
+        "p50_us": 289,
+        "p99_us": 405,
+        "seconds": 14
+      },
+      "first byte to publish": {
+        "p50_us": 1850,
+        "p99_us": 4800,
+        "seconds": 14
+      },
+      "last byte to publish": {
+        "p50_us": 1850,
+        "p99_us": 4800,
+        "seconds": 14
+      },
+      "map": {
+        "p50_us": 152,
+        "p99_us": 462,
+        "seconds": 14
+      },
+      "map to published ds": {
+        "p50_us": 303,
+        "p99_us": 556,
+        "seconds": 14
+      },
+      "parse and decode submit": {
+        "p50_us": 96,
+        "p99_us": 143,
+        "seconds": 14
+      },
+      "recv first to last byte": {
+        "p50_us": 0,
+        "p99_us": 0,
+        "seconds": 14
+      },
+      "submit to mapper": {
+        "p50_us": 17,
+        "p99_us": 3925,
+        "seconds": 14
+      }
+    },
+    "files": {
+      "device read": {
+        "p50_us": 189,
+        "p99_us": 6162,
+        "seconds": 16
+      },
+      "device write": {
+        "p50_us": 1181,
+        "p99_us": 2259,
+        "seconds": 16
+      },
+      "first byte": {
+        "p50_us": 2851,
+        "p99_us": 6231,
+        "seconds": 16
+      },
+      "read wait": {
+        "p50_us": 236,
+        "p99_us": 6231,
+        "seconds": 16
+      }
+    },
+    "microphone": {
+      "capture to publish": {
+        "p50_us": 2671,
+        "p99_us": 2673,
+        "seconds": 17
+      },
+      "receive to publish": {
+        "p50_us": 1,
+        "p99_us": 2,
+        "seconds": 17
+      },
+      "usb and usbmuxd": {
+        "p50_us": 0,
+        "p99_us": 0,
+        "seconds": 17
+      }
+    },
+    "screen-mirror": {
+      "annexb": {
+        "p50_us": 0,
+        "p99_us": 0,
+        "seconds": 16
+      },
+      "assemble": {
+        "p50_us": 4,
+        "p99_us": 8,
+        "seconds": 16
+      },
+      "copy enqueue": {
+        "p50_us": 121,
+        "p99_us": 201,
+        "seconds": 16
+      },
+      "copy gpu": {
+        "p50_us": 111,
+        "p99_us": 168,
+        "seconds": 16
+      },
+      "decode": {
+        "p50_us": 2130,
+        "p99_us": 4434,
+        "seconds": 16
+      },
+      "frame interval": {
+        "p50_us": 17508,
+        "p99_us": 33287,
+        "seconds": 16
+      },
+      "handoff": {
+        "p50_us": 24,
+        "p99_us": 737,
+        "seconds": 16
+      },
+      "last byte to flip": {
+        "p50_us": 2594,
+        "p99_us": 5028,
+        "seconds": 16
+      },
+      "map": {
+        "p50_us": 146,
+        "p99_us": 218,
+        "seconds": 16
+      },
+      "parse and submit": {
+        "p50_us": 83,
+        "p99_us": 129,
+        "seconds": 16
+      },
+      "present call": {
+        "p50_us": 509,
+        "p99_us": 888,
+        "seconds": 16
+      },
+      "present to flip": {
+        "p50_us": 324,
+        "p99_us": 750,
+        "seconds": 16
+      },
+      "receiver": {
+        "p50_us": 3058,
+        "p99_us": 5353,
+        "seconds": 16
+      }
+    }
+  }
+}

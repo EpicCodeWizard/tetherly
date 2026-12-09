@@ -1,0 +1,62 @@
+[package]
+name = "camera-windows"
+version = "0.1.0"
+edition = "2024"
+description = "camera (Windows side)"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+tetherly-windows = { path = "../../windows" }
+logging = { path = "../../logging" }
+camera-ios = { path = "../ios" }
+camera_ipc = { package = "camera-ipc", path = "ipc" }
+usb = { path = "../../usb" }
+h264-config = { path = "../../h264-config" }
+gpu = { path = "../../gpu" }
+datalink = { path = "../../datalink" }
+tokio = { version = "1", default-features = false, features = ["io-util", "sync", "time", "rt"] }
+clap = { version = "4", features = ["derive"] }
+# Named by the code that `#[implement]` and `#[interface]` generate.
+windows-core.workspace = true
+
+[dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Networking_WinSock",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Performance",
+    "Win32_System_Power",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_Services",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_Media_DirectShow",
+    "Win32_Media_KernelStreaming",
+    "Win32_Media_MediaFoundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Media",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Shell",
+    "Win32_Storage_FileSystem",
+]
+
+[features]

@@ -1,0 +1,17 @@
+[package]
+name = "photos-ios"
+version = "0.1.0"
+edition = "2021"
+description = "photos (phone side protocol): the \"photos\" data link service's framing and request/reply connection"
+
+[lib]
+name = "photos_ios"
+path = "src/lib.rs"
+
+[dependencies]
+datalink = { path = "../../datalink" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "io-util", "macros", "sync", "time"] }
+
+[dev-dependencies]
+datalink = { path = "../../datalink", features = ["test-harness"] }

@@ -1,0 +1,13 @@
+[package]
+name = "h264-config"
+version = "0.1.0"
+edition = "2024"
+description = "H.264 parameter sets, slice headers and access units, GPU-agnostic"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+
+[features]
+

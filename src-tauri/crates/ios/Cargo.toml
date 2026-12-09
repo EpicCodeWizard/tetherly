@@ -1,0 +1,27 @@
+[package]
+name = "tetherly-ios"
+version = "0.1.0"
+# 2024 as the old device-status crate (let chains, tail-expression scopes).
+edition = "2024"
+description = "Phone status: battery, charging, thermal, clock, device info (lockdown, Bluetooth LE, app)"
+
+[lib]
+name = "tetherly_ios"
+path = "src/lib.rs"
+
+[dependencies]
+tetherly-windows = { path = "../windows" }
+logging = { path = "../logging" }
+usb = { path = "../usb" }
+datalink = { path = "../datalink" }
+bluetooth = { path = "../bluetooth" }
+anyhow = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4", features = ["derive"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "signal", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+
+[features]

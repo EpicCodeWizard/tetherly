@@ -1,0 +1,65 @@
+[package]
+name = "phone-windows"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "MIT OR Apache-2.0"
+description = "phone (Windows side): HFP call control (HF role) for iPhone; call audio stays on the phone"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+tetherly-windows = { path = "../../windows" }
+logging = { path = "../../logging" }
+phone-ios = { path = "../ios" }
+bluetooth = { path = "../../bluetooth" }
+thiserror = "2"
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+
+# Windows call APIs for the built-in-stack backend (`builtin` feature)
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+optional = true
+features = [
+    "Foundation",
+    "Foundation_Collections",
+    "ApplicationModel",
+    "Management_Deployment",
+    "ApplicationModel_Calls",
+    "Devices_Bluetooth",
+    "Devices_Bluetooth_Rfcomm",
+    "Devices_Enumeration",
+    "Networking",
+    "Networking_Sockets",
+    "Storage_Streams",
+    "Media_Devices",
+    "System_Profile",
+    "Win32_Foundation",
+    "Win32_System_WinRT",
+    "Win32_System_Threading",
+    "Win32_Networking_WinSock",
+    "Win32_Devices_Bluetooth",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[target.'cfg(windows)'.dependencies.windows-core]
+version = "0.62"
+optional = true
+
+[target.'cfg(windows)'.dependencies.windows-future]
+version = "0.3"
+optional = true
+
+[features]
+# on so the app always gets the real backend
+default = ["builtin"]
+# built-in Windows stack backend (RFCOMM-AT call control)
+builtin = ["dep:windows", "dep:windows-core", "dep:windows-future"]
+
+[lints.rust]
+unsafe_code = "allow"

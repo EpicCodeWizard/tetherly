@@ -1,0 +1,36 @@
+
+.version 7.0
+.target sm_70
+.address_size 64
+
+.visible .entry cf_idle_yield(
+    .param .u64 cf_y_duration_ns,
+    .param .u32 cf_y_sleep_ns,
+    .param .u64 cf_y_flag
+)
+{
+    .reg .pred %p<4>;
+    .reg .b32 %r<6>;
+    .reg .b64 %rd<6>;
+
+    ld.param.u64 %rd1, [cf_y_duration_ns];
+    ld.param.u32 %r1, [cf_y_sleep_ns];
+    ld.param.u64 %rd5, [cf_y_flag];
+    mov.u64 %rd2, %globaltimer;
+    add.u64 %rd3, %rd2, %rd1;
+    mov.u32 %r2, 0;
+    mov.u32 %r3, 2000000;
+$Y_loop:
+    ld.volatile.global.u32 %r4, [%rd5];
+    setp.ne.u32 %p3, %r4, 0;
+    @%p3 bra $Y_done;
+    nanosleep.u32 %r1;
+    add.u32 %r2, %r2, 1;
+    setp.ge.u32 %p2, %r2, %r3;
+    @%p2 bra $Y_done;
+    mov.u64 %rd4, %globaltimer;
+    setp.lt.u64 %p1, %rd4, %rd3;
+    @%p1 bra $Y_loop;
+$Y_done:
+    ret;
+}

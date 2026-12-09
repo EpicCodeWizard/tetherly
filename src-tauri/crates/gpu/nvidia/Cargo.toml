@@ -1,0 +1,24 @@
+[package]
+name = "gpu-nvidia"
+version = "0.1.0"
+edition = "2021"
+description = "NVIDIA: one CUDA context, keepalive, NVDEC and CUVID"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+h264-config = { path = "../../h264-config" }
+gpu-core = { path = "../core" }
+tetherly-windows = { path = "../../windows" }
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_System_LibraryLoader",
+    "Win32_Security",
+    "Win32_System_Threading",
+]

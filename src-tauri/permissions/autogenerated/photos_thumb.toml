@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-photos-thumb"
+description = "Enables the photos_thumb command without any pre-configured scope."
+commands.allow = ["photos_thumb"]
+
+[[permission]]
+identifier = "deny-photos-thumb"
+description = "Denies the photos_thumb command without any pre-configured scope."
+commands.deny = ["photos_thumb"]

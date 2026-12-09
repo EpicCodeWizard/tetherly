@@ -1,0 +1,13 @@
+[package]
+name = "gpu-intel"
+version = "0.1.0"
+edition = "2021"
+description = "Intel Quick Sync Video (oneVPL) backend (not implemented yet)"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+gpu-core = { path = "../core" }
+
+[features]

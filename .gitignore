@@ -1,0 +1,33 @@
+# build output
+target/
+node_modules/
+dist/
+/release/
+/src-tauri/bundle-staging/
+*.log
+*.pdb
+
+# hidden files, except the ones the build needs
+.*
+!.gitignore
+!.gitattributes
+!.editorconfig
+!.cargo/
+!.github/
+
+# notes
+*.md
+!README.md
+!LICENSE.md
+!CHANGELOG.md
+!CONTRIBUTING.md
+!SECURITY.md
+!**/third_party/**/*.md
+
+# old crates kept only for reference during the restructure, and all local notes
+src-tauri/crates/_old/
+docs/
+# WSL helper tools (device-status's usbip/WSL scripts), local only
+**/wsl/
+/src-tauri/resources/ios/*.ipa
+/src-tauri/resources/ios/*.ipa.json

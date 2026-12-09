@@ -1,0 +1,40 @@
+[package]
+name = "sideload"
+version = "0.1.0"
+edition = "2021"
+description = "Setup steps that put the Tetherly iPhone app on a phone with Impactor's libraries: Apple ID sign-in, anisette, signing, USB install, refresh"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+# Impactor v2.7.2 at one exact commit. plume_core is replaced by the vendored copy (workspace [patch]).
+plume_core = { git = "https://github.com/claration/Impactor", rev = "b13d99559febd63e3710dfdd0ef8cdd78d10ae13" }
+plume_utils = { git = "https://github.com/claration/Impactor", rev = "b13d99559febd63e3710dfdd0ef8cdd78d10ae13" }
+omnisette = { git = "https://github.com/claration/Impactor", rev = "b13d99559febd63e3710dfdd0ef8cdd78d10ae13", features = ["remote-anisette-v3"] }
+# the same idevice commit and features as Impactor's workspace, so the graph holds one copy
+idevice = { git = "https://github.com/jkcoxson/idevice", rev = "5171e34e3a236842af1160a84d955d037ddca3af", default-features = false, features = ["full", "ring"] }
+usb = { path = "../usb" }
+ipa-stamp = { path = "../ipa-stamp" }
+linkprobe = { path = "../linkprobe" }
+tokio = { version = "1", features = ["rt", "sync", "time", "macros", "fs", "net"] }
+tokio-util = "0.7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+plist = "1.8"
+zip = "8.6"
+chrono = { version = "0.4", default-features = false, features = ["std", "serde", "clock"] }
+regex = "1.11"
+sha2 = "0.10"
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Foundation",
+  "Win32_Security_Credentials",
+  "Win32_Security_Cryptography",
+  "Win32_System_SystemInformation",
+]
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt", "macros", "time"] }

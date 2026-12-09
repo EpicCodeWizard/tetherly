@@ -1,0 +1,59 @@
+[package]
+name = "clipboard-windows"
+version = "0.1.0"
+edition = "2024"
+description = "clipboard (Windows side): ClipBridge clipboard capture and restore, controller and api::run"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+tetherly-windows = { path = "../../windows" }
+logging = { path = "../../logging" }
+clipboard-ios = { path = "../ios" }
+image-utils = { path = "../../image-utils", features = ["clipboard"] }
+usb = { path = "../../usb" }
+bytes = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros", "fs", "signal"] }
+tokio-util = { version = "0.7", features = ["io"] }
+url = "2"
+# Named by the code that `#[implement]` generates.
+windows-core = "0.62"
+
+[dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_Networking_WinSock",
+  "Win32_Security",
+  "Win32_Security_Cryptography",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Console",
+  "Win32_System_DataExchange",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
+  "Win32_System_Registry",
+  "Win32_System_Services",
+  "Win32_System_SystemServices",
+  "Win32_System_Threading",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+  "Win32_UI_WindowsAndMessaging",
+]
+
+[dev-dependencies]
+tempfile = "3"
+
+[features]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-profile-for-current-network"
+description = "Enables the profile_for_current_network command without any pre-configured scope."
+commands.allow = ["profile_for_current_network"]
+
+[[permission]]
+identifier = "deny-profile-for-current-network"
+description = "Denies the profile_for_current_network command without any pre-configured scope."
+commands.deny = ["profile_for_current_network"]

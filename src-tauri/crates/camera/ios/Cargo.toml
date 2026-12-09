@@ -1,0 +1,25 @@
+[package]
+name = "camera-ios"
+version = "0.1.0"
+edition = "2024"
+description = "camera (phone side)"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+tetherly-windows = { path = "../../windows" }
+logging = { path = "../../logging" }
+h264-config = { path = "../../h264-config" }
+camera_ipc = { package = "camera-ipc", path = "../windows/ipc" }
+
+[dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Memory",
+    "Win32_System_Threading",
+]
+
+[features]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sideload-refresh-app"
+description = "Enables the sideload_refresh_app command without any pre-configured scope."
+commands.allow = ["sideload_refresh_app"]
+
+[[permission]]
+identifier = "deny-sideload-refresh-app"
+description = "Denies the sideload_refresh_app command without any pre-configured scope."
+commands.deny = ["sideload_refresh_app"]

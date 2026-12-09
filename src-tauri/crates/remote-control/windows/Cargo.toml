@@ -1,0 +1,52 @@
+[package]
+name = "remote-control-windows"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "remote-control (Windows side): Windows input to the phone, as a BLE HID peripheral (HOGP) or over the cable through Apple's developer HID service"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+tetherly-windows = { path = "../../windows" }
+logging = { path = "../../logging" }
+bluetooth = { path = "../../bluetooth" }
+clap = { version = "4", features = ["derive"] }
+thiserror = "2"
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+simple-easing = "1"
+tracing = "0.1"
+serde_json = "1"
+usb = { path = "../../usb" }
+# Impactor's (and sideload's) idevice commit, so the graph holds one copy: lockdown tunnel,
+# userspace TCP/IP, RemoteXPC, AMFI and the image mounter for wired control
+idevice = { git = "https://github.com/jkcoxson/idevice", rev = "5171e34e3a236842af1160a84d955d037ddca3af", default-features = false, features = ["ring", "amfi", "core_device_proxy", "mobile_image_mounter", "rsd", "tss", "tunnel_tcp_stack", "usbmuxd", "xpc"] }
+plist = "1"
+uuid = { version = "1", features = ["v4"] }
+flate2 = "1"
+tokio-util = "0.7"
+
+# the coordinator loop; WinRT work runs on its own MTA threads
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros", "signal"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Input",
+    "Win32_UI_Input_KeyboardAndMouse",
+] }
+
+[dev-dependencies]
+proptest = "1"
+
+[features]

@@ -1,0 +1,29 @@
+[package]
+name = "image-utils"
+version = "0.1.0"
+edition = "2021"
+description = "Image conversion: photos, PNG, DIB, the native imaging bundle"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+tetherly-windows = { path = "../windows" }
+logging = { path = "../logging" }
+flate2 = { version = "1", optional = true }
+# Inflate for PNG to CF_DIB (pure Rust): several times faster than flate2's default miniz backend.
+zlib-rs = { version = "0.6", default-features = false, features = ["std"], optional = true }
+libloading = { version = "0.8", optional = true }
+# DIB to PNG: adaptive filters plus fdeflate; crc32fast is PCLMUL.
+png = { version = "0.18", optional = true }
+crc32fast = { version = "1.5", optional = true }
+# HEIF tiles and colour through the one GPU interface (CPU fallback included).
+gpu = { path = "../gpu", optional = true }
+
+[dev-dependencies]
+png = "0.18"
+
+[features]
+clipboard = ["dep:flate2", "dep:zlib-rs", "dep:libloading", "dep:png", "dep:crc32fast", "heif"]
+heif = ["dep:gpu", "dep:zlib-rs", "dep:crc32fast"]
+

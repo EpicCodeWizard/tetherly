@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-datalink-connect"
+description = "Enables the datalink_connect command without any pre-configured scope."
+commands.allow = ["datalink_connect"]
+
+[[permission]]
+identifier = "deny-datalink-connect"
+description = "Denies the datalink_connect command without any pre-configured scope."
+commands.deny = ["datalink_connect"]

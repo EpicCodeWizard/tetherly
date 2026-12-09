@@ -1,0 +1,7 @@
+# Research outputs
+/research_notes/
+/reports/
+
+# App icon cache (fetched at runtime)
+/app-icons.json
+/icons/

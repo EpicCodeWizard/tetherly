@@ -1,0 +1,33 @@
+
+.version 7.0
+.target sm_70
+.address_size 64
+
+.visible .entry cf_idle(
+    .param .u64 cf_idle_duration_ns,
+    .param .u32 cf_idle_sleep_ns
+)
+{
+    .reg .pred %p<3>;
+    .reg .b32 %r<4>;
+    .reg .b64 %rd<5>;
+
+    ld.param.u64 %rd1, [cf_idle_duration_ns];
+    ld.param.u32 %r1, [cf_idle_sleep_ns];
+    mov.u64 %rd2, %globaltimer;
+    add.u64 %rd3, %rd2, %rd1;
+    // Hard cap on iterations (nanosleep may return early, never much later): the kernel ends
+    // even if %globaltimer stalls, so shutdown can never wait on it forever.
+    mov.u32 %r2, 0;
+    mov.u32 %r3, 200000;
+$L_loop:
+    nanosleep.u32 %r1;
+    add.u32 %r2, %r2, 1;
+    setp.ge.u32 %p2, %r2, %r3;
+    @%p2 bra $L_done;
+    mov.u64 %rd4, %globaltimer;
+    setp.lt.u64 %p1, %rd4, %rd3;
+    @%p1 bra $L_loop;
+$L_done:
+    ret;
+}

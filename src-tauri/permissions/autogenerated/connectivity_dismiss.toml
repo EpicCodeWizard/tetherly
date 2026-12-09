@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-connectivity-dismiss"
+description = "Enables the connectivity_dismiss command without any pre-configured scope."
+commands.allow = ["connectivity_dismiss"]
+
+[[permission]]
+identifier = "deny-connectivity-dismiss"
+description = "Denies the connectivity_dismiss command without any pre-configured scope."
+commands.deny = ["connectivity_dismiss"]

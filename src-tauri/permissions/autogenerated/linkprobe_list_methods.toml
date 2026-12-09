@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-linkprobe-list-methods"
+description = "Enables the linkprobe_list_methods command without any pre-configured scope."
+commands.allow = ["linkprobe_list_methods"]
+
+[[permission]]
+identifier = "deny-linkprobe-list-methods"
+description = "Denies the linkprobe_list_methods command without any pre-configured scope."
+commands.deny = ["linkprobe_list_methods"]

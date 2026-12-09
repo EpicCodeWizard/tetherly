@@ -1,0 +1,46 @@
+[package]
+name = "airplay-windows"
+version = "0.1.0"
+edition = "2024"
+description = "AirPlay screen mirroring receiver (Windows): protocol, discovery, decode and present"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+tetherly-windows = { path = "../../windows" }
+gpu = { path = "../../gpu" }
+screen-mirror-windows = { path = "../../screen-mirror/windows" }
+plist = "1.10"
+aes = "0.8"
+ctr = "0.9"
+sha2 = "0.10"
+ed25519-dalek = "2"
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+socket2 = { version = "0.6", features = ["all"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# AAC-ELD (mirroring audio) and ALAC (audio-only AirPlay)
+fdk-aac = "0.8"
+alac = "0.5"
+# the rebuilt audio module: libfdk's decoder API (AAC-LC and AAC-ELD) and the per-packet AES-CBC
+fdk-aac-sys = "0.5"
+cbc = "0.1"
+
+[dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_Dns",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Security_Cryptography",
+    "Win32_System_SystemInformation",
+    "Win32_NetworkManagement_WindowsFirewall",
+]
+
+[build-dependencies]
+cc = "1"
+
+[features]

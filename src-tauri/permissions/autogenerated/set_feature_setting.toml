@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-feature-setting"
+description = "Enables the set_feature_setting command without any pre-configured scope."
+commands.allow = ["set_feature_setting"]
+
+[[permission]]
+identifier = "deny-set-feature-setting"
+description = "Denies the set_feature_setting command without any pre-configured scope."
+commands.deny = ["set_feature_setting"]

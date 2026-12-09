@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-datalink-status"
+description = "Enables the datalink_status command without any pre-configured scope."
+commands.allow = ["datalink_status"]
+
+[[permission]]
+identifier = "deny-datalink-status"
+description = "Denies the datalink_status command without any pre-configured scope."
+commands.deny = ["datalink_status"]

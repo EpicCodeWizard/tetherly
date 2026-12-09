@@ -1,0 +1,2791 @@
+{
+  "protocol_version": 2,
+  "header_size": 28,
+  "limits": {
+    "max_payload": 67108864,
+    "max_reps_per_item": 512,
+    "max_items": 64,
+    "max_reps_per_session": 1024,
+    "max_session": 268435456,
+    "max_uti": 1024,
+    "max_name": 255,
+    "desc_min": 20,
+    "desc_max": 275,
+    "max_error_message": 512,
+    "max_status_reply": 4096
+  },
+  "error_codes": {
+    "BAD_MAGIC": 1,
+    "BAD_VERSION": 2,
+    "BAD_FRAME": 3,
+    "TOO_LARGE": 4,
+    "TIMEOUT": 5,
+    "AUTH": 6,
+    "UNSUPPORTED": 7,
+    "EMPTY": 8,
+    "BUSY": 9,
+    "SEQUENCE": 10,
+    "INTERNAL": 99
+  },
+  "vectors": [
+    {
+      "name": "empty_clipboard",
+      "file": "empty_clipboard.bin",
+      "description": "SEND with an empty bundle",
+      "size": 136,
+      "sha256": "577d2f90ad2ffbba411afe2bcd5ed20df98a12bb36e1f842842938961c31f033",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "821d4a0afad9a4b63951df4bf791fce868131451297539a29dd398f892c54fce",
+          "payload_b64": "AQEAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 1,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 16,
+          "payload_sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb",
+          "payload_b64": "AAAAAAAAAAAAAAAAAAAAAA==",
+          "manifest": {
+            "item_count": 0,
+            "rep_count": 0,
+            "mflags": 0,
+            "total_bytes": 0,
+            "reps": []
+          }
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "text_emoji_newlines",
+      "file": "text_emoji_newlines.bin",
+      "description": "UTF-8 text with emoji, LF and CRLF",
+      "size": 258,
+      "sha256": "c2341868edbb36f47c808e29de04e83c7f7f4046409988522b2f65f4aaf664cc",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "821d4a0afad9a4b63951df4bf791fce868131451297539a29dd398f892c54fce",
+          "payload_b64": "AQEAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 1,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 54,
+          "payload_sha256": "c74a0d1daa5a86fd131896a3af95ad6d240c921d02310d9c725fcd3552ce592d",
+          "payload_b64": "AAEAAQAAAAAAAAAAAAAAIgAAAAAAFgAAAAAAAAAAACJwdWJsaWMudXRmOC1wbGFpbi10ZXh0",
+          "manifest": {
+            "item_count": 1,
+            "rep_count": 1,
+            "mflags": 0,
+            "total_bytes": 34,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.utf8-plain-text",
+                "name": "",
+                "payload_len": 34
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 0,
+          "count": 1,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 34,
+          "payload_sha256": "5b5b7149534e5e65a7ca5c55948e533beab6b4044b9e0f0bf54704a20d5a7ff7",
+          "payload_b64": "SGVsbG8Kd29ybGQg8J+MjQ0KbGluZSAzIOKckyBjYWbDqQ=="
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "zero_byte_payload",
+      "file": "zero_byte_payload.bin",
+      "description": "ITEM with an empty payload",
+      "size": 224,
+      "sha256": "aa70b560c4a1988bed17e62c5d6e00c4ed18e78a209224ceedc03b5bf02c4fe0",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "821d4a0afad9a4b63951df4bf791fce868131451297539a29dd398f892c54fce",
+          "payload_b64": "AQEAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 1,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 54,
+          "payload_sha256": "3f5fbb7cb118dd79ff0a287dd42ff62fb9a62f1dab048b9978b3860da0145c53",
+          "payload_b64": "AAEAAQAAAAAAAAAAAAAAAAAAAAAAFgAAAAAAAAAAAABwdWJsaWMudXRmOC1wbGFpbi10ZXh0",
+          "manifest": {
+            "item_count": 1,
+            "rep_count": 1,
+            "mflags": 0,
+            "total_bytes": 0,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.utf8-plain-text",
+                "name": "",
+                "payload_len": 0
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 0,
+          "count": 1,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "one_byte",
+      "file": "one_byte.bin",
+      "description": "1-byte payload",
+      "size": 225,
+      "sha256": "4a0ac8dce433327a438faeecd9fe900f407fa6f9af6135488fa5e120e2f24137",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "821d4a0afad9a4b63951df4bf791fce868131451297539a29dd398f892c54fce",
+          "payload_b64": "AQEAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 1,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 54,
+          "payload_sha256": "498eeb814533697a8d195c67a345ad8762056cca68c54ad92fb9bae0abb13fe3",
+          "payload_b64": "AAEAAQAAAAAAAAAAAAAAAQAAAAAAFgAAAAAAAAAAAAFwdWJsaWMudXRmOC1wbGFpbi10ZXh0",
+          "manifest": {
+            "item_count": 1,
+            "rep_count": 1,
+            "mflags": 0,
+            "total_bytes": 1,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.utf8-plain-text",
+                "name": "",
+                "payload_len": 1
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 0,
+          "count": 1,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 1,
+          "payload_sha256": "559aead08264d5795d3909718cdd05abd49572e84fe55590eef31a88a08fdffd",
+          "payload_b64": "QQ=="
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "one_mib_file",
+      "file": "one_mib_file.bin",
+      "description": "1 MiB file item",
+      "size": 1048794,
+      "sha256": "ceedf28cc83c455a84ef5e7dec2cc0673a041d8f0d45598080d9ce8c28f1d0c2",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "821d4a0afad9a4b63951df4bf791fce868131451297539a29dd398f892c54fce",
+          "payload_b64": "AQEAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 1,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 51,
+          "payload_sha256": "48d6d64b3abe3bc14d2b46c3c6c3b801bcdb13966cf5e40a9c7a07720f296294",
+          "payload_b64": "AAEAAQAAAAAAAAAAABAAAAAAAAAACwAIAAAAAAAQAABwdWJsaWMuZGF0YWJsb2IuYmlu",
+          "manifest": {
+            "item_count": 1,
+            "rep_count": 1,
+            "mflags": 0,
+            "total_bytes": 1048576,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.data",
+                "name": "blob.bin",
+                "payload_len": 1048576
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 0,
+          "count": 1,
+          "uti": "public.data",
+          "name": "blob.bin",
+          "desc_hex": "",
+          "payload_len": 1048576,
+          "payload_sha256": "1c59b8670027384143781a8a8bff2f3b44bd8818d0f53b13b064c2375a1afe38"
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "image_png",
+      "file": "image_png.bin",
+      "description": "8x8 PNG image",
+      "size": 365,
+      "sha256": "e5e3226eb6c33954a54b109d424d19cb2009e40fba40baa97d6e9c45bdb41a73",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "821d4a0afad9a4b63951df4bf791fce868131451297539a29dd398f892c54fce",
+          "payload_b64": "AQEAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 1,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 42,
+          "payload_sha256": "36e3a6a4a2409912215c9495988aedd72448a08eaf55b47fe18cd10b777e274e",
+          "payload_b64": "AAEAAQAAAAAAAAAAAAAApQAAAAAACgAAAAAAAAAAAKVwdWJsaWMucG5n",
+          "manifest": {
+            "item_count": 1,
+            "rep_count": 1,
+            "mflags": 0,
+            "total_bytes": 165,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.png",
+                "name": "",
+                "payload_len": 165
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 0,
+          "count": 1,
+          "uti": "public.png",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 165,
+          "payload_sha256": "248b07a3d0e1e0f67d43d18065be8f74434549c0fdde6b0bfc08a7835d41909f",
+          "payload_b64": "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAbElEQVR42hXNQRUAUQhCUaMYhShGeVGIQhSizB+XXA7ODDtouIHBQ4YOM8suWm5h8ZKl+0CskDiBsIioHhx76LiDw0eO3oN/4FVf+J8h0PduzBqZ8x/bxNQPwgaFy192SGgelC0q13/CJaXlA8Z7WAFXOTbyAAAAAElFTkSuQmCC"
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "three_representations",
+      "file": "three_representations.bin",
+      "description": "one item: html, rtf, text; manifest NEEDS_FOREGROUND",
+      "size": 496,
+      "sha256": "7a82de9d803920cffd73c28cc6ff66abdbbe98a50e416071b552782b1f2b8600",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "821d4a0afad9a4b63951df4bf791fce868131451297539a29dd398f892c54fce",
+          "payload_b64": "AQEAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 1,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 107,
+          "payload_sha256": "9232cdae54e3dc4b0b9f62a1684acc4a13ab2b141547d5e6aea6af7c10de1cb2",
+          "payload_b64": "AAEAAwABAAAAAAAAAAAAjgAAAAAACwAAAAAAAAAAACpwdWJsaWMuaHRtbAAAAAAACgAAAAAAAAAAAE9wdWJsaWMucnRmAAAAAAAWAAAAAAAAAAAAFXB1YmxpYy51dGY4LXBsYWluLXRleHQ=",
+          "manifest": {
+            "item_count": 1,
+            "rep_count": 3,
+            "mflags": 1,
+            "total_bytes": 142,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.html",
+                "name": "",
+                "payload_len": 42
+              },
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.rtf",
+                "name": "",
+                "payload_len": 79
+              },
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.utf8-plain-text",
+                "name": "",
+                "payload_len": 21
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "public.html",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 42,
+          "payload_sha256": "0f25a2814d4550b7a6f856ec5df28b217433bf9bfa7dd5780d5b37811632e299",
+          "payload_b64": "PHA+SGVsbG8gPGI+Ym9sZDwvYj4gYW5kIDxpPml0YWxpYzwvaT48L3A+"
+        },
+        {
+          "type": "ITEM",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "public.rtf",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 79,
+          "payload_sha256": "e55c06e7d30a02a458a9e71af02a37fcd5ff42ba633de9f8236ba22444699c9f",
+          "payload_b64": "e1xydGYxXGFuc2lcZGVmZjB7XGZvbnR0Ymx7XGYwIEhlbHZldGljYTt9fVxmMCBIZWxsbyB7XGIgYm9sZH0gYW5kIHtcaSBpdGFsaWN9fQ=="
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 0,
+          "count": 1,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 21,
+          "payload_sha256": "c84aecc251d67c600e36c7be433c8d4d3f11d648a0af2edb98f5f2c112421536",
+          "payload_b64": "SGVsbG8gYm9sZCBhbmQgaXRhbGlj"
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "three_items",
+      "file": "three_items.bin",
+      "description": "text, url, named file with a non-ASCII name",
+      "size": 432,
+      "sha256": "fe89479a4beb152c040e84b035b8fa46a7902ed9ff7746be909cf25dbd048f82",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "821d4a0afad9a4b63951df4bf791fce868131451297539a29dd398f892c54fce",
+          "payload_b64": "AQEAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 1,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 128,
+          "payload_sha256": "ece2c43e79c3c12b79e18a1f729a01d7b8ead1300371f1733390de730d85f8d1",
+          "payload_b64": "AAMAAwAAAAAAAAAAAAAAJAAAAAAAFgAAAAAAAAAAAAVwdWJsaWMudXRmOC1wbGFpbi10ZXh0AAEAAAAKAAAAAAAAAAAAGXB1YmxpYy51cmwAAgAAABEADwAAAAAAAAAGcHVibGljLnBsYWluLXRleHRub3RlcyBjYWbDqS50eHQ=",
+          "manifest": {
+            "item_count": 3,
+            "rep_count": 3,
+            "mflags": 0,
+            "total_bytes": 36,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.utf8-plain-text",
+                "name": "",
+                "payload_len": 5
+              },
+              {
+                "index": 1,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.url",
+                "name": "",
+                "payload_len": 25
+              },
+              {
+                "index": 2,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.plain-text",
+                "name": "notes café.txt",
+                "payload_len": 6
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 0,
+          "index": 0,
+          "count": 3,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 5,
+          "payload_sha256": "a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e",
+          "payload_b64": "Zmlyc3Q="
+        },
+        {
+          "type": "ITEM",
+          "flags": 0,
+          "index": 1,
+          "count": 3,
+          "uti": "public.url",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 25,
+          "payload_sha256": "e0512f29180d11adcc238f3bae1af95f6c157cb8973a904ef73d628c684aba58",
+          "payload_b64": "aHR0cHM6Ly9leGFtcGxlLmNvbS9hP2I9Yw=="
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 2,
+          "count": 3,
+          "uti": "public.plain-text",
+          "name": "notes café.txt",
+          "desc_hex": "",
+          "payload_len": 6,
+          "payload_sha256": "444e0fffbd825e9610ff5b199485707a0c895339ae80c15cc8a8aee41b106fda",
+          "payload_b64": "bm90ZXMK"
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 3,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "hello_with_token",
+      "file": "hello_with_token.bin",
+      "description": "HELLO with the hash of token 'test-token-not-secret'",
+      "size": 136,
+      "sha256": "6ada1b9078f9fa420da955ed3f8b35b5d9c53c45d979bc09c775636258776044",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "3f75fd36148de3a738fbdb01957b4614ed6a689008cbc4b8dfc58abeec67ef30",
+          "payload_b64": "AQEAA68AKRv238C0I4IdXYvzkuhCtNmkaniW/12/eSbcj6+/",
+          "hello": {
+            "intent": 1,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "af00291bf6dfc0b423821d5d8bf392e842b4d9a46a7896ff5dbf7926dc8fafbf"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 16,
+          "payload_sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb",
+          "payload_b64": "AAAAAAAAAAAAAAAAAAAAAA==",
+          "manifest": {
+            "item_count": 0,
+            "rep_count": 0,
+            "mflags": 0,
+            "total_bytes": 0,
+            "reps": []
+          }
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "unknown_uti",
+      "file": "unknown_uti.bin",
+      "description": "unknown UTI passes through",
+      "size": 218,
+      "sha256": "b88966a2503af0929dee255af46b4416e916c054559ac799d2550fc776ee6ab8",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "821d4a0afad9a4b63951df4bf791fce868131451297539a29dd398f892c54fce",
+          "payload_b64": "AQEAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 1,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 50,
+          "payload_sha256": "9e2ac21a53784137531776a2f12e351923407bccc4f5e594d33df42cda2f3a93",
+          "payload_b64": "AAEAAQAAAAAAAAAAAAAAAgAAAAAAEgAAAAAAAAAAAAJjb20uZXhhbXBsZS5jdXN0b20=",
+          "manifest": {
+            "item_count": 1,
+            "rep_count": 1,
+            "mflags": 0,
+            "total_bytes": 2,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "com.example.custom",
+                "name": "",
+                "payload_len": 2
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 0,
+          "count": 1,
+          "uti": "com.example.custom",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 2,
+          "payload_sha256": "b413f47d13ee2fe6c845b2ee141af81de858df4ec549a58b7970bb96645bc8d2",
+          "payload_b64": "AAE="
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "ack",
+      "file": "ack.bin",
+      "description": "single ACK",
+      "size": 28,
+      "sha256": "d4cde70db16b111fc91d8fa813a5c08d2a5d3a0acf24533bc590612db99a005b",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "ACK",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "error_timeout",
+      "file": "error_timeout.bin",
+      "description": "ERROR code 5",
+      "size": 42,
+      "sha256": "5b21b7ce19d4fbd2816ed35b025e62428f76117596e8b6eaa2fd6c7515b64cf9",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "ERROR",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 14,
+          "payload_sha256": "2c971b2b37a17b3cdfb38ea89563d47b9af71e7e0f989ad47ad03a5af87a0655",
+          "payload_b64": "AAVwZWVyIHRpbWVvdXQ=",
+          "error": {
+            "code": 5,
+            "message": "peer timeout"
+          }
+        }
+      ]
+    },
+    {
+      "name": "error_empty",
+      "file": "error_empty.bin",
+      "description": "ERROR code 8",
+      "size": 48,
+      "sha256": "104aebe4f41ce6f5d6df7b54b9f73ba1a096eb463af02e51f858a1caca97a5ff",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "ERROR",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 20,
+          "payload_sha256": "94389755c828c28f57bc2add03bc015eafd6883d5dfb80fbc40753e6b3d3cd1b",
+          "payload_b64": "AAhjbGlwYm9hcmQgaXMgZW1wdHk=",
+          "error": {
+            "code": 8,
+            "message": "clipboard is empty"
+          }
+        }
+      ]
+    },
+    {
+      "name": "status_request",
+      "file": "status_request.bin",
+      "description": "phone HELLO(intent 3) + STATUS_REQUEST",
+      "size": 92,
+      "sha256": "b755c966799ca70b6d665451ec08ab18a3fc91dbcffa0d14741cc360728a3fcb",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "492235b96918cf2122066fb304d74eace2a09eb161119289bc06805ad8d54a1b",
+          "payload_b64": "AwEAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 3,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "STATUS_REQUEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "status_reply",
+      "file": "status_reply.bin",
+      "description": "PC STATUS_REPLY",
+      "size": 175,
+      "sha256": "2c569757db555276f2c22c4d8579265b12157e3dee614380df609283c3969508",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "STATUS_REPLY",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 147,
+          "payload_sha256": "45b7c9dc5ee4fbeff67f101922f537b3a6b5245df0618b050179e45c1cda5f5c",
+          "payload_b64": "eyJtb2RlIjoid2lyZWQiLCJwY05hbWUiOiJURVNULVBDIiwicHJvdG9jb2wiOjIsImNhcGFiaWxpdGllcyI6WyJzZW5kIiwicmVjZWl2ZSIsInN0YXR1cyIsImZvcm1hdHMiLCJmdWxsLWZpZGVsaXR5Il0sImZvcm1hdHMiOnRydWUsInBhaXJlZCI6ZmFsc2V9",
+          "status_json": {
+            "mode": "wired",
+            "pcName": "TEST-PC",
+            "protocol": 2,
+            "capabilities": [
+              "send",
+              "receive",
+              "status",
+              "formats",
+              "full-fidelity"
+            ],
+            "formats": true,
+            "paired": false
+          }
+        }
+      ]
+    },
+    {
+      "name": "manifest_only",
+      "file": "manifest_only.bin",
+      "description": "a manifest frame alone (GET /bundle/manifest body)",
+      "size": 121,
+      "sha256": "18eda553db2dd7c58e3c3e7a00b9dd36a942c0703984fd8315bf317dac7c42cf",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "bundle",
+      "frames": [
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 93,
+          "payload_sha256": "5f3cc4824090f29080ba407ec57554bcc4ab7b065a87bec6001569fa684dce82",
+          "payload_b64": "AAEAAgACAAAAAAAAAAAACAAAAAAAFgAAAAAAAAAAAAJwdWJsaWMudXRmOC1wbGFpbi10ZXh0AAAAAAAXAAAAAAAAAAAABmNvbS5jbGlwYnJpZGdlLndpbi5zLjEz",
+          "manifest": {
+            "item_count": 1,
+            "rep_count": 2,
+            "mflags": 2,
+            "total_bytes": 8,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.utf8-plain-text",
+                "name": "",
+                "payload_len": 2
+              },
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "com.clipbridge.win.s.13",
+                "name": "",
+                "payload_len": 6
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "win_bundle_three_formats",
+      "file": "win_bundle_three_formats.bin",
+      "description": "PC RECEIVE reply: derived html+text, then HTML Format, CF_UNICODETEXT, CF_LOCALE",
+      "size": 1157,
+      "sha256": "41fdb3c59b45b75ed4acc4fc826282bfe57935b05465000f04c717a1fc6ee8f3",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "032127f7d5b0972447076c13ad26055060652d1e35bcc61096d8f61cb9c4fd58",
+          "payload_b64": "AgIAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 2,
+            "role": 2,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 256,
+          "payload_sha256": "0c312b52b00ef28df60e1f4f855b30aeb739c9c5a42dbd810e3540a27c20883c",
+          "payload_b64": "AAEABgADAAAAAAAAAAABXAAAAgAACwAAAAAAAAAAACpwdWJsaWMuaHRtbAAAAgAAFgAAAAAAAAAAABVwdWJsaWMudXRmOC1wbGFpbi10ZXh0AAAAAAArAAAAAAAAAAAA12NvbS5jbGlwYnJpZGdlLndpbi5yLjQ4NTQ0ZDRjMjA0NjZmNzI2ZDYxNzQAAAAAABcAAAAAAAAAAAAsY29tLmNsaXBicmlkZ2Uud2luLnMuMTMAAAAAABcAAAAAAAAAAAAEY29tLmNsaXBicmlkZ2Uud2luLnMuMTYAAAAAABYAAAAAAAAAAAAWY29tLmNsaXBicmlkZ2Uud2luLnMuMQ==",
+          "manifest": {
+            "item_count": 1,
+            "rep_count": 6,
+            "mflags": 3,
+            "total_bytes": 348,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 2,
+                "status": 0,
+                "uti": "public.html",
+                "name": "",
+                "payload_len": 42
+              },
+              {
+                "index": 0,
+                "flags": 2,
+                "status": 0,
+                "uti": "public.utf8-plain-text",
+                "name": "",
+                "payload_len": 21
+              },
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "com.clipbridge.win.r.48544d4c20466f726d6174",
+                "name": "",
+                "payload_len": 215
+              },
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "com.clipbridge.win.s.13",
+                "name": "",
+                "payload_len": 44
+              },
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "com.clipbridge.win.s.16",
+                "name": "",
+                "payload_len": 4
+              },
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "com.clipbridge.win.s.1",
+                "name": "",
+                "payload_len": 22
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 2,
+          "index": 0,
+          "count": 1,
+          "uti": "public.html",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 42,
+          "payload_sha256": "0f25a2814d4550b7a6f856ec5df28b217433bf9bfa7dd5780d5b37811632e299",
+          "payload_b64": "PHA+SGVsbG8gPGI+Ym9sZDwvYj4gYW5kIDxpPml0YWxpYzwvaT48L3A+"
+        },
+        {
+          "type": "ITEM",
+          "flags": 2,
+          "index": 0,
+          "count": 1,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 21,
+          "payload_sha256": "c84aecc251d67c600e36c7be433c8d4d3f11d648a0af2edb98f5f2c112421536",
+          "payload_b64": "SGVsbG8gYm9sZCBhbmQgaXRhbGlj"
+        },
+        {
+          "type": "ITEM",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "com.clipbridge.win.r.48544d4c20466f726d6174",
+          "name": "",
+          "desc_hex": "020100000000c0a10000000100000001ffffffff48544d4c20466f726d6174",
+          "payload_len": 215,
+          "payload_sha256": "73d89f35b529796623378ad57ae27634171ccfa6789b506fdf851e99a09b53af",
+          "payload_b64": "VmVyc2lvbjowLjkNClN0YXJ0SFRNTDowMDAwMDAwMTA1DQpFbmRIVE1MOjAwMDAwMDAyMTUNClN0YXJ0RnJhZ21lbnQ6MDAwMDAwMDEzOQ0KRW5kRnJhZ21lbnQ6MDAwMDAwMDE4MQ0KPGh0bWw+PGJvZHk+DQo8IS0tU3RhcnRGcmFnbWVudC0tPjxwPkhlbGxvIDxiPmJvbGQ8L2I+IGFuZCA8aT5pdGFsaWM8L2k+PC9wPjwhLS1FbmRGcmFnbWVudC0tPg0KPC9ib2R5PjwvaHRtbD4=",
+          "desc": {
+            "kind": 2,
+            "source": 1,
+            "status": 0,
+            "dflags": 0,
+            "format_id": 49313,
+            "tymed": 1,
+            "aspect": 1,
+            "lindex": -1,
+            "fname": "HTML Format"
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "com.clipbridge.win.s.13",
+          "name": "",
+          "desc_hex": "010100000000000d0000000100000001ffffffff43465f554e49434f444554455854",
+          "payload_len": 44,
+          "payload_sha256": "4229c87829b10143140425aa8d3f63d156897ea7ea9b059ef91a1d68d802b543",
+          "payload_b64": "SABlAGwAbABvACAAYgBvAGwAZAAgAGEAbgBkACAAaQB0AGEAbABpAGMAAAA=",
+          "desc": {
+            "kind": 1,
+            "source": 1,
+            "status": 0,
+            "dflags": 0,
+            "format_id": 13,
+            "tymed": 1,
+            "aspect": 1,
+            "lindex": -1,
+            "fname": "CF_UNICODETEXT"
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "com.clipbridge.win.s.16",
+          "name": "",
+          "desc_hex": "01010000000000100000000100000001ffffffff43465f4c4f43414c45",
+          "payload_len": 4,
+          "payload_sha256": "641c2b20cfae89ad63861b5b6a0142bd371f17d9a4002e2983baa7aca9f062a6",
+          "payload_b64": "CQQAAA==",
+          "desc": {
+            "kind": 1,
+            "source": 1,
+            "status": 0,
+            "dflags": 0,
+            "format_id": 16,
+            "tymed": 1,
+            "aspect": 1,
+            "lindex": -1,
+            "fname": "CF_LOCALE"
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 0,
+          "count": 1,
+          "uti": "com.clipbridge.win.s.1",
+          "name": "",
+          "desc_hex": "01010001000000010000000100000001ffffffff43465f54455854",
+          "payload_len": 22,
+          "payload_sha256": "81ff261076160dc005c8f395a0df776e6dde3da1f230c1a3f7ac6168a61fa4cf",
+          "payload_b64": "SGVsbG8gYm9sZCBhbmQgaXRhbGljAA==",
+          "desc": {
+            "kind": 1,
+            "source": 1,
+            "status": 0,
+            "dflags": 1,
+            "format_id": 1,
+            "tymed": 1,
+            "aspect": 1,
+            "lindex": -1,
+            "fname": "CF_TEXT"
+          }
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "win_bundle_virtual_file",
+      "file": "win_bundle_virtual_file.bin",
+      "description": "Outlook-style virtual file: FileGroupDescriptorW + FileContents(ISTREAM, lindex 0)",
+      "size": 1260,
+      "sha256": "9ccc831b8f4345217fefc916a05bbad8d338608ed538cd47952019e71a048cab",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "032127f7d5b0972447076c13ad26055060652d1e35bcc61096d8f61cb9c4fd58",
+          "payload_b64": "AgIAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 2,
+            "role": 2,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 210,
+          "payload_sha256": "6f565ea804efaba11acb25b72262ae15c5c53b7e8ea94842e7d85a158a590ab0",
+          "payload_b64": "AAIAAwACAAAAAAAAAAACdAAAAAAAPQAAAAAAAAAAAlRjb20uY2xpcGJyaWRnZS53aW4uci40NjY5NmM2NTQ3NzI2Zjc1NzA0NDY1NzM2MzcyNjk3MDc0NmY3MjU3AAAAAAA6AAAAAAAAAAAAEGNvbS5jbGlwYnJpZGdlLndpbi5yLjQ2Njk2YzY1NDM2ZjZlNzQ2NTZlNzQ3My5vbGUuYTEubDAudDQAAQIAABEACgAAAAAAAAAQcHVibGljLnBsYWluLXRleHRyZXBvcnQudHh0",
+          "manifest": {
+            "item_count": 2,
+            "rep_count": 3,
+            "mflags": 2,
+            "total_bytes": 628,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "com.clipbridge.win.r.46696c6547726f757044657363726970746f7257",
+                "name": "",
+                "payload_len": 596
+              },
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "com.clipbridge.win.r.46696c65436f6e74656e7473.ole.a1.l0.t4",
+                "name": "",
+                "payload_len": 16
+              },
+              {
+                "index": 1,
+                "flags": 2,
+                "status": 0,
+                "uti": "public.plain-text",
+                "name": "report.txt",
+                "payload_len": 16
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 0,
+          "index": 0,
+          "count": 2,
+          "uti": "com.clipbridge.win.r.46696c6547726f757044657363726970746f7257",
+          "name": "",
+          "desc_hex": "020100000000c0b20000000100000001ffffffff46696c6547726f757044657363726970746f7257",
+          "payload_len": 596,
+          "payload_sha256": "7b0c6a122863da93bc0922a002813e2e7111bf322d058d7646ee0b40ae005767",
+          "desc": {
+            "kind": 2,
+            "source": 1,
+            "status": 0,
+            "dflags": 0,
+            "format_id": 49330,
+            "tymed": 1,
+            "aspect": 1,
+            "lindex": -1,
+            "fname": "FileGroupDescriptorW"
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 0,
+          "index": 0,
+          "count": 2,
+          "uti": "com.clipbridge.win.r.46696c65436f6e74656e7473.ole.a1.l0.t4",
+          "name": "",
+          "desc_hex": "020200000000c0b300000004000000010000000046696c65436f6e74656e7473",
+          "payload_len": 16,
+          "payload_sha256": "254c22bc981b24033c1dc3e449fcc8dcaf244b4275877c293bdbefb2ea5d0b02",
+          "payload_b64": "YXR0YWNobWVudCBib2R5Cg==",
+          "desc": {
+            "kind": 2,
+            "source": 2,
+            "status": 0,
+            "dflags": 0,
+            "format_id": 49331,
+            "tymed": 4,
+            "aspect": 1,
+            "lindex": 0,
+            "fname": "FileContents"
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 3,
+          "index": 1,
+          "count": 2,
+          "uti": "public.plain-text",
+          "name": "report.txt",
+          "desc_hex": "",
+          "payload_len": 16,
+          "payload_sha256": "254c22bc981b24033c1dc3e449fcc8dcaf244b4275877c293bdbefb2ea5d0b02",
+          "payload_b64": "YXR0YWNobWVudCBib2R5Cg=="
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 2,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "win_entry_unavailable",
+      "file": "win_entry_unavailable.bin",
+      "description": "an entry whose delayed render failed: status 1, empty payload",
+      "size": 649,
+      "sha256": "2219e4c4ffe608920fff596e642c2831e848787a9d2c0aef5b04e08dd84b7f22",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "032127f7d5b0972447076c13ad26055060652d1e35bcc61096d8f61cb9c4fd58",
+          "payload_b64": "AgIAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 2,
+            "role": 2,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 196,
+          "payload_sha256": "e6791d51feb87c6c28e53ead1519de5f266b459108b13f20263a105a76f1c2c4",
+          "payload_b64": "AAEABAACAAAAAAAAAAAACAAAAgAAFgAAAAAAAAAAAAJwdWJsaWMudXRmOC1wbGFpbi10ZXh0AAAAAAAXAAAAAAAAAAAABmNvbS5jbGlwYnJpZGdlLndpbi5zLjEzAAAAAQAxAAAAAAAAAAAAAGNvbS5jbGlwYnJpZGdlLndpbi5yLjU2NjU2ZTY0NmY3MjIwNTA3MjY5NzY2MTc0NjUAAAACABYAAAAAAAAAAAAAY29tLmNsaXBicmlkZ2Uud2luLnMuMg==",
+          "manifest": {
+            "item_count": 1,
+            "rep_count": 4,
+            "mflags": 2,
+            "total_bytes": 8,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 2,
+                "status": 0,
+                "uti": "public.utf8-plain-text",
+                "name": "",
+                "payload_len": 2
+              },
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "com.clipbridge.win.s.13",
+                "name": "",
+                "payload_len": 6
+              },
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 1,
+                "uti": "com.clipbridge.win.r.56656e646f722050726976617465",
+                "name": "",
+                "payload_len": 0
+              },
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 2,
+                "uti": "com.clipbridge.win.s.2",
+                "name": "",
+                "payload_len": 0
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 2,
+          "index": 0,
+          "count": 1,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 2,
+          "payload_sha256": "2689367b205c16ce32ed4200942b8b8b1e262dfc70d9bc9fbc77c49699a4f1df",
+          "payload_b64": "b2s="
+        },
+        {
+          "type": "ITEM",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "com.clipbridge.win.s.13",
+          "name": "",
+          "desc_hex": "010100000000000d0000000100000001ffffffff43465f554e49434f444554455854",
+          "payload_len": 6,
+          "payload_sha256": "2f470798b585fc47a14af16baf38034d2dec8c5038374b0653bc120dc06e652a",
+          "payload_b64": "bwBrAAAA",
+          "desc": {
+            "kind": 1,
+            "source": 1,
+            "status": 0,
+            "dflags": 0,
+            "format_id": 13,
+            "tymed": 1,
+            "aspect": 1,
+            "lindex": -1,
+            "fname": "CF_UNICODETEXT"
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "com.clipbridge.win.r.56656e646f722050726976617465",
+          "name": "",
+          "desc_hex": "020101000000c0c40000000100000001ffffffff56656e646f722050726976617465",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": "",
+          "desc": {
+            "kind": 2,
+            "source": 1,
+            "status": 1,
+            "dflags": 0,
+            "format_id": 49348,
+            "tymed": 1,
+            "aspect": 1,
+            "lindex": -1,
+            "fname": "Vendor Private"
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 0,
+          "count": 1,
+          "uti": "com.clipbridge.win.s.2",
+          "name": "",
+          "desc_hex": "01010200000000020000001000000001ffffffff43465f4249544d4150",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": "",
+          "desc": {
+            "kind": 1,
+            "source": 1,
+            "status": 2,
+            "dflags": 0,
+            "format_id": 2,
+            "tymed": 16,
+            "aspect": 1,
+            "lindex": -1,
+            "fname": "CF_BITMAP"
+          }
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "win_behavior_formats",
+      "file": "win_behavior_formats.bin",
+      "description": "Explorer copy: HDROP + Preferred DropEffect + history flag",
+      "size": 754,
+      "sha256": "8270e23044885f37f8926d96ae0609ac1b2d38c8f5f0307256e8bf5b4b837f1e",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "032127f7d5b0972447076c13ad26055060652d1e35bcc61096d8f61cb9c4fd58",
+          "payload_b64": "AgIAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 2,
+            "role": 2,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 225,
+          "payload_sha256": "6f8329bd25e36a1a1f2c0b1617041e84a1acc12f301e14d0942b522064fef80c",
+          "payload_b64": "AAEAAwACAAAAAAAAAAAAMAAAAAAAFwAAAAAAAAAAAChjb20uY2xpcGJyaWRnZS53aW4ucy4xNQAAAAAAPQAAAAAAAAAAAARjb20uY2xpcGJyaWRnZS53aW4uci41MDcyNjU2NjY1NzI3MjY1NjQyMDQ0NzI2ZjcwNDU2NjY2NjU2Mzc0AAAAAABNAAAAAAAAAAAABGNvbS5jbGlwYnJpZGdlLndpbi5yLjQzNjE2ZTQ5NmU2MzZjNzU2NDY1NDk2ZTQzNmM2OTcwNjI2ZjYxNzI2NDQ4Njk3Mzc0NmY3Mjc5",
+          "manifest": {
+            "item_count": 1,
+            "rep_count": 3,
+            "mflags": 2,
+            "total_bytes": 48,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "com.clipbridge.win.s.15",
+                "name": "",
+                "payload_len": 40
+              },
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "com.clipbridge.win.r.5072656665727265642044726f70456666656374",
+                "name": "",
+                "payload_len": 4
+              },
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "com.clipbridge.win.r.43616e496e636c756465496e436c6970626f617264486973746f7279",
+                "name": "",
+                "payload_len": 4
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "com.clipbridge.win.s.15",
+          "name": "",
+          "desc_hex": "010100000000000f0000000100000001ffffffff43465f4844524f50",
+          "payload_len": 40,
+          "payload_sha256": "b8be373864920f3c3583e5c18e65c7ea69fc71204a9cb1e4f6adbc4c120b6b1a",
+          "payload_b64": "FAAAAAAAAAAAAAAAAAAAAAEAAABDADoAXABhAC4AdAB4AHQAAAAAAA==",
+          "desc": {
+            "kind": 1,
+            "source": 1,
+            "status": 0,
+            "dflags": 0,
+            "format_id": 15,
+            "tymed": 1,
+            "aspect": 1,
+            "lindex": -1,
+            "fname": "CF_HDROP"
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "com.clipbridge.win.r.5072656665727265642044726f70456666656374",
+          "name": "",
+          "desc_hex": "020100020000c0d10000000100000001ffffffff5072656665727265642044726f70456666656374",
+          "payload_len": 4,
+          "payload_sha256": "2594b6a92ebfb1c3312deb7d01c015fb95e9fbe9bd7bc6b527af07813ec7b910",
+          "payload_b64": "BQAAAA==",
+          "desc": {
+            "kind": 2,
+            "source": 1,
+            "status": 0,
+            "dflags": 2,
+            "format_id": 49361,
+            "tymed": 1,
+            "aspect": 1,
+            "lindex": -1,
+            "fname": "Preferred DropEffect"
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 0,
+          "count": 1,
+          "uti": "com.clipbridge.win.r.43616e496e636c756465496e436c6970626f617264486973746f7279",
+          "name": "",
+          "desc_hex": "020100040000c0d20000000100000001ffffffff43616e496e636c756465496e436c6970626f617264486973746f7279",
+          "payload_len": 4,
+          "payload_sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+          "payload_b64": "AAAAAA==",
+          "desc": {
+            "kind": 2,
+            "source": 1,
+            "status": 0,
+            "dflags": 4,
+            "format_id": 49362,
+            "tymed": 1,
+            "aspect": 1,
+            "lindex": -1,
+            "fname": "CanIncludeInClipboardHistory"
+          }
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "receive_pc_reply",
+      "file": "receive_pc_reply.bin",
+      "description": "PC side of a RECEIVE: HELLO(role 2), one text item",
+      "size": 231,
+      "sha256": "c13bda9d7b4cba23c0f3f16df6f4876c6930a1273a7a776d5fac928a76d479ed",
+      "expect": {
+        "decode": "ok",
+        "session": "ok"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "032127f7d5b0972447076c13ad26055060652d1e35bcc61096d8f61cb9c4fd58",
+          "payload_b64": "AgIAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 2,
+            "role": 2,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 54,
+          "payload_sha256": "6289d25e3a16f661cf7729a09dfd2f4acd0b1ed61031661c4723c51819c15c0a",
+          "payload_b64": "AAEAAQAAAAAAAAAAAAAABwAAAgAAFgAAAAAAAAAAAAdwdWJsaWMudXRmOC1wbGFpbi10ZXh0",
+          "manifest": {
+            "item_count": 1,
+            "rep_count": 1,
+            "mflags": 0,
+            "total_bytes": 7,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 2,
+                "status": 0,
+                "uti": "public.utf8-plain-text",
+                "name": "",
+                "payload_len": 7
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 3,
+          "index": 0,
+          "count": 1,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 7,
+          "payload_sha256": "953239099958c99ca0be8a2f108bfe89b9e458700e2938ae77dc81019b415bde",
+          "payload_b64": "ZnJvbSBwYw=="
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "seq_item_before_hello",
+      "file": "seq_item_before_hello.bin",
+      "description": "ITEM with no HELLO",
+      "size": 161,
+      "sha256": "d44c76ce71942a78b2b957a1eacecf049867445480fec852fc92774be613f3a8",
+      "expect": {
+        "decode": "ok",
+        "session": "SEQUENCE"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 54,
+          "payload_sha256": "498eeb814533697a8d195c67a345ad8762056cca68c54ad92fb9bae0abb13fe3",
+          "payload_b64": "AAEAAQAAAAAAAAAAAAAAAQAAAAAAFgAAAAAAAAAAAAFwdWJsaWMudXRmOC1wbGFpbi10ZXh0",
+          "manifest": {
+            "item_count": 1,
+            "rep_count": 1,
+            "mflags": 0,
+            "total_bytes": 1,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.utf8-plain-text",
+                "name": "",
+                "payload_len": 1
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 0,
+          "count": 1,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 1,
+          "payload_sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+          "payload_b64": "eA=="
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "seq_item_before_manifest",
+      "file": "seq_item_before_manifest.bin",
+      "description": "HELLO then ITEM with no manifest",
+      "size": 143,
+      "sha256": "0e554e60d772e7a2b96af85c52088361d9d792909abcfefffb0b0d8c97c99119",
+      "expect": {
+        "decode": "ok",
+        "session": "SEQUENCE"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "821d4a0afad9a4b63951df4bf791fce868131451297539a29dd398f892c54fce",
+          "payload_b64": "AQEAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 1,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 0,
+          "count": 0,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 1,
+          "payload_sha256": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881",
+          "payload_b64": "eA=="
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "seq_index_gap",
+      "file": "seq_index_gap.bin",
+      "description": "index jumps 0 -> 2",
+      "size": 314,
+      "sha256": "0872581cf6dabb38f407ee758bd410b81f2bcc6b7c2d5cfdf108b4d2d4de2db4",
+      "expect": {
+        "decode": "ok",
+        "session": "SEQUENCE"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "821d4a0afad9a4b63951df4bf791fce868131451297539a29dd398f892c54fce",
+          "payload_b64": "AQEAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 1,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 92,
+          "payload_sha256": "d5eeaf9908f640f58241838df75bee6f48465190a6b205fcf0f588d09c55c5f9",
+          "payload_b64": "AAIAAgAAAAAAAAAAAAAAAgAAAAAAFgAAAAAAAAAAAAFwdWJsaWMudXRmOC1wbGFpbi10ZXh0AAIAAAAWAAAAAAAAAAAAAXB1YmxpYy51dGY4LXBsYWluLXRleHQ=",
+          "manifest": {
+            "item_count": 2,
+            "rep_count": 2,
+            "mflags": 0,
+            "total_bytes": 2,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.utf8-plain-text",
+                "name": "",
+                "payload_len": 1
+              },
+              {
+                "index": 2,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.utf8-plain-text",
+                "name": "",
+                "payload_len": 1
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 0,
+          "index": 0,
+          "count": 2,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 1,
+          "payload_sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+          "payload_b64": "YQ=="
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 2,
+          "count": 2,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 1,
+          "payload_sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+          "payload_b64": "Yg=="
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 2,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "seq_end_count_mismatch",
+      "file": "seq_end_count_mismatch.bin",
+      "description": "END says 2, one item",
+      "size": 225,
+      "sha256": "970f4c7da778b90d4501b0fa03c6406004e32506c21c0e20255408a04c59e925",
+      "expect": {
+        "decode": "ok",
+        "session": "SEQUENCE"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "821d4a0afad9a4b63951df4bf791fce868131451297539a29dd398f892c54fce",
+          "payload_b64": "AQEAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 1,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 54,
+          "payload_sha256": "498eeb814533697a8d195c67a345ad8762056cca68c54ad92fb9bae0abb13fe3",
+          "payload_b64": "AAEAAQAAAAAAAAAAAAAAAQAAAAAAFgAAAAAAAAAAAAFwdWJsaWMudXRmOC1wbGFpbi10ZXh0",
+          "manifest": {
+            "item_count": 1,
+            "rep_count": 1,
+            "mflags": 0,
+            "total_bytes": 1,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.utf8-plain-text",
+                "name": "",
+                "payload_len": 1
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 0,
+          "count": 1,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 1,
+          "payload_sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+          "payload_b64": "YQ=="
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 2,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "seq_duplicate_rep",
+      "file": "seq_duplicate_rep.bin",
+      "description": "same uti and desc twice in one item",
+      "size": 314,
+      "sha256": "fb943e1cebcbfa34fc4686ce63ea218b73c0003184dfdf5bb63619109327fc77",
+      "expect": {
+        "decode": "ok",
+        "session": "SEQUENCE"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "821d4a0afad9a4b63951df4bf791fce868131451297539a29dd398f892c54fce",
+          "payload_b64": "AQEAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 1,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 92,
+          "payload_sha256": "7c544f6a5995d627513ecf9d8368824de0f1abd667154ad2f3b879dc32558c2b",
+          "payload_b64": "AAEAAgABAAAAAAAAAAAAAgAAAAAAFgAAAAAAAAAAAAFwdWJsaWMudXRmOC1wbGFpbi10ZXh0AAAAAAAWAAAAAAAAAAAAAXB1YmxpYy51dGY4LXBsYWluLXRleHQ=",
+          "manifest": {
+            "item_count": 1,
+            "rep_count": 2,
+            "mflags": 1,
+            "total_bytes": 2,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.utf8-plain-text",
+                "name": "",
+                "payload_len": 1
+              },
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.utf8-plain-text",
+                "name": "",
+                "payload_len": 1
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 1,
+          "payload_sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+          "payload_b64": "YQ=="
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 0,
+          "count": 1,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 1,
+          "payload_sha256": "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d",
+          "payload_b64": "Yg=="
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "seq_manifest_mismatch",
+      "file": "seq_manifest_mismatch.bin",
+      "description": "manifest lists 2 bytes, ITEM carries 3",
+      "size": 227,
+      "sha256": "c3f68f09038b08093867d277c1109cefa6e40ffbd702f5922ef847e946f9d82b",
+      "expect": {
+        "decode": "ok",
+        "session": "SEQUENCE"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "821d4a0afad9a4b63951df4bf791fce868131451297539a29dd398f892c54fce",
+          "payload_b64": "AQEAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 1,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 54,
+          "payload_sha256": "3cbe9f51102e9b6b720bfcbf470676f6608bf7832791d8c7512359ef63ac3bb9",
+          "payload_b64": "AAEAAQAAAAAAAAAAAAAAAgAAAAAAFgAAAAAAAAAAAAJwdWJsaWMudXRmOC1wbGFpbi10ZXh0",
+          "manifest": {
+            "item_count": 1,
+            "rep_count": 1,
+            "mflags": 0,
+            "total_bytes": 2,
+            "reps": [
+              {
+                "index": 0,
+                "flags": 0,
+                "status": 0,
+                "uti": "public.utf8-plain-text",
+                "name": "",
+                "payload_len": 2
+              }
+            ]
+          }
+        },
+        {
+          "type": "ITEM",
+          "flags": 1,
+          "index": 0,
+          "count": 1,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 3,
+          "payload_sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+          "payload_b64": "YWJj"
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 1,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        }
+      ]
+    },
+    {
+      "name": "seq_frame_after_end",
+      "file": "seq_frame_after_end.bin",
+      "description": "ITEM after END",
+      "size": 187,
+      "sha256": "520e0acf3de13ed7ddf6cde404175cec282f55b6fc4d63257ff226e917773475",
+      "expect": {
+        "decode": "ok",
+        "session": "SEQUENCE"
+      },
+      "context": "wired",
+      "frames": [
+        {
+          "type": "HELLO",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 36,
+          "payload_sha256": "821d4a0afad9a4b63951df4bf791fce868131451297539a29dd398f892c54fce",
+          "payload_b64": "AQEAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "hello": {
+            "intent": 1,
+            "role": 1,
+            "features": 3,
+            "token_hash_hex": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "type": "BUNDLE_MANIFEST",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 16,
+          "payload_sha256": "374708fff7719dd5979ec875d56cd2286f6d3cf7ec317a3b25632aab28ec37bb",
+          "payload_b64": "AAAAAAAAAAAAAAAAAAAAAA==",
+          "manifest": {
+            "item_count": 0,
+            "rep_count": 0,
+            "mflags": 0,
+            "total_bytes": 0,
+            "reps": []
+          }
+        },
+        {
+          "type": "END",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 0,
+          "payload_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "payload_b64": ""
+        },
+        {
+          "type": "ITEM",
+          "flags": 0,
+          "index": 0,
+          "count": 0,
+          "uti": "public.utf8-plain-text",
+          "name": "",
+          "desc_hex": "",
+          "payload_len": 1,
+          "payload_sha256": "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb",
+          "payload_b64": "YQ=="
+        }
+      ]
+    },
+    {
+      "name": "truncated_payload",
+      "file": "truncated_payload.bin",
+      "description": "ITEM cut 4 bytes before its payload ends",
+      "size": 120,
+      "sha256": "cd2fe109c75b93ca83af030ca571678783e726f9d01a877637e8511c2b292b66",
+      "expect": {
+        "decode": "error",
+        "error": "TRUNCATED",
+        "at_frame": 1
+      },
+      "context": "wired"
+    },
+    {
+      "name": "truncated_header",
+      "file": "truncated_header.bin",
+      "description": "stream ends inside a header",
+      "size": 74,
+      "sha256": "9df0f4daeba3b6d2ad62b5d52760b38410bc627aec2b75c2c0d5b8abb3a05c41",
+      "expect": {
+        "decode": "error",
+        "error": "TRUNCATED",
+        "at_frame": 1
+      },
+      "context": "wired"
+    },
+    {
+      "name": "bad_magic",
+      "file": "bad_magic.bin",
+      "description": "magic CLB2",
+      "size": 28,
+      "sha256": "b7a7ea5bedf639085f6bcc8297799739f79bc6e01c4d20100c8b9d4090652f47",
+      "expect": {
+        "decode": "error",
+        "error": "BAD_MAGIC",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "wrong_version",
+      "file": "wrong_version.bin",
+      "description": "version 1",
+      "size": 28,
+      "sha256": "c9fe0d0d37eb01b865bb0ebe26fedea5285099924fe4ee99900c49ab2885353e",
+      "expect": {
+        "decode": "error",
+        "error": "BAD_VERSION",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "reserved_set",
+      "file": "reserved_set.bin",
+      "description": "reserved byte non-zero",
+      "size": 28,
+      "sha256": "9f02832b59315122188e836df8cb42380bfa72dbadcbc6721f9a8d6e7d2770c6",
+      "expect": {
+        "decode": "error",
+        "error": "BAD_FRAME",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "reserved2_set",
+      "file": "reserved2_set.bin",
+      "description": "reserved2 non-zero",
+      "size": 28,
+      "sha256": "5f843289123e5570fb479311b16ea756dfd0428ce10dd506fce6fc3e43e13028",
+      "expect": {
+        "decode": "error",
+        "error": "BAD_FRAME",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "unknown_flag",
+      "file": "unknown_flag.bin",
+      "description": "flag bit2 set",
+      "size": 51,
+      "sha256": "171175643a3b82579da84e09b6a4f3c442766fa4e483e5fb4caa2cf751f600bf",
+      "expect": {
+        "decode": "error",
+        "error": "BAD_FRAME",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "flag_on_non_item",
+      "file": "flag_on_non_item.bin",
+      "description": "LAST on an END frame",
+      "size": 28,
+      "sha256": "6297f3d288cd0809a8107a1db851afa7ac8de7c18654b97fa8ac6b457fd575ad",
+      "expect": {
+        "decode": "error",
+        "error": "BAD_FRAME",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "unknown_type",
+      "file": "unknown_type.bin",
+      "description": "type 9",
+      "size": 28,
+      "sha256": "560acc1619be006bc549a3d0c9a73b5683d43f5f95720da44e5d5f2d194e18b3",
+      "expect": {
+        "decode": "error",
+        "error": "BAD_FRAME",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "item_no_uti",
+      "file": "item_no_uti.bin",
+      "description": "ITEM with uti_len 0",
+      "size": 29,
+      "sha256": "6aed8c55ba980068423314c444b12993b367b3e8bdeea1f2084eb766ff555f50",
+      "expect": {
+        "decode": "error",
+        "error": "BAD_FRAME",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "uti_too_long",
+      "file": "uti_too_long.bin",
+      "description": "uti_len 1025",
+      "size": 1054,
+      "sha256": "8522daf90c97f8676de8f4048f928e52f46cfb5c909aef9572b9f70346c53148",
+      "expect": {
+        "decode": "error",
+        "error": "BAD_FRAME",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "name_with_slash",
+      "file": "name_with_slash.bin",
+      "description": "file name with a path separator",
+      "size": 47,
+      "sha256": "050837c95d5833de379b83e8e9bee8e433d12171c54f1500fb3a3808d215d98e",
+      "expect": {
+        "decode": "error",
+        "error": "BAD_FRAME",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "name_on_end",
+      "file": "name_on_end.bin",
+      "description": "END carrying a name",
+      "size": 29,
+      "sha256": "cd6c525d73000a0c89a74f6fb6048c6d517203c6c22a103f8c8421cde8fe13e5",
+      "expect": {
+        "decode": "error",
+        "error": "BAD_FRAME",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "desc_too_short",
+      "file": "desc_too_short.bin",
+      "description": "desc_len 19",
+      "size": 70,
+      "sha256": "dd7825a7b906e987016fd8dc62806e2fa44a306347bfda62ac25fa426a7aa267",
+      "expect": {
+        "decode": "error",
+        "error": "BAD_FRAME",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "desc_bad_kind",
+      "file": "desc_bad_kind.bin",
+      "description": "descriptor kind 9",
+      "size": 71,
+      "sha256": "16c46052d2515ae245daf327669918554f916a4fe359ea19a1bae268621338f0",
+      "expect": {
+        "decode": "error",
+        "error": "BAD_FRAME",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "hello_short",
+      "file": "hello_short.bin",
+      "description": "HELLO payload of 35 bytes",
+      "size": 63,
+      "sha256": "912d3139fbfff80627af614e471c5c660b64ba5d918a3db4c0c99b7063b2659e",
+      "expect": {
+        "decode": "error",
+        "error": "BAD_FRAME",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "hello_bad_intent",
+      "file": "hello_bad_intent.bin",
+      "description": "HELLO intent 4",
+      "size": 64,
+      "sha256": "620a7b32604b61fcaa69317c3d0f9186a0e1262f14170b6038a5262b9681afdf",
+      "expect": {
+        "decode": "error",
+        "error": "BAD_FRAME",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "manifest_short",
+      "file": "manifest_short.bin",
+      "description": "manifest says 1 rep, has none",
+      "size": 44,
+      "sha256": "a60a9563d79d918864018fc9ab6fa60574bfe9e2af0a9522e762c5a57baecde7",
+      "expect": {
+        "decode": "error",
+        "error": "BAD_FRAME",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "status_reply_too_big",
+      "file": "status_reply_too_big.bin",
+      "description": "STATUS_REPLY of 4097 bytes",
+      "size": 4125,
+      "sha256": "686275f30dd29c947436ad5d4bd6004f6980fe269d6c6f7a3147f3dfa085cbed",
+      "expect": {
+        "decode": "error",
+        "error": "TOO_LARGE",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "payload_over_limit",
+      "file": "payload_over_limit.bin",
+      "description": "header claims 64 MiB + 1; reject from the header alone",
+      "size": 46,
+      "sha256": "edd16690ef8174b2ded9f6d56ac6379ad61cde24afedae343f95bb23df6d2c43",
+      "expect": {
+        "decode": "error",
+        "error": "TOO_LARGE",
+        "at_frame": 0
+      },
+      "context": "wired"
+    },
+    {
+      "name": "payload_at_limit_header",
+      "file": "payload_at_limit_header.bin",
+      "description": "header only, payload_len exactly 64 MiB: header validation accepts; stream then TRUNCATED",
+      "expect": {
+        "header": "ok",
+        "decode": "error",
+        "error": "TRUNCATED",
+        "at_frame": 0
+      },
+      "size": 46,
+      "sha256": "47d5a43c27c21743c5c88976cf2d24e9a018bf234e53c1764203f62498ad5dd1"
+    }
+  ],
+  "blobs": [
+    {
+      "name": "blob_html_format",
+      "file": "blob_html_format.bin",
+      "desc_hex": "020100000000c0a10000000100000001ffffffff48544d4c20466f726d6174",
+      "payload_sha256": "73d89f35b529796623378ad57ae27634171ccfa6789b506fdf851e99a09b53af",
+      "payload_len": 215
+    },
+    {
+      "name": "blob_ole_stream",
+      "file": "blob_ole_stream.bin",
+      "desc_hex": "020200000000c0b300000004000000010000000046696c65436f6e74656e7473",
+      "payload_sha256": "254c22bc981b24033c1dc3e449fcc8dcaf244b4275877c293bdbefb2ea5d0b02",
+      "payload_len": 16
+    }
+  ],
+  "cf_html_reference": {
+    "fragment": "<p>Hello <b>bold</b> and <i>italic</i></p>",
+    "b64": "VmVyc2lvbjowLjkNClN0YXJ0SFRNTDowMDAwMDAwMTA1DQpFbmRIVE1MOjAwMDAwMDAyMTUNClN0YXJ0RnJhZ21lbnQ6MDAwMDAwMDEzOQ0KRW5kRnJhZ21lbnQ6MDAwMDAwMDE4MQ0KPGh0bWw+PGJvZHk+DQo8IS0tU3RhcnRGcmFnbWVudC0tPjxwPkhlbGxvIDxiPmJvbGQ8L2I+IGFuZCA8aT5pdGFsaWM8L2k+PC9wPjwhLS1FbmRGcmFnbWVudC0tPg0KPC9ib2R5PjwvaHRtbD4="
+  },
+  "win_uti_examples": {
+    "HTML Format": "com.clipbridge.win.r.48544d4c20466f726d6174",
+    "CF_UNICODETEXT": "com.clipbridge.win.s.13",
+    "FileContents ole lindex 0 istream": "com.clipbridge.win.r.46696c65436f6e74656e7473.ole.a1.l0.t4"
+  }
+}

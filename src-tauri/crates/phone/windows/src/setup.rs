@@ -1,0 +1,223 @@
+//! Phone calls setup (was `msix\free-channel.ps1` / `msix\restore-channel.ps1`): the in-box
+//! Windows Hands-Free driver (`BthHFEnum`) holds the iPhone's Hands-Free channel, so phone calls'
+//! RFCOMM-AT engine cannot open it. Freeing the channel disables that device (Device Manager's
+//! disable, kept across restarts); restoring enables it again. Needs the phone paired with
+//! Windows first: the device only exists after pairing. Nothing is recorded: restore enables
+//! every iPhone Hands-Free device, as the script did.
+
+use tetherly_windows::setup::pnp;
+use tetherly_windows::setup::{Log, Opts, Outcome, SetupReport, Step};
+
+pub const HF_SERVICE: &str = "BthHFEnum";
+
+pub const FREE_CHANNEL: Step = Step {
+    id: "free-channel",
+    title: "Free the iPhone's Hands-Free channel from the in-box Windows driver",
+    admin: true,
+};
+pub const RESTORE_CHANNEL: Step = Step {
+    id: "restore-channel",
+    title: "Give the Hands-Free channel back to Windows",
+    admin: true,
+};
+
+/// The script's filter: service BthHFEnum and a name that contains "iPhone" (any case).
+pub fn is_iphone_hands_free(d: &pnp::Device) -> bool {
+    d.service.eq_ignore_ascii_case(HF_SERVICE) && d.name.to_ascii_lowercase().contains("iphone")
+}
+
+/// iPhone Hands-Free devices; `present_only` as free (true) and restore (false) used.
+pub fn hands_free_devices(present_only: bool) -> Result<Vec<pnp::Device>, String> {
+    Ok(pnp::devices(None, present_only)?
+        .into_iter()
+        .filter(is_iphone_hands_free)
+        .collect())
+}
+
+/// Read-only: free when no present iPhone Hands-Free device is enabled.
+pub fn check_channel_free() -> (bool, String) {
+    match hands_free_devices(true) {
+        Err(e) => (false, e),
+        Ok(v) => {
+            let held: Vec<_> = v.iter().filter(|d| !d.disabled).collect();
+            if held.is_empty() {
+                (true, if v.is_empty() {
+                    "no iPhone Hands-Free device (not paired, or already free)".into()
+                } else {
+                    "the in-box Hands-Free driver is disabled for the iPhone".into()
+                })
+            } else {
+                (false, format!("held by {}", held.iter().map(|d| d.name.as_str()).collect::<Vec<_>>().join(", ")))
+            }
+        }
+    }
+}
+
+pub fn check() -> SetupReport {
+    let mut r = SetupReport::default();
+    let (ok, d) = check_channel_free();
+    r.push("hands-free-channel", "Hands-Free channel free for phone calls", ok, true, d);
+    r
+}
+
+pub fn needs_admin() -> bool {
+    !check_channel_free().0
+}
+
+/// Disables every present, enabled iPhone Hands-Free device. Admin.
+pub fn free_hands_free_channel(_o: &Opts, log: &Log) -> Outcome {
+    let devs = match hands_free_devices(true) {
+        Ok(v) => v,
+        Err(e) => return Outcome::Failed(e),
+    };
+    if devs.is_empty() {
+        return Outcome::AlreadyDone("no iPhone Hands-Free (BthHFEnum) device found; the channel may already be free".into());
+    }
+    let todo: Vec<_> = devs.iter().filter(|d| !d.disabled).collect();
+    if todo.is_empty() {
+        return Outcome::AlreadyDone("already free".into());
+    }
+    for d in todo {
+        log.line(format!("disabling: {}  [{}]", d.name, d.instance_id));
+        if let Err(e) = pnp::disable(&d.instance_id) {
+            return Outcome::Failed(format!("cannot disable {}: {e}", d.name));
+        }
+    }
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    if let Ok(v) = hands_free_devices(true) {
+        for d in v {
+            log.line(format!("{}  {}", if d.disabled { "disabled" } else { "enabled" }, d.name));
+        }
+    }
+    Outcome::Done("channel freed; start Phone calls to connect".into())
+}
+
+/// Enables every iPhone Hands-Free device, present or not. Admin.
+pub fn restore_hands_free_channel(_o: &Opts, log: &Log) -> Outcome {
+    let devs = match hands_free_devices(false) {
+        Ok(v) => v,
+        Err(e) => return Outcome::Failed(e),
+    };
+    let todo: Vec<_> = devs.iter().filter(|d| d.disabled).collect();
+    if todo.is_empty() {
+        return Outcome::AlreadyDone("the in-box Hands-Free driver is already enabled".into());
+    }
+    for d in todo {
+        log.line(format!("enabling: {}", d.name));
+        if let Err(e) = pnp::enable(&d.instance_id) {
+            return Outcome::Failed(format!("cannot enable {}: {e}", d.name));
+        }
+    }
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    Outcome::Done("in-box Hands-Free restored".into())
+}
+
+pub fn install(o: &Opts, log: &Log) -> Result<(), String> {
+    let r = log.step(&FREE_CHANNEL, || free_hands_free_channel(o, log));
+    if r.failed() { Err(r.message().into()) } else { Ok(()) }
+}
+
+pub fn uninstall(o: &Opts, log: &Log) -> Result<(), String> {
+    let r = log.step(&RESTORE_CHANNEL, || restore_hands_free_channel(o, log));
+    if r.failed() { Err(r.message().into()) } else { Ok(()) }
+}
+
+/// The dev-mode identity package `msix\AppxManifest.xml` (`hfpcli.builtin`), which gives the
+/// built-in backend package identity and the `phoneCall` capability. Not part of [`install`]: it
+/// needs Developer Mode and is for development builds only.
+#[cfg(feature = "builtin")]
+pub mod identity {
+    use tetherly_windows::setup::{Log, Opts, Outcome, Step};
+    use windows::Foundation::Uri;
+    use windows::Management::Deployment::{PackageManager, RegisterPackageOptions};
+    use windows::core::HSTRING;
+
+    pub const NAME: &str = "hfpcli.builtin";
+    pub const PUBLISHER: &str = "CN=hfpcli-dev";
+
+    pub const REGISTER: Step = Step {
+        id: "identity-package",
+        title: "Register the phone calls identity package (development builds)",
+        admin: false,
+    };
+
+    pub fn manifest() -> std::path::PathBuf {
+        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(r"msix\AppxManifest.xml")
+    }
+
+    /// Full names of the registered package for this user.
+    pub fn registered() -> Vec<String> {
+        let f = || -> windows::core::Result<Vec<String>> {
+            let pm = PackageManager::new()?;
+            let it = pm.FindPackagesByUserSecurityIdNamePublisher(&HSTRING::new(), &HSTRING::from(NAME), &HSTRING::from(PUBLISHER))?;
+            let mut out = Vec::new();
+            let cur = it.First()?;
+            while cur.HasCurrent()? {
+                out.push(cur.Current()?.Id()?.FullName()?.to_string());
+                cur.MoveNext()?;
+            }
+            Ok(out)
+        };
+        f().unwrap_or_default()
+    }
+
+    /// `Add-AppxPackage -Register msix\AppxManifest.xml` through PackageManager (developer mode).
+    pub fn register_identity_package(_o: &Opts, _log: &Log) -> Outcome {
+        if !registered().is_empty() {
+            return Outcome::AlreadyDone(format!("{NAME} is registered"));
+        }
+        let m = manifest();
+        if !m.exists() {
+            return Outcome::Failed(format!("{} is missing", m.display()));
+        }
+        let r = (|| -> windows::core::Result<(i32, String)> {
+            let uri = Uri::CreateUri(&HSTRING::from(format!("file:///{}", m.display().to_string().replace('\\', "/"))))?;
+            let opts = RegisterPackageOptions::new()?;
+            opts.SetDeveloperMode(true)?;
+            let res = PackageManager::new()?.RegisterPackageByUriAsync(&uri, &opts)?.join()?;
+            Ok((res.ExtendedErrorCode()?.0, res.ErrorText()?.to_string()))
+        })();
+        match r {
+            Ok((0, _)) => Outcome::Done(format!("{NAME} registered")),
+            Ok((c, t)) => Outcome::Failed(format!("registering {NAME} failed (0x{c:08X}): {t}")),
+            Err(e) => Outcome::Failed(format!("registering {NAME} failed: {e}")),
+        }
+    }
+
+    pub fn unregister_identity_package(_o: &Opts, _log: &Log) -> Outcome {
+        let names = registered();
+        if names.is_empty() {
+            return Outcome::AlreadyDone(format!("{NAME} is not registered"));
+        }
+        for n in names {
+            let r = PackageManager::new().and_then(|pm| pm.RemovePackageAsync(&HSTRING::from(n.as_str()))?.join());
+            if let Err(e) = r {
+                return Outcome::Failed(format!("removing {n} failed: {e}"));
+            }
+        }
+        Outcome::Done(format!("{NAME} removed"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filter_matches_the_script() {
+        let d = |svc: &str, name: &str| pnp::Device {
+            service: svc.into(),
+            name: name.into(),
+            ..Default::default()
+        };
+        assert!(is_iphone_hands_free(&d("BthHFEnum", "Sam's iPhone Hands-Free AG")));
+        assert!(is_iphone_hands_free(&d("bthhfenum", "IPHONE")));
+        assert!(!is_iphone_hands_free(&d("BthHFEnum", "Pixel Hands-Free AG")));
+        assert!(!is_iphone_hands_free(&d("BthA2dp", "iPhone")));
+    }
+
+    #[test]
+    fn check_is_read_only() {
+        assert_eq!(check().items.len(), 1);
+    }
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-transport-set-default"
+description = "Enables the transport_set_default command without any pre-configured scope."
+commands.allow = ["transport_set_default"]
+
+[[permission]]
+identifier = "deny-transport-set-default"
+description = "Denies the transport_set_default command without any pre-configured scope."
+commands.deny = ["transport_set_default"]

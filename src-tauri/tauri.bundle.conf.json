@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis",
+      "msi"
+    ],
+    "resources": {
+      "bundle-staging/bin/": "./",
+      "bundle-staging/setup/": "setup/",
+      "resources/ios/": "ios/"
+    },
+    "createUpdaterArtifacts": true,
+    "windows": {
+      "wix": {
+        "language": "en-US",
+        "upgradeCode": "8f4c2a10-5d3e-4b7a-9c61-2e0f7d8a3b45"
+      }
+    }
+  }
+}

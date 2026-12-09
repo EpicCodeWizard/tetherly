@@ -1,0 +1,19 @@
+[package]
+name = "camera-ipc"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "camera_ipc"
+path = "src/lib.rs"
+
+[dependencies]
+tetherly-windows = { path = "../../../windows" }
+
+[dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+]

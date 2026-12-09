@@ -1,0 +1,13 @@
+Tether file system layer (tetherfswin)
+
+This product bundles and installs WinFsp - Windows File System Proxy, to
+present the device as a user-mode volume.
+
+  WinFsp (c) Bill Zissimopoulos
+  Licensed under the GNU General Public License version 3 (GPLv3).
+  https://github.com/winfsp/winfsp
+
+The bundled installer is third_party/winfsp/winfsp-2.1.25156.msi. It is the
+unmodified upstream redistributable and is installed with its runtime component
+(ADDLOCAL=F.Core) on first mount when WinFsp is not already present. WinFsp's
+source is available at the URL above.

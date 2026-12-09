@@ -1,0 +1,20 @@
+# Recorded-style iOS transcript: active call, second call waits, accept+swap, merge.
+# `<<` = AG -> HF;  `>>` = HF -> AG.  Indicator order as in incoming_answer_end.txt.
+# CHLD set advertised by this AG:
+<< +CHLD: (0,1,1x,2,2x,3)
+# One active call already up (call=1). A second call arrives (call waiting).
+<< +CCWA: "+15559876543",145
+<< +CIEV: 2,1
+# Accept the waiting call, holding the first (AT+CHLD=2).
+>> AT+CHLD=2
+<< OK
+<< +CIEV: 7,1
+# CLCC now shows one active + one held.
+>> AT+CLCC
+<< +CLCC: 1,0,1,0,0,"+15551234567",145
+<< +CLCC: 2,1,0,0,0,"+15559876543",145
+<< OK
+# Merge into a conference (AT+CHLD=3).
+>> AT+CHLD=3
+<< OK
+<< +CIEV: 7,0

@@ -1,0 +1,28 @@
+[package]
+name = "screen-mirror-ios"
+version = "0.1.0"
+edition = "2024"
+description = "screen-mirror (phone side)"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+tetherly-windows = { path = "../../windows" }
+logging = { path = "../../logging" }
+usb = { path = "../../usb" }
+h264-config = { path = "../../h264-config" }
+clap = { version = "4.6", features = ["derive"] }
+
+[dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_System_IO",
+    "Win32_System_Memory",
+    "Win32_System_Performance",
+    "Win32_System_Threading",
+]
+
+[features]
+

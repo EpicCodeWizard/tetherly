@@ -1,0 +1,111 @@
+# ancs-bridge configuration (TOML).
+#
+# Every behavior flag is mirrored here; one-shot flags like --unpair are not.
+# Command-line flags override values in this file.
+#
+# Default location: %APPDATA%\ancs-bridge\config.toml
+# Override with:    ancs-bridge --config <path>
+
+# Emit NDJSON on stdout instead of human-readable log lines.
+# json = false
+
+# Show pre-existing notifications (popup-suppressed) on (re)connect.
+# replay = false
+
+# Update Modified notifications silently instead of re-popping them. By default
+# a Modified event (e.g. a new message in the same thread) pops on top like a
+# fresh notification.
+# quiet_modify = false
+
+# Toast dismissal (X or swipe) sends the negative action to the phone.
+# IncomingCall is always exempt (non-configurable safeguard).
+dismiss_sends_negative = true
+
+# Let Silent-flagged notifications pop instead of posting quietly.
+# show_silent = false
+
+# Requested ANCS attribute max lengths over the air (max 65535). Printing is
+# always unbounded: this only bounds what the phone sends.
+# max_title_len = 255
+# max_subtitle_len = 255
+max_message_len = 8192
+
+# Replace title/subtitle/message in the LOG with byte lengths (toasts unaffected).
+# redact = false
+
+# Path to the JSON map of app bundle-id → PNG icon file, shown as the toast
+# app-logo (default: app-icons.json in the working directory). Relative icon
+# paths resolve against the JSON file's own directory. A bundle id not in the map
+# is looked up via the iTunes API and cached automatically (see fetch_icons).
+# icon_map = "C:/Users/you/app-icons.json"
+
+# Fetch missing app icons from the iTunes lookup API and cache them under an
+# icons/ directory next to the map (adds a network call per unknown app). On by
+# default; set false to keep the tool fully offline.
+# fetch_icons = true
+
+# Round the toast header icon's corners, as a percent of the icon's shorter side:
+# 0 = square, 18 = default "slight" rounding, 50 = full circle. A rounded copy is
+# cached next to each icon as <name>.r<pct>.png.
+# icon_corner_percent = 18
+
+# Group toasts in Action Center by source app (bundle id) instead of one shared
+# group.
+# group_by_app = false
+
+# Verbosity: 0 = info, 1 = debug, 2+ = trace (trace includes raw GATT hex).
+# Mirrors -v / -vv; the CLI flag and the ANCS_BRIDGE_LOG env var override this.
+# verbose = 0
+
+# Show notification toasts. ANCS stays subscribed and notifications are still logged.
+# notifications = true
+
+# --- Now playing (Apple Media Service) ---
+# Bridge the iPhone's now-playing media to the Windows media flyout.
+# media = true
+
+# Seek when the flyout timeline is dragged, using measured Skip commands
+# (AMS has no direct seek; lands within half of the app's skip size).
+# seek = true
+
+# Fast (15 ms) BLE connection parameters. "always" holds them for the whole
+# connection (a notification no longer waits on the 60 ms idle interval);
+# "playing" holds them only while media plays and releases them 30 s after it
+# stops (the old behaviour, easier on the phone's battery); "off" never asks.
+# conn_params = "always"
+
+# Print AMS latency histograms on exit.
+# latency_report = false
+
+# --- Latency ---
+# How long the first toast from a new app waits for its icon download, in ms.
+# The download starts as soon as the app is known and usually takes well under
+# a second. 0 shows the toast at once with a letter tile instead.
+# icon_wait_ms = 5000
+
+# Who shows notifications: "toast" (Windows toasts) or "overlay" (our own
+# popup in the same corner, on screen at once with no slide-in animation; a
+# silent copy still goes to the notification center).
+# presenter = "toast"
+# overlay_timeout_ms = 5000
+# Show the overlay over fullscreen apps and presentations too.
+# overlay_over_fullscreen = false
+# Overlay cards ignore the mouse and only time out.
+# overlay_click_through = false
+
+# Remember app names between runs (saves one exchange with the phone for an
+# app's first notification each session).
+# app_name_cache = true
+
+[filter]
+# Only show notifications from these bundle ids (allow-list wins if both set).
+# allow_app = ["com.apple.MobileSMS"]
+
+# Suppress notifications from these bundle ids.
+deny_app = ["com.burbn.instagram"]
+
+# Filter by category name (other, incomingcall, missedcall, voicemail, social,
+# schedule, email, news, healthandfitness, businessandfinance, location,
+# entertainment).
+# allow_category = ["social", "email"]
+# deny_category = ["news"]

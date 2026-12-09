@@ -1,0 +1,30 @@
+[package]
+name = "media-ios"
+version = "0.1.0"
+edition = "2021"
+description = "media (phone side): the Apple Media Service (AMS) client"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+tetherly-windows = { path = "../../windows" }
+logging = { path = "../../logging" }
+bluetooth = { path = "../../bluetooth" }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time"] }
+tracing = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# lock-free snapshot read by SMTC and the logger
+arc-swap = "1.9"
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = ["Win32_System_Threading"]
+
+[dev-dependencies]
+proptest = "1.12"
+
+[features]
+# `ams::fake`, the scripted transport, for other crates' tests
+fake = []

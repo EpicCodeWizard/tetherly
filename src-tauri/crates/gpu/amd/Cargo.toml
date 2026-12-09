@@ -1,0 +1,13 @@
+[package]
+name = "gpu-amd"
+version = "0.1.0"
+edition = "2021"
+description = "AMD AMF backend (not implemented yet)"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+gpu-core = { path = "../core" }
+
+[features]

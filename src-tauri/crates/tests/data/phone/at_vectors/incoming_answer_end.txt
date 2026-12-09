@@ -1,0 +1,22 @@
+# Recorded-style iOS HFP transcript: incoming call -> answer -> end.
+# `<<` = AG (iPhone) -> HF (us);  `>>` = HF -> AG.  Captured with --log-at.
+# Indicator order for this session (from AT+CIND=?):
+#   1=call 2=callsetup 3=service 4=signal 5=roam 6=battchg 7=callheld
+>> AT+CIND=?
+<< +CIND: ("call",(0,1)),("callsetup",(0,3)),("service",(0,1)),("signal",(0,5)),("roam",(0,1)),("battchg",(0,5)),("callheld",(0,2))
+<< OK
+>> AT+CIND?
+<< +CIND: 0,0,1,4,0,3,0
+<< OK
+# Incoming call arrives.
+<< +CIEV: 2,1
+<< +CLIP: "+15551234567",145
+<< RING
+<< RING
+# User answers (ATA).
+>> ATA
+<< OK
+<< +CIEV: 1,1
+<< +CIEV: 2,0
+# Remote hangs up.
+<< +CIEV: 1,0

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sideload-account-list"
+description = "Enables the sideload_account_list command without any pre-configured scope."
+commands.allow = ["sideload_account_list"]
+
+[[permission]]
+identifier = "deny-sideload-account-list"
+description = "Denies the sideload_account_list command without any pre-configured scope."
+commands.deny = ["sideload_account_list"]

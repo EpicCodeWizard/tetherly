@@ -1,0 +1,363 @@
+[package]
+name = "tetherly-tests"
+version = "0.1.0"
+edition = "2021"
+description = "Every test: integration tests, fakes, guided phone testers, self tests, benches"
+
+[lib]
+name = "tetherly_tests"
+path = "src/lib.rs"
+
+[dependencies]
+tetherly-windows = { path = "../windows" }
+logging = { path = "../logging" }
+
+# h264: the parser and the CUVID fill it is compared against (libloading: nvcuvid.dll).
+h264-config = { path = "../h264-config", optional = true }
+gpu-nvidia = { path = "../gpu/nvidia", optional = true }
+# the backend registry and preference (the CPU path test)
+gpu = { path = "../gpu", optional = true }
+libloading = { version = "0.8", optional = true }
+
+# clipboard: ClipBridge's phone test and integration tests.
+clipboard-windows = { path = "../clipboard/windows", optional = true }
+clipboard-ios = { path = "../clipboard/ios", optional = true }
+image-utils = { path = "../image-utils", optional = true }
+usb = { path = "../usb", optional = true }
+tokio = { version = "1", optional = true }
+serde_json = { version = "1", optional = true }
+clap = { version = "4", features = ["derive"], optional = true }
+chrono = { version = "0.4", default-features = false, optional = true }
+base64 = { version = "0.22", optional = true }
+sha2 = { version = "0.10", optional = true }
+bytes = { version = "1", optional = true }
+futures-util = { version = "0.3", default-features = false, optional = true }
+multer = { version = "3", optional = true }
+
+# camera: the self test, bench, guided phone test, probes and integration tests (windows: windows-mic).
+camera-windows = { path = "../camera/windows", optional = true }
+camera-ios = { path = "../camera/ios", optional = true }
+camera_ipc = { package = "camera-ipc", path = "../camera/windows/ipc", optional = true }
+windows-core = { version = "0.62", optional = true }
+
+# microphone: the self test, bench and guided phone test, and their integration tests.
+microphone-windows = { path = "../microphone/windows", optional = true }
+microphone-ios = { path = "../microphone/ios", optional = true }
+windows-mic = { package = "windows", version = "0.62", optional = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Com", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_Media_Audio", "Win32_Media_KernelStreaming", "Win32_Networking_WinSock"] }
+
+# files: TetherFS's fake phone, phone tester, speed test and integration tests (windows: windows-mic).
+files-windows = { path = "../files/windows", optional = true }
+files-ios = { path = "../files/ios", optional = true }
+# the phone testers bring the link up; the host-only tests use its fake phone (feature `link`)
+datalink = { path = "../datalink", optional = true }
+getrandom = { version = "0.3", optional = true }
+socket2 = { version = "0.6", features = ["all"], optional = true }
+
+# remote, speaker, phone: the Bluetooth features' integration tests.
+remote-control-windows = { path = "../remote-control/windows", optional = true }
+bluetooth = { path = "../bluetooth", optional = true }
+phone-windows = { path = "../phone/windows", optional = true }
+crossbeam-channel = { version = "0.5", optional = true }
+
+# status: the device-status phone test, its loopback fake phone and integration tests.
+tetherly-ios = { path = "../ios", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+plist = { version = "1", default-features = false, optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"], optional = true }
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"], optional = true }
+
+# mirror: the screen mirror's self test, guided phone test and integration tests.
+screen-mirror-windows = { path = "../screen-mirror/windows", optional = true }
+
+# airplay: protocol, loopback and GPU tests of the AirPlay receiver.
+airplay-windows = { path = "../airplay/windows", optional = true }
+# an AAC-ELD encoder for the fake phone (480-sample frames, as iOS sends)
+fdk-aac-sys = { version = "0.5", optional = true }
+
+# notifications: the AMS parser property test (was the cargo-fuzz target).
+media-ios = { path = "../media/ios", optional = true }
+# the ANCS engine for latency_bluetooth
+notifications-ios = { path = "../notifications/ios", optional = true }
+
+[dev-dependencies]
+# notifications: the AMS parser property test
+proptest = "1.12"
+tempfile = "3"
+# JPEG fixtures for the clipboard photo tests (pure Rust).
+jpeg-encoder = "0.6"
+
+[features]
+# the data link's fake phone (datalink::testing), for every feature's host-only tests
+link = ["dep:datalink", "datalink/test-harness", "dep:tokio", "tokio/rt-multi-thread", "tokio/io-util", "tokio/time", "tokio/macros", "tokio/net"]
+notifications = ["dep:media-ios", "dep:notifications-ios"]
+clipboard = ["link", "dep:clipboard-windows", "dep:clipboard-ios", "dep:image-utils", "image-utils/clipboard", "dep:usb", "dep:tokio", "tokio/rt-multi-thread", "tokio/net", "tokio/io-util", "tokio/time", "tokio/sync", "tokio/macros", "dep:serde_json", "dep:clap", "dep:chrono", "chrono/clock", "chrono/std", "dep:base64", "dep:sha2", "dep:bytes", "dep:futures-util", "futures-util/std", "dep:multer", "dep:libloading", "dep:windows-mic", "windows-mic/Win32_System_DataExchange"]
+files = ["link", "dep:files-windows", "dep:files-ios", "files-ios/test-hooks", "dep:usb", "dep:clap", "dep:sha2", "dep:getrandom", "dep:socket2", "dep:windows-mic", "windows-mic/Devices_WiFiDirect", "windows-mic/Foundation", "windows-mic/Networking_Connectivity", "windows-mic/Networking_NetworkOperators", "windows-mic/Security_Credentials", "windows-mic/Win32_Foundation", "windows-mic/Win32_NetworkManagement_Dns", "windows-mic/Win32_NetworkManagement_IpHelper", "windows-mic/Win32_NetworkManagement_Ndis", "windows-mic/Win32_Networking_WinSock", "windows-mic/Win32_Storage_FileSystem", "windows-mic/Win32_System_SystemInformation"]
+camera = ["link", "dep:camera-windows", "dep:camera-ios", "dep:camera_ipc", "dep:usb", "dep:gpu-nvidia", "dep:h264-config", "dep:clap", "dep:windows-core", "dep:windows-mic", "windows-mic/Win32_Foundation", "windows-mic/Win32_Graphics_Direct3D", "windows-mic/Win32_Graphics_Direct3D11", "windows-mic/Win32_Graphics_Dxgi", "windows-mic/Win32_Graphics_Dxgi_Common", "windows-mic/Win32_Media", "windows-mic/Win32_Media_DirectShow", "windows-mic/Win32_Media_MediaFoundation", "windows-mic/Win32_System_Com", "windows-mic/Win32_System_Com_StructuredStorage", "windows-mic/Win32_System_LibraryLoader", "windows-mic/Win32_System_Memory", "windows-mic/Win32_System_Power", "windows-mic/Win32_System_Registry", "windows-mic/Win32_System_SystemInformation", "windows-mic/Win32_System_Threading", "windows-mic/Win32_System_Variant"]
+mirror = ["dep:screen-mirror-windows", "dep:gpu-nvidia", "dep:gpu", "dep:clap", "dep:windows-mic", "windows-mic/Win32_Foundation", "windows-mic/Win32_System_SystemInformation", "windows-mic/Win32_System_Threading"]
+microphone = ["link", "dep:microphone-windows", "dep:microphone-ios", "dep:usb", "dep:serde_json", "dep:clap", "dep:windows-mic"]
+status = ["link", "dep:tetherly-ios", "dep:usb", "dep:tokio", "tokio/rt", "tokio/macros", "tokio/net", "tokio/io-util", "tokio/sync", "tokio/time", "tokio/process", "dep:serde", "dep:serde_json", "dep:clap", "dep:chrono", "chrono/clock", "chrono/std", "dep:plist", "dep:rustls", "dep:tokio-rustls", "dep:rcgen"]
+remote = ["dep:remote-control-windows"]
+speaker = ["dep:bluetooth", "dep:crossbeam-channel", "dep:windows-mic", "windows-mic/Win32_Devices_FunctionDiscovery", "windows-mic/Win32_UI_Shell_PropertiesSystem", "windows-mic/Win32_System_Com_StructuredStorage", "windows-mic/Win32_System_Variant"]
+phone = ["dep:phone-windows"]
+gpu = ["dep:gpu-nvidia", "camera", "mirror"]
+h264 = ["dep:h264-config", "dep:gpu-nvidia", "dep:libloading"]
+airplay = ["dep:airplay-windows", "dep:gpu", "dep:plist", "dep:fdk-aac-sys"]
+
+[[test]]
+name = "datalink_harness"
+required-features = ["link"]
+
+[[test]]
+name = "h264_cuvid_compare"
+required-features = ["h264"]
+
+[[test]]
+name = "h264_dxva_refs"
+required-features = ["h264"]
+
+[[test]]
+name = "h264_synthetic"
+required-features = ["h264"]
+
+[[test]]
+name = "h264_fuzz"
+required-features = ["h264"]
+
+[[test]]
+name = "h264_bench"
+required-features = ["h264"]
+
+[[test]]
+name = "clipboard_cbpng"
+required-features = ["clipboard"]
+
+[[test]]
+name = "clipboard_run_stop"
+required-features = ["clipboard"]
+
+[[test]]
+name = "clipboard_clipboard_live"
+required-features = ["clipboard"]
+
+[[test]]
+name = "clipboard_cross_dump"
+required-features = ["clipboard"]
+
+[[test]]
+name = "clipboard_e2e"
+required-features = ["clipboard"]
+
+[[test]]
+name = "clipboard_eager_capture"
+required-features = ["clipboard"]
+
+[[test]]
+name = "clipboard_excluded_roots"
+required-features = ["clipboard"]
+
+[[test]]
+name = "clipboard_hold"
+required-features = ["clipboard"]
+
+[[test]]
+name = "clipboard_inprocess"
+required-features = ["clipboard"]
+
+[[test]]
+name = "clipboard_phone_test"
+required-features = ["clipboard"]
+
+[[test]]
+name = "clipboard_photo"
+required-features = ["clipboard"]
+
+[[test]]
+name = "clipboard_real_settings"
+required-features = ["clipboard"]
+
+[[test]]
+name = "clipboard_vectors"
+required-features = ["clipboard"]
+
+[[test]]
+name = "phone_scenarios"
+path = "tests/phone_scenarios.rs"
+required-features = ["phone"]
+
+[[test]]
+name = "speaker_selector"
+path = "tests/speaker_selector.rs"
+required-features = ["speaker"]
+
+[[test]]
+name = "speaker_state_machine"
+path = "tests/speaker_state_machine.rs"
+required-features = ["speaker"]
+
+[[test]]
+name = "speaker_hardware"
+path = "tests/speaker_hardware.rs"
+required-features = ["speaker"]
+
+[[test]]
+name = "speaker_latency"
+path = "tests/speaker_latency.rs"
+required-features = ["speaker"]
+
+[[test]]
+name = "gpu_lifecycle"
+required-features = ["gpu"]
+
+[[test]]
+name = "gpu_both_features"
+required-features = ["gpu"]
+
+[[test]]
+name = "files_cable_priority"
+required-features = ["files"]
+
+[[test]]
+name = "files_inprocess"
+required-features = ["files"]
+
+[[test]]
+name = "files_live_regressions"
+required-features = ["files"]
+
+[[test]]
+name = "files_loopback_e2e"
+required-features = ["files"]
+
+[[test]]
+name = "files_mount_drive"
+required-features = ["files"]
+
+[[test]]
+name = "files_phone_watch"
+required-features = ["files"]
+
+[[test]]
+name = "status_e2e"
+required-features = ["status"]
+
+[[test]]
+name = "status_inprocess"
+required-features = ["status"]
+
+[[test]]
+name = "status_phone_test"
+required-features = ["status"]
+
+[[test]]
+name = "camera_unit"
+required-features = ["camera"]
+
+[[test]]
+name = "camera_inprocess"
+required-features = ["camera"]
+
+[[test]]
+name = "camera_decode_compare"
+required-features = ["camera"]
+
+[[test]]
+name = "camera_decode_lag"
+required-features = ["camera"]
+
+[[test]]
+name = "camera_mf_gpu_import"
+required-features = ["camera"]
+
+[[test]]
+name = "camera_phone_test"
+required-features = ["camera"]
+
+[[test]]
+name = "mirror_decode_lag"
+required-features = ["mirror"]
+
+[[test]]
+name = "mirror_decoder_parity"
+required-features = ["mirror"]
+
+[[test]]
+name = "mirror_in_process"
+required-features = ["mirror"]
+
+[[test]]
+name = "mirror_cpu_decode"
+required-features = ["mirror"]
+
+[[test]]
+name = "mirror_protocol"
+required-features = ["mirror"]
+
+[[test]]
+name = "airplay_protocol"
+required-features = ["airplay"]
+
+[[test]]
+name = "airplay_loopback"
+required-features = ["airplay"]
+
+[[test]]
+name = "airplay_gpu"
+required-features = ["airplay"]
+
+[[test]]
+name = "notifications_fuzz_entity_update"
+required-features = ["notifications"]
+
+[[test]]
+name = "microphone_inprocess"
+required-features = ["microphone"]
+
+[[test]]
+name = "microphone_layout"
+required-features = ["microphone"]
+
+[[test]]
+name = "microphone_loopback"
+required-features = ["microphone"]
+
+[[test]]
+name = "microphone_phone_test"
+required-features = ["microphone"]
+
+[[test]]
+name = "microphone_selftest_units"
+required-features = ["microphone"]
+
+[[test]]
+name = "microphone_usbip_proto"
+required-features = ["microphone"]
+
+[[test]]
+name = "latency_gate"
+required-features = ["camera", "mirror", "microphone", "files"]
+
+# latency pass 2026-12: host-only benches, one file per area
+[[test]]
+name = "latency_datalink"
+required-features = ["link"]
+
+[[test]]
+name = "latency_camera"
+required-features = ["camera"]
+
+[[test]]
+name = "latency_screen"
+required-features = ["mirror", "airplay"]
+
+[[test]]
+name = "latency_microphone"
+required-features = ["microphone"]
+
+[[test]]
+name = "latency_bluetooth"
+required-features = ["remote", "notifications", "phone", "speaker"]
+
+[[test]]
+name = "latency_datafeatures"
+required-features = ["clipboard", "files", "status"]

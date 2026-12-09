@@ -1,0 +1,22 @@
+[package]
+name = "photos-windows"
+version = "0.1.0"
+edition = "2021"
+description = "photos (Windows side): browse the phone's library, thumbnail cache, downloads and uploads over the data link"
+
+[lib]
+name = "photos_windows"
+path = "src/lib.rs"
+
+[dependencies]
+tetherly-windows = { path = "../../windows" }
+photos-ios = { path = "../ios" }
+datalink = { path = "../../datalink" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "io-util", "macros", "sync", "time", "fs"] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+datalink = { path = "../../datalink", features = ["test-harness"] }

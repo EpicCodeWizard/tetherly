@@ -1,0 +1,23 @@
+[package]
+name = "notifications-ios"
+version = "0.1.0"
+edition = "2021"
+description = "notifications (phone side): ANCS protocol, engine, model and settings"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+tetherly-windows = { path = "../../windows" }
+logging = { path = "../../logging" }
+bluetooth = { path = "../../bluetooth" }
+# Settings::media
+media-ios = { path = "../../media/ios" }
+clap = { version = "4", features = ["derive"] }
+tracing = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+
+[features]

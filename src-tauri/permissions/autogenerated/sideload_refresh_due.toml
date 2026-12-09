@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sideload-refresh-due"
+description = "Enables the sideload_refresh_due command without any pre-configured scope."
+commands.allow = ["sideload_refresh_due"]
+
+[[permission]]
+identifier = "deny-sideload-refresh-due"
+description = "Denies the sideload_refresh_due command without any pre-configured scope."
+commands.deny = ["sideload_refresh_due"]
