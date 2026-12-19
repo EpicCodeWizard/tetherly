@@ -147,6 +147,17 @@ pub struct Summary {
     pub phone: Option<String>,
     pub email: Option<String>,
     pub has_photo: bool,
+    /// Shown in bold in lists; empty for companies.
+    pub family_name: String,
+    /// The index letter the row sorts under (`A`..`Z`, else `#`).
+    pub section: String,
+}
+
+fn section(sort_key: &str) -> String {
+    match sort_key.chars().next() {
+        Some(c) if c.is_alphabetic() => c.to_uppercase().collect::<String>().chars().take(1).collect(),
+        _ => "#".into(),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -214,6 +225,8 @@ pub fn list_in(s: &Store, query: &str, offset: usize, limit: usize) -> Page {
             organization: r.o.clone(),
             phone: r.t.first().map(|l| l.1.clone()),
             email: r.e.first().map(|l| l.1.clone()),
+            family_name: if r.k { String::new() } else { r.f.clone() },
+            section: section(&r.sort_key()),
             id: r.i,
         })
         .collect();
@@ -241,7 +254,25 @@ pub fn resync() {
     store().request_resync();
 }
 
+/// The phone was removed from this PC: every cached contact and thumbnail goes.
+pub fn forget() {
+    store().clear();
+}
+
+/// Asks the phone for the changes since the last sync (keeps the tokens: not a full resend).
+pub fn sync_now() {
+    store().request_sync();
+}
+
 /// The contact name for a caller's number (`+44 20 7946 0018` matches `020 7946 0018`).
 pub fn lookup_number(number: &str) -> Option<String> {
     store().name_for_number(number)
+}
+
+/// (contact id, name, has photo, the number's label) for a number.
+pub fn contact_for_number(number: &str) -> Option<(String, String, bool, String)> {
+    let s = store();
+    let (id, name, label) = s.contact_for_number(number)?;
+    let photo = s.has_photo(&id);
+    Some((id, name, photo, label))
 }

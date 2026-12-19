@@ -15,6 +15,18 @@ pub struct PromptState {
     pub ringing_number: Option<String>,
     pub in_call_secs: Option<u64>,
     pub held: usize,
+    /// Every call the phone reports (`+CLCC`), in its order.
+    pub calls: Vec<crate::profile::Call>,
+    /// The `callsetup` indicator: 0 none, 1 incoming, 2 dialing, 3 remote ringing.
+    pub setup: u8,
+    /// Multiparty actions the phone supports (`+CHLD=?`): merge, swap.
+    pub can_merge: bool,
+    pub can_swap: bool,
+    /// The phone ended the call (its call indicators all read 0) and only the `AT+CLCC` check
+    /// is left. Kept through a link drop: a drop right after an end is not a mid-call drop.
+    pub ending: bool,
+    /// The phone's own numbers (`AT+CNUM`). Never shown as the other party of a call.
+    pub own_numbers: Vec<String>,
 }
 
 impl Default for PromptState {
@@ -24,6 +36,12 @@ impl Default for PromptState {
             ringing_number: None,
             in_call_secs: None,
             held: 0,
+            calls: Vec::new(),
+            setup: 0,
+            can_merge: false,
+            can_swap: false,
+            ending: false,
+            own_numbers: Vec::new(),
         }
     }
 }

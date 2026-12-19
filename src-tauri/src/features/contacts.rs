@@ -20,9 +20,9 @@ pub struct Contacts;
 
 impl Feature for Contacts {
     fn spec(&self) -> Spec {
-        Spec::new("contacts", "Phone", Kind::Toggle)
-            .variant("contacts", "Contacts", "Needs the Tetherly app open on the phone.")
-            .command("resync", "Sync all again", None)
+        Spec::new("contacts", i18n::t("settings.featureGroup.phone"), Kind::Toggle)
+            .variant("contacts", i18n::t("settings.feature.contacts.label"), i18n::t("settings.feature.contacts.note"))
+            .command("resync", i18n::t("settings.feature.contacts.resync"), None)
     }
 
     fn run(&self, _variant: &str, ctx: Ctx, commands: Receiver<CommandCall>) -> i32 {

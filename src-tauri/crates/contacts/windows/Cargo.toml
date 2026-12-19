@@ -9,6 +9,7 @@ name = "contacts_windows"
 path = "src/lib.rs"
 
 [dependencies]
+i18n = { path = "../../i18n" }
 tetherly-windows = { path = "../../windows" }
 contacts-ios = { path = "../ios" }
 datalink = { path = "../../datalink" }

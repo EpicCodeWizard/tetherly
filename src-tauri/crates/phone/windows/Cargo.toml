@@ -10,6 +10,7 @@ description = "phone (Windows side): HFP call control (HF role) for iPhone; call
 path = "src/lib.rs"
 
 [dependencies]
+i18n = { path = "../../i18n" }
 tetherly-windows = { path = "../../windows" }
 logging = { path = "../../logging" }
 phone-ios = { path = "../ios" }

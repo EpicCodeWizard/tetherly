@@ -1,14 +1,16 @@
 //! HFP Hands-Free role logic: AT layer, feature bitmaps, indicators, call model,
-//! CHLD resolver, SLC state machine and Apple extensions. No radio, no async.
+//! CHLD resolver, call phase, SLC state machine and Apple extensions. No radio, no async.
 
 #![forbid(unsafe_code)]
 
 pub mod apple;
 pub mod at;
+pub mod audio;
 pub mod brsf;
 pub mod call;
 pub mod chld;
 pub mod cind;
+pub mod phase;
 pub mod slc;
 
 pub use at::{AtLine, AtParser};
@@ -52,9 +54,23 @@ impl CallerId {
     }
 }
 
+/// The number in a `+CNUM:` line, `[<alpha>],"<number>",<type>[,<speed>,<service>]`.
+pub fn cnum_number(args: &str) -> Option<String> {
+    let n = args.split(',').nth(1)?.trim().trim_matches('"').trim();
+    (!n.is_empty()).then(|| n.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cnum_parse() {
+        assert_eq!(cnum_number(",\"16505550176\",145,,4").as_deref(), Some("16505550176"));
+        assert_eq!(cnum_number("\"me\",\"+15551234567\",145").as_deref(), Some("+15551234567"));
+        assert_eq!(cnum_number(",\"\",129"), None);
+        assert_eq!(cnum_number(""), None);
+    }
 
     #[test]
     fn bsir_parse() {

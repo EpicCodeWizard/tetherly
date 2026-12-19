@@ -6,10 +6,13 @@ pub mod app;
 pub mod builtin;
 pub mod cli;
 mod out;
+pub mod pbap;
 pub mod profile;
 pub mod prompt;
 #[cfg(windows)]
 pub mod setup;
+#[cfg(windows)]
+pub mod sink;
 
 // moved to phone-ios; kept at their old paths
 pub use phone_ios::{command, number};

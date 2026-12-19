@@ -51,7 +51,7 @@ pub async fn run(store: Arc<Store>, log: Log) {
                 s.phase = Phase::Offline;
                 s.transport = None;
                 s.photos_pending = false;
-                s.message = (!moved).then(|| "The phone closed the contacts channel.".to_string());
+                s.message = (!moved).then(|| i18n::t("phone.backend.contacts.channelClosed").to_string());
             });
         }
         wait = !moved;
@@ -60,9 +60,9 @@ pub async fn run(store: Arc<Store>, log: Log) {
 
 pub fn open_error(e: &OpenError) -> String {
     match e {
-        OpenError::NoTransport => "The phone is not connected.".into(),
-        OpenError::UnknownService(_) => "Open Tetherly on the phone to sync contacts.".into(),
-        other => format!("Contacts cannot sync: {other}."),
+        OpenError::NoTransport => i18n::t("phone.backend.contacts.notConnected").into(),
+        OpenError::UnknownService(_) => i18n::t("phone.backend.contacts.openApp").into(),
+        other => i18n::tf("phone.backend.contacts.cannotSync", &[("error", other)]),
     }
 }
 
@@ -102,10 +102,10 @@ fn hello(t: u8, token: Token) -> Vec<u8> {
 fn phone_error(store: &Store, b: &[u8]) {
     let e: PhoneError = json(b).unwrap_or(PhoneError { code: "failed".into(), msg: String::new() });
     let message = match e.code.as_str() {
-        "off" => "Turn on Contacts in Tetherly on the phone.".to_string(),
-        "denied" => "Allow Tetherly to access Contacts on the phone (Settings, Tetherly, Contacts).".to_string(),
-        _ if e.msg.is_empty() => "The phone could not read its contacts.".to_string(),
-        _ => format!("The phone could not read its contacts: {}", e.msg),
+        "off" => i18n::t("phone.backend.contacts.off").to_string(),
+        "denied" => i18n::t("phone.backend.contacts.denied").to_string(),
+        _ if e.msg.is_empty() => i18n::t("phone.backend.contacts.readFailed").to_string(),
+        _ => i18n::tf("phone.backend.contacts.readFailedWhy", &[("error", &e.msg)]),
     };
     store.update_state(|s| {
         s.phase = Phase::Error;

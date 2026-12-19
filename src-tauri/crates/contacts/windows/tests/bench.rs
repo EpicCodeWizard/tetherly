@@ -49,7 +49,13 @@ fn bench_first_page() {
         let mut changes = store.subscribe();
         let t0 = Instant::now();
         let task = rt.spawn(contacts_windows::sync::run(store.clone(), Arc::new(|_: &str| {})));
-        let mut io = svc.accept(Duration::from_secs(5)).expect("list channel").io;
+        // skip the thumbnail channel the last round's sync opened after its list
+        let mut io = loop {
+            let a = svc.accept(Duration::from_secs(5)).expect("list channel");
+            if a.priority == datalink::Priority::Interactive {
+                break a.io;
+            }
+        };
         let batches = batches.clone();
         let phone_side = rt.spawn(async move {
             let mut h = [0u8; HEADER_LEN];
@@ -67,11 +73,13 @@ fn bench_first_page() {
         let (t1, t2) = rt.block_on(async {
             let mut t1 = None;
             loop {
-                let c = tokio::time::timeout(Duration::from_secs(10), changes.recv()).await.expect("store change").unwrap();
-                if t1.is_none() && c.total >= 200 {
+                // a lagged receiver only means changes came faster than this loop
+                let _ = tokio::time::timeout(Duration::from_secs(10), changes.recv()).await.expect("store change");
+                let total = store.len();
+                if t1.is_none() && total >= 200 {
                     t1 = Some(t0.elapsed());
                 }
-                if c.total >= 2000 {
+                if total >= 2000 {
                     return (t1.unwrap(), t0.elapsed());
                 }
             }

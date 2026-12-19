@@ -128,6 +128,21 @@ pub trait BuiltinBackend {
     /// `f` runs on the backend's own thread after it changed the state on its own (a RING, a
     /// +CIEV), so the change goes out at once instead of on the console's next poll.
     fn on_change(&mut self, _f: Arc<dyn Fn() + Send + Sync>) {}
+    /// Asks the phone for its call list again (`AT+CLCC`); the reply updates the prompt state.
+    fn refresh_calls(&mut self) {}
+    /// The link to the phone is up; false makes the console retry every 5 s.
+    fn connected(&self) -> bool {
+        true
+    }
+    /// A background retry may page the phone now. Every backend retries forever at the caller's
+    /// pace (no backoff, see [`bluetooth::retry`]).
+    fn may_retry(&self) -> bool {
+        true
+    }
+    /// One more connect after a failure or a drop. Returns lines to print.
+    fn retry(&mut self) -> Vec<String> {
+        self.connect(None)
+    }
 }
 
 /// Off-Windows and test backend: reports how the built-in stack would service

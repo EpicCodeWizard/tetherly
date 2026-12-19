@@ -75,8 +75,8 @@ struct Row {
 #[derive(Default)]
 struct Index {
     sorted: Vec<Row>,
-    /// `number_key` to display name.
-    numbers: HashMap<String, String>,
+    /// `number_key` to (id, display name, the number's label).
+    numbers: HashMap<String, (String, String, String)>,
 }
 
 #[derive(Default)]
@@ -86,6 +86,8 @@ struct Inner {
     records: HashMap<String, Record>,
     photos: HashMap<String, u64>,
     index: Option<Arc<Index>>,
+    /// Bumped whenever `records` changes, so an index built meanwhile is not kept.
+    records_gen: u64,
     state: SyncState,
     /// Ids seen since a full `begin`; None outside a full list.
     seen: Option<HashSet<String>>,
@@ -97,6 +99,8 @@ pub struct Store {
     inner: RwLock<Inner>,
     tx: broadcast::Sender<Change>,
     resync: tokio::sync::Notify,
+    /// Saves write in the order they read the store.
+    saving: std::sync::Mutex<()>,
 }
 
 fn photo_file(dir: &Path, id: &str) -> PathBuf {
@@ -119,7 +123,7 @@ impl Store {
             photos: file.photos,
             ..Default::default()
         };
-        Store { dir, inner: RwLock::new(inner), tx: broadcast::channel(256).0, resync: tokio::sync::Notify::new() }
+        Store { dir, inner: RwLock::new(inner), tx: broadcast::channel(256).0, resync: tokio::sync::Notify::new(), saving: Default::default() }
     }
 
     pub fn dir(&self) -> &Path {
@@ -145,6 +149,11 @@ impl Store {
             g.token = Token::default();
             g.photo_token = Token::default();
         }
+        self.resync.notify_one();
+    }
+
+    /// Reconnects the open sync with the tokens kept, so the phone sends only what changed.
+    pub fn request_sync(&self) {
         self.resync.notify_one();
     }
 
@@ -238,6 +247,7 @@ impl Store {
             }
             if !ids.is_empty() {
                 g.index = None;
+                g.records_gen += 1;
             }
         }
         if !ids.is_empty() {
@@ -252,12 +262,26 @@ impl Store {
         }
     }
 
+    /// Forgets the phone: every record, thumbnail and sync token, in memory and on disk (the
+    /// next sync is a full one, as on a fresh install).
+    pub fn clear(&self) {
+        {
+            let mut g = self.write();
+            let next = g.records_gen + 1;
+            *g = Inner { records_gen: next, ..Default::default() };
+        }
+        let _ = std::fs::remove_dir_all(self.dir.join("photos"));
+        let _ = std::fs::remove_file(self.dir.join(CACHE));
+        self.emit(Change { reset: true, ..Default::default() });
+    }
+
     fn remove(&self, ids: Vec<String>) -> Vec<String> {
         let mut gone = Vec::new();
         let mut g = self.write();
         for id in ids {
             if g.records.remove(&id).is_some() {
                 g.index = None;
+                g.records_gen += 1;
                 if g.photos.remove(&id).is_some() {
                     let _ = std::fs::remove_file(photo_file(&self.dir, &id));
                 }
@@ -342,52 +366,43 @@ impl Store {
 
     /// Writes `contacts.json`; failures leave the old file (the next sync sends it all again).
     pub fn save(&self) {
-        let g = self.read();
-        let mut records: Vec<&Record> = g.records.values().collect();
-        records.sort_by(|a, b| a.i.cmp(&b.i));
-        #[derive(Serialize)]
-        struct Out<'a> {
-            v: u32,
-            token: &'a Token,
-            photo_token: &'a Token,
-            photos: &'a HashMap<String, u64>,
-            records: Vec<&'a Record>,
-        }
-        let out = Out { v: CACHE_VERSION, token: &g.token, photo_token: &g.photo_token, photos: &g.photos, records };
-        if let Ok(b) = serde_json::to_vec(&out) {
+        let _turn = self.saving.lock().unwrap_or_else(|e| e.into_inner());
+        // the file is written outside the lock: a list query right after a sync must not wait for the disk
+        let bytes = {
+            let g = self.read();
+            let mut records: Vec<&Record> = g.records.values().collect();
+            records.sort_by(|a, b| a.i.cmp(&b.i));
+            #[derive(Serialize)]
+            struct Out<'a> {
+                v: u32,
+                token: &'a Token,
+                photo_token: &'a Token,
+                photos: &'a HashMap<String, u64>,
+                records: Vec<&'a Record>,
+            }
+            let out = Out { v: CACHE_VERSION, token: &g.token, photo_token: &g.photo_token, photos: &g.photos, records };
+            serde_json::to_vec(&out)
+        };
+        if let Ok(b) = bytes {
             let _ = write_atomic(&self.dir.join(CACHE), &b);
         }
     }
 
+    /// Built under the read lock, so a query never waits behind a save that is reading the
+    /// store; kept only when nothing changed and the write lock is free right away.
     fn index(&self) -> Arc<Index> {
-        if let Some(i) = self.read().index.clone() {
-            return i;
-        }
-        let mut g = self.write();
-        if let Some(i) = g.index.clone() {
-            return i;
-        }
-        let mut sorted: Vec<Row> = g
-            .records
-            .values()
-            .map(|r| {
-                let phones: Vec<String> = r.t.iter().map(|l| digits(&l.1)).collect();
-                Row { key: r.sort_key(), id: r.i.clone(), haystack: format!("{}\n{}", r.haystack(), phones.join("\n")) }
-            })
-            .collect();
-        // nameless cards last, as on the phone
-        sorted.sort_by(|a, b| (a.key.is_empty(), &a.key, &a.id).cmp(&(b.key.is_empty(), &b.key, &b.id)));
-        let mut numbers = HashMap::new();
-        for row in &sorted {
-            let r = &g.records[&row.id];
-            for l in &r.t {
-                if let Some(k) = number_key(&l.1) {
-                    numbers.entry(k).or_insert_with(|| r.display_name());
-                }
+        let (i, seen_gen) = {
+            let g = self.read();
+            if let Some(i) = g.index.clone() {
+                return i;
+            }
+            (Arc::new(build_index(&g)), g.records_gen)
+        };
+        if let Ok(mut g) = self.inner.try_write() {
+            if g.records_gen == seen_gen && g.index.is_none() {
+                g.index = Some(i.clone());
             }
         }
-        let i = Arc::new(Index { sorted, numbers });
-        g.index = Some(i.clone());
         i
     }
 
@@ -416,8 +431,37 @@ impl Store {
     /// The contact name for a caller's number, if one of the PC's contacts has it.
     pub fn name_for_number(&self, number: &str) -> Option<String> {
         let k = number_key(number)?;
+        self.index().numbers.get(&k).map(|(_, n, _)| n.clone())
+    }
+
+    /// (contact id, display name, the number's label) for a number.
+    pub fn contact_for_number(&self, number: &str) -> Option<(String, String, String)> {
+        let k = number_key(number)?;
         self.index().numbers.get(&k).cloned()
     }
+}
+
+fn build_index(g: &Inner) -> Index {
+    let mut sorted: Vec<Row> = g
+        .records
+        .values()
+        .map(|r| {
+            let phones: Vec<String> = r.t.iter().map(|l| digits(&l.1)).collect();
+            Row { key: r.sort_key(), id: r.i.clone(), haystack: format!("{}\n{}", r.haystack(), phones.join("\n")) }
+        })
+        .collect();
+    // nameless cards last, as on the phone
+    sorted.sort_by(|a, b| (a.key.is_empty(), &a.key, &a.id).cmp(&(b.key.is_empty(), &b.key, &b.id)));
+    let mut numbers = HashMap::new();
+    for row in &sorted {
+        let r = &g.records[&row.id];
+        for l in &r.t {
+            if let Some(k) = number_key(&l.1) {
+                numbers.entry(k).or_insert_with(|| (r.i.clone(), r.display_name(), l.0.clone()));
+            }
+        }
+    }
+    Index { sorted, numbers }
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -473,6 +517,25 @@ mod tests {
         assert_eq!(again.search("ann zzz", 0, 10).0, 0);
         assert_eq!(again.name_for_number("020 7946 0018").as_deref(), Some("Anna Bell"));
         assert_eq!(again.name_for_number("999"), None);
+    }
+
+    #[test]
+    fn clear_forgets_records_photos_and_tokens() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Store::open(dir.path());
+        s.begin_list(true);
+        s.upsert(vec![rec("1", "Anna", "Bell", "+44 20 7946 0018")]);
+        s.end_list(Token { e: Some("E".into()), g: 3 });
+        assert!(s.put_photo(Photo { id: "1".into(), hash: 9, bytes: vec![1, 2, 3] }));
+        s.end_photos(Token { e: Some("E".into()), g: 3 });
+        let mut rx = s.subscribe();
+        s.clear();
+        assert!(s.is_empty() && s.photo(&"1".to_string()).is_none());
+        assert_eq!(s.token(), Token::default());
+        assert!(s.search("ann", 0, 10).1.is_empty(), "no stale index");
+        assert!(rx.try_recv().unwrap().reset);
+        assert!(!dir.path().join(CACHE).exists() && !dir.path().join("photos").exists());
+        assert!(Store::open(dir.path()).is_empty());
     }
 
     #[test]

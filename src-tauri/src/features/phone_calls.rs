@@ -39,33 +39,33 @@ fn parse(c: &CommandCall) -> Result<Command, String> {
 
 impl Feature for PhoneCalls {
     fn spec(&self) -> Spec {
-        Spec::new("phone-calls", "Phone", Kind::Toggle)
+        Spec::new("phone-calls", i18n::t("settings.featureGroup.phone"), Kind::Toggle)
             .realtime()
             // RFCOMM AT over the in-box stack: no PhoneLine API, so any Windows 10
             .variant(
                 "phone",
-                "Call control only",
-                "Call audio stays on the phone. Run Set up once first: it frees the phone's Hands-Free channel.",
+                i18n::t("settings.feature.phoneCalls.label"),
+                i18n::t("settings.feature.phoneCalls.note"),
             )
             .stop_timeout(Duration::from_secs(3))
-            .exit_note(api::EXIT_ALREADY_RUNNING, "Already running elsewhere.")
-            .command("connect", "Connect", None)
-            .command("disconnect", "Disconnect", None)
-            .command("answer", "Answer", None)
-            .command("reject", "Reject", None)
-            .command("hangup", "Hang up", None)
-            .command("hold", "Hold", None)
-            .command("resume", "Resume", None)
-            .command("swap", "Swap", None)
-            .command("merge", "Merge", None)
-            .command("accept-waiting", "Accept waiting", None)
-            .command("reject-waiting", "Reject waiting", None)
-            .command("end-accept", "End and accept", None)
-            .command("transfer", "Transfer", None)
-            .command("redial", "Redial", None)
-            .command("dial", "Dial", Some("Number"))
-            .command("dtmf", "Tones", Some("Digits"))
-            .call("pair", "How to pair", None)
+            .exit_note(api::EXIT_ALREADY_RUNNING, i18n::t("settings.feature.alreadyRunningElsewhere"))
+            .command("connect", i18n::t("settings.action.connect"), None)
+            .command("disconnect", i18n::t("settings.feature.phoneCalls.disconnect"), None)
+            .command("answer", i18n::t("settings.feature.phoneCalls.answer"), None)
+            .command("reject", i18n::t("settings.feature.phoneCalls.reject"), None)
+            .command("hangup", i18n::t("settings.feature.phoneCalls.hangup"), None)
+            .command("hold", i18n::t("settings.feature.phoneCalls.hold"), None)
+            .command("resume", i18n::t("settings.feature.phoneCalls.resume"), None)
+            .command("swap", i18n::t("settings.feature.phoneCalls.swap"), None)
+            .command("merge", i18n::t("settings.feature.phoneCalls.merge"), None)
+            .command("accept-waiting", i18n::t("settings.feature.phoneCalls.acceptWaiting"), None)
+            .command("reject-waiting", i18n::t("settings.feature.phoneCalls.rejectWaiting"), None)
+            .command("end-accept", i18n::t("settings.feature.phoneCalls.endAccept"), None)
+            .command("transfer", i18n::t("settings.feature.phoneCalls.transfer"), None)
+            .command("redial", i18n::t("settings.feature.phoneCalls.redial"), None)
+            .command("dial", i18n::t("settings.feature.phoneCalls.dial"), Some(i18n::t("settings.feature.phoneCalls.number")))
+            .command("dtmf", i18n::t("settings.feature.phoneCalls.tones"), Some(i18n::t("settings.feature.phoneCalls.digits")))
+            .call("pair", i18n::t("settings.feature.phoneCalls.howToPair"), None)
             .setup_actions()
     }
 
@@ -96,6 +96,16 @@ impl Feature for PhoneCalls {
             "uninstall" => Some(tetherly_windows::setup::run_tool("phone-calls", verb, rest, Some(sink), phone_windows::setup::uninstall)),
             "free-channel" | "restore-channel" => {
                 let f = if verb == "free-channel" { phone_windows::setup::install } else { phone_windows::setup::uninstall };
+                Some(tetherly_windows::setup::run_tool("phone-calls", verb, rest, Some(sink), f))
+            }
+            // `a2dp-sink on|off`: the speaker row's SinkHold, elevated
+            "a2dp-sink" => {
+                let (on, rest) = rest.split_first()?;
+                let f = match on.as_str() {
+                    "on" => phone_windows::sink::tool_on,
+                    "off" => phone_windows::sink::tool_off,
+                    _ => return None,
+                };
                 Some(tetherly_windows::setup::run_tool("phone-calls", verb, rest, Some(sink), f))
             }
             _ => None,

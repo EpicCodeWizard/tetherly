@@ -111,19 +111,13 @@ pub fn command_line(body: &str) -> Vec<u8> {
     format!("AT{body}\r").into_bytes()
 }
 
+/// Command builders. None sets up, steers or sizes call audio (`+BAC`, `+BCS`, `+BCC`, `+BVRA`,
+/// `+NREC`, `+VGS`, `+VGM`): call audio never comes to this PC ([`super::super::audio`]).
 pub mod cmd {
     use super::command_line;
 
     pub fn brsf(features: u16) -> Vec<u8> {
         command_line(&format!("+BRSF={features}"))
-    }
-    pub fn bac(codec_ids: &[u8]) -> Vec<u8> {
-        let list = codec_ids
-            .iter()
-            .map(|c| c.to_string())
-            .collect::<Vec<_>>()
-            .join(",");
-        command_line(&format!("+BAC={list}"))
     }
     pub fn cind_test() -> Vec<u8> {
         command_line("+CIND=?")
@@ -146,14 +140,12 @@ pub mod cmd {
     pub fn cmee(enable: bool) -> Vec<u8> {
         command_line(&format!("+CMEE={}", enable as u8))
     }
-    pub fn nrec(enable: bool) -> Vec<u8> {
-        command_line(&format!("+NREC={}", enable as u8))
-    }
-    pub fn bcs(codec_id: u8) -> Vec<u8> {
-        command_line(&format!("+BCS={codec_id}"))
-    }
     pub fn clcc() -> Vec<u8> {
         command_line("+CLCC")
+    }
+    /// The phone's own number (subscriber number).
+    pub fn cnum() -> Vec<u8> {
+        command_line("+CNUM")
     }
     pub fn answer() -> Vec<u8> {
         command_line("A")
@@ -175,15 +167,6 @@ pub mod cmd {
     }
     pub fn vts(digit: char) -> Vec<u8> {
         command_line(&format!("+VTS={digit}"))
-    }
-    pub fn vgs(level: u8) -> Vec<u8> {
-        command_line(&format!("+VGS={level}"))
-    }
-    pub fn vgm(level: u8) -> Vec<u8> {
-        command_line(&format!("+VGM={level}"))
-    }
-    pub fn bcc() -> Vec<u8> {
-        command_line("+BCC")
     }
     pub fn bind_set() -> Vec<u8> {
         command_line("+BIND=1,2")
@@ -268,7 +251,6 @@ mod tests {
     #[test]
     fn command_serialization() {
         assert_eq!(cmd::brsf(1015), b"AT+BRSF=1015\r".to_vec());
-        assert_eq!(cmd::bac(&[1, 2, 3]), b"AT+BAC=1,2,3\r".to_vec());
         assert_eq!(cmd::dial("+15551234567"), b"ATD+15551234567;\r".to_vec());
         assert_eq!(cmd::answer(), b"ATA\r".to_vec());
         assert_eq!(cmd::chld("2"), b"AT+CHLD=2\r".to_vec());

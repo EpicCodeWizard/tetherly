@@ -62,9 +62,6 @@ pub enum TopSub {
         /// How many seconds to monitor (default 120).
         #[arg(long)]
         secs: Option<u64>,
-        /// Auto-answer the first incoming call (send ATA), then hang up at the end.
-        #[arg(long = "auto-answer")]
-        auto_answer: bool,
     },
 }
 

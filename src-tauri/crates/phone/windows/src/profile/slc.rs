@@ -10,14 +10,11 @@ use crate::profile::cind::Indicators;
 
 #[derive(Clone, Debug)]
 pub struct SlcConfig {
+    /// Masked to [`brsf::hf::CONTROL_ONLY`] by [`Slc::new`]: no audio bit can be sent.
     pub hf_features: u16,
-    pub codec_ids: Vec<u8>,
     /// `<vendor>-<product>-<version>`, e.g. "05AC-1234-0100".
     pub xapl_vendor: String,
     pub xapl_features: u8,
-    /// Levels reported with `AT+VGS`/`AT+VGM` after SLC.
-    pub speaker: u8,
-    pub mic: u8,
 }
 
 impl Default for SlcConfig {
@@ -25,11 +22,9 @@ impl Default for SlcConfig {
         SlcConfig {
             // control only: no codec negotiation, so the AG never routes call audio here
             hf_features: brsf::hf::CONTROL_ONLY,
-            codec_ids: Vec::new(),
             xapl_vendor: "05AC-1234-0100".into(),
-            xapl_features: 0x0A,
-            speaker: 9,
-            mic: 9,
+            // battery only: no Siri status, as Siri over HFP would open call audio here
+            xapl_features: crate::profile::apple::xapl_feature::BATTERY,
         }
     }
 }
@@ -64,7 +59,9 @@ pub struct Slc {
 }
 
 impl Slc {
-    pub fn new(config: SlcConfig) -> Self {
+    pub fn new(mut config: SlcConfig) -> Self {
+        // whatever the caller asked for, the phone never hears an audio feature from this HF
+        config.hf_features &= brsf::hf::CONTROL_ONLY;
         Slc {
             config,
             await_: None,
@@ -162,12 +159,9 @@ impl Slc {
     }
 
     fn build_plan(&mut self) {
-        let hf = self.config.hf_features;
         let ag = self.ag_features;
 
-        if brsf::codec_negotiation_agreed(hf, ag) && !self.config.codec_ids.is_empty() {
-            self.push(cmd::bac(&self.config.codec_ids), Await::JustOk("BAC"));
-        }
+        // no AT+BAC: no codecs, so no codec connection and no call audio here
         self.push(cmd::cind_test(), Await::CindTest);
         self.push(cmd::cind_read(), Await::CindRead);
         self.push(cmd::cmer_enable(), Await::JustOk("CMER"));
@@ -182,12 +176,8 @@ impl Slc {
         self.push(cmd::clip(true), Await::JustOk("CLIP"));
         self.push(cmd::ccwa(true), Await::JustOk("CCWA"));
         self.push(cmd::cmee(true), Await::JustOk("CMEE"));
-        if hf & brsf::hf::EC_NR != 0 {
-            self.push(cmd::nrec(false), Await::JustOk("NREC"));
-        }
-        // the HF must report its levels after SLC
-        self.push(cmd::vgs(self.config.speaker), Await::JustOk("VGS"));
-        self.push(cmd::vgm(self.config.mic), Await::JustOk("VGM"));
+        // no AT+VGS/AT+VGM, whatever the features: each one sets the phone's call volume and
+        // shows its volume HUD, so the phone's volume changes only when the user changes it
     }
 
     fn push(&mut self, bytes: Vec<u8>, await_: Await) {
@@ -228,7 +218,11 @@ mod tests {
     }
 
     fn run() -> (Vec<String>, Slc) {
-        let mut slc = Slc::new(SlcConfig::default());
+        run_with(SlcConfig::default())
+    }
+
+    fn run_with(config: SlcConfig) -> (Vec<String>, Slc) {
+        let mut slc = Slc::new(config);
         let mut parser = AtParser::new();
         let mut sent = Vec::new();
 
@@ -273,19 +267,45 @@ mod tests {
     #[test]
     fn post_slc_commands_present() {
         let (sent, _) = run();
-        for needle in [
-            "AT+CLIP=1",
-            "AT+CCWA=1",
-            "AT+CMEE=1",
-            "AT+NREC=0",
-            "AT+XAPL=",
-            "AT+VGS=",
-            "AT+VGM=",
-        ] {
+        for needle in ["AT+CLIP=1", "AT+CCWA=1", "AT+CMEE=1", "AT+XAPL="] {
             assert!(
                 sent.iter().any(|s| s.starts_with(needle)),
                 "missing post-SLC command {needle}"
             );
+        }
+    }
+
+    /// Control only: nothing that sets up, steers or sizes call audio goes to the phone.
+    #[test]
+    fn control_only_sends_no_audio_commands() {
+        let (sent, _) = run();
+        assert_eq!(sent[0], format!("AT+BRSF={}", brsf::hf::CONTROL_ONLY));
+        for s in &sent {
+            assert!(!brsf::blocked_at(s) || s.starts_with("AT+BRSF="), "sent {s}");
+        }
+        assert!(sent.iter().any(|s| s == "AT+XAPL=05AC-1234-0100,2"), "{sent:?}");
+    }
+
+    /// Even a config asking for every audio feature sends the control-only bits and no codec.
+    #[test]
+    fn audio_features_cannot_be_advertised() {
+        let (sent, _) = run_with(SlcConfig { hf_features: 0xFFFF, ..SlcConfig::default() });
+        assert_eq!(sent[0], format!("AT+BRSF={}", brsf::hf::CONTROL_ONLY));
+        for s in &sent {
+            assert!(!brsf::blocked_at(s) || s.starts_with("AT+BRSF="), "sent {s}");
+        }
+    }
+
+    /// The phone's volume is the user's: no speaker or mic gain on connect, even when the HF
+    /// claims remote volume control (each AT+VGS/AT+VGM shows the phone's volume HUD).
+    #[test]
+    fn slc_never_sets_the_phones_volume() {
+        for hf_features in [brsf::hf::CONTROL_ONLY, brsf::hf::DEFAULT] {
+            let (sent, _) = run_with(SlcConfig { hf_features, ..SlcConfig::default() });
+            for s in &sent {
+                let u = s.to_ascii_uppercase();
+                assert!(!u.starts_with("AT+VGS") && !u.starts_with("AT+VGM"), "{hf_features:#x} sent {s}");
+            }
         }
     }
 

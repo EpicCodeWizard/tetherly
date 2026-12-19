@@ -25,9 +25,19 @@ pub mod hf {
         | HF_INDICATORS
         | ESCO_S4;
 
-    /// No codec negotiation or eSCO S4, so iOS does not offer the PC as a call
-    /// audio route (the built-in path cannot carry audio).
-    pub const CONTROL_ONLY: u16 = DEFAULT & !(CODEC_NEGOTIATION | ESCO_S4);
+    /// Call control only; the PC is never the call's speaker or mic. Off: codec negotiation
+    /// and eSCO S4 (no `+BCS`, no wideband), voice recognition (no Siri over HFP, which opens
+    /// SCO), remote volume (no `+VGS`/`+VGM`: this HF has no speaker) and EC/NR (no
+    /// `AT+NREC=0`, so the phone keeps its own echo cancelling). What keeps the audio on the
+    /// phone is below these bits: iOS sets up SCO to the HF on a call, and Windows never takes
+    /// it because the in-box Hands-Free driver that would accept SCO is disabled by Set up
+    /// (`setup::free_hands_free_channel`). The request hangs until the controller's 5 s
+    /// connection-accept timeout while the phone's route reads "DESKTOP" and the call is silent (an
+    /// unhold waiting on it failed after 5033 ms). There is no AT command that tells an AG to keep
+    /// audio, so the HF releases its link on each such edge instead ([`super::audio`]), and never
+    /// sends `AT+BCC`/`AT+BCS`/`AT+BVRA` ([`blocked_at`]).
+    pub const CONTROL_ONLY: u16 = DEFAULT
+        & !(CODEC_NEGOTIATION | ESCO_S4 | VOICE_RECOGNITION | REMOTE_VOLUME | EC_NR | ENHANCED_VR_STATUS | VR_TEXT);
 }
 
 pub mod ag {
@@ -89,6 +99,17 @@ pub fn sdp_features_from_hf(hf_features: u16, wideband: bool) -> u16 {
     s
 }
 
+/// Raw AT lines this HF never sends, as they set up, steer or size call audio on the PC:
+/// codec connection and selection, Siri (opens SCO), echo control, speaker and mic gain, and a
+/// second feature exchange. Compared without the `AT` prefix and case.
+pub fn blocked_at(raw: &str) -> bool {
+    let t = raw.trim().to_ascii_uppercase();
+    let t = t.strip_prefix("AT").unwrap_or(&t).trim_start();
+    ["+BCC", "+BCS", "+BAC", "+BVRA", "+NREC", "+VGS", "+VGM", "+BRSF"]
+        .iter()
+        .any(|p| t.starts_with(p))
+}
+
 pub fn codec_negotiation_agreed(hf_features: u16, ag_features: u16) -> bool {
     hf_features & hf::CODEC_NEGOTIATION != 0 && ag_features & ag::CODEC_NEGOTIATION != 0
 }
@@ -113,7 +134,23 @@ mod tests {
         assert_eq!(hf::CONTROL_ONLY & hf::ESCO_S4, 0);
         assert_ne!(hf::CONTROL_ONLY & hf::THREE_WAY, 0);
         assert_ne!(hf::CONTROL_ONLY & hf::ENHANCED_CALL_CONTROL, 0);
-        assert_eq!(hf::CONTROL_ONLY, 0x177);
+        assert_eq!(hf::CONTROL_ONLY & hf::VOICE_RECOGNITION, 0);
+        assert_eq!(hf::CONTROL_ONLY & hf::REMOTE_VOLUME, 0);
+        assert_eq!(hf::CONTROL_ONLY & hf::EC_NR, 0);
+        // 3-way, caller id, enhanced call status and control, HF indicators
+        assert_eq!(hf::CONTROL_ONLY, 0x166);
+        // the HF's SDP features then claim no audio ability at all
+        assert_eq!(sdp_features_from_hf(hf::CONTROL_ONLY, false), sdp::THREE_WAY | sdp::CLI_PRESENTATION);
+    }
+
+    #[test]
+    fn audio_at_lines_are_blocked() {
+        for raw in ["AT+BCC", "+BCS=1", "at+bac=1,2", "AT+BVRA=1", "AT+NREC=0", "AT+VGS=9", "+VGM=9", "AT+BRSF=4095"] {
+            assert!(blocked_at(raw), "{raw}");
+        }
+        for raw in ["+CLCC", "ATD5551234;", "AT+CHLD=2", "AT+BTRH?", "ATA", "AT+CHUP", "AT+VTS=1"] {
+            assert!(!blocked_at(raw), "{raw}");
+        }
     }
 
     #[test]

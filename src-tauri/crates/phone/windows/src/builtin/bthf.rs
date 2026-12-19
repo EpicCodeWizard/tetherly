@@ -9,14 +9,26 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use crate::profile::at::{cmd, command_line, AtLine, AtParser};
+use crate::profile::audio;
 use crate::profile::cind::{self, Indicators};
+use crate::profile::phase;
 use crate::profile::slc::{Slc, SlcAction, SlcConfig};
-use crate::profile::{CallerId, ChldSupport, InBandRing};
+use crate::profile::{Call, CallerId, ChldSupport, InBandRing};
 
 use super::btsock::{self, RawSock};
 use super::BuiltinBackend;
 use crate::command::{Command, RhAction};
 use crate::prompt::{Phase, PromptState};
+
+/// A sent command awaiting its final result code.
+#[derive(Clone, Copy, Debug)]
+struct Pending {
+    /// Latency stage; `None` for commands that are not call-control actions.
+    name: Option<&'static str>,
+    /// Set on `AT+CLCC`: its sequence number.
+    clcc: Option<u64>,
+    sent: Instant,
+}
 
 #[derive(Default)]
 struct Shared {
@@ -28,8 +40,42 @@ struct Shared {
     log_at: bool,
     quit: bool,
     /// Sent commands awaiting a final result code, oldest first (the AG answers in order).
-    /// `None` entries are not call-control actions and only keep the queue in step.
-    pending: VecDeque<(Option<&'static str>, Instant)>,
+    /// Commands are pipelined: each goes out at once, none waits for the one before.
+    pending: VecDeque<Pending>,
+    /// `+CLCC` lines of the reply being read; they come in one burst before its OK.
+    clcc_buf: Vec<Call>,
+    clcc_open: bool,
+    /// `AT+CLCC` commands sent so far.
+    clcc_seq: u64,
+    /// The call phase; an end waits for the AG's call list (see [`phase`]).
+    tracker: phase::Tracker,
+    /// When the link is released so iOS keeps call audio on the phone (see [`audio`]).
+    audio: audio::Guard,
+    /// Set when this HF released the link itself, for the reader's drop line.
+    released: Option<audio::Why>,
+}
+
+fn ind(i: &Indicators) -> audio::Ind {
+    audio::Ind { call: i.call(), setup: i.callsetup(), held: i.callheld() }
+}
+
+/// Gives call audio back to the phone: an HF's audio transfer to the AG is releasing its link,
+/// as SCO cannot be refused or closed from Windows user mode. No SLC, no audio connection, so iOS
+/// keeps the call on the iPhone. The console reconnects after [`audio::RECONNECT_AFTER`]; the
+/// call stays on screen through the drop (`api::CALL_GRACE`).
+fn release_to_phone(sock: RawSock, sh: &mut Shared, why: audio::Why) {
+    sh.released = Some(why);
+    if why == audio::Why::CallActive {
+        promote_connected(sh, true);
+    }
+    bluetooth::btlog::log(serde_json::json!({
+        "hfp": "audio", "route": "phone", "why": why.as_str(),
+        "action": "released the Hands-Free link so call audio stays on the phone",
+        "call": sh.indicators.call(), "callsetup": sh.indicators.callsetup(), "callheld": sh.indicators.callheld(),
+        "reconnect_ms": audio::RECONNECT_AFTER.as_millis() as u64,
+    }));
+    crate::out::line(&format!(">> {}: call audio stays on the phone (Hands-Free link released)", why.as_str()));
+    btsock::shutdown_raw(sock);
 }
 
 /// Latency event feature name.
@@ -64,10 +110,24 @@ pub fn action_name(cmd: &Command) -> Option<&'static str> {
 // holds the lock across queue and wire so the reader's own sends cannot slip in between
 fn send_tracked(sock: RawSock, shared: &Mutex<Shared>, at: &[u8], name: Option<&'static str>) -> Result<(), String> {
     let mut sh = shared.lock().unwrap_or_else(|e| e.into_inner());
+    send_locked(sock, &mut sh, at, name, false)
+}
+
+/// `AT+CLCC`, numbered so a call's end is decided by a list asked for after the change.
+fn send_clcc(sock: RawSock, shared: &Mutex<Shared>) -> Result<(), String> {
+    let mut sh = shared.lock().unwrap_or_else(|e| e.into_inner());
+    send_locked(sock, &mut sh, &cmd::clcc(), None, true)
+}
+
+fn send_locked(sock: RawSock, sh: &mut Shared, at: &[u8], name: Option<&'static str>, clcc: bool) -> Result<(), String> {
     if sh.pending.len() >= MAX_PENDING {
         sh.pending.clear();
     }
-    sh.pending.push_back((name, Instant::now()));
+    let clcc = clcc.then(|| {
+        sh.clcc_seq += 1;
+        sh.clcc_seq
+    });
+    sh.pending.push_back(Pending { name, clcc, sent: Instant::now() });
     let r = btsock::send_raw(sock, at);
     if r.is_err() {
         sh.pending.pop_back();
@@ -75,22 +135,76 @@ fn send_tracked(sock: RawSock, shared: &Mutex<Shared>, at: &[u8], name: Option<&
     r
 }
 
-// a final result code answers the oldest pending command
-fn on_final_result(sh: &mut Shared, line: &AtLine, now: Instant) -> Option<String> {
-    let ok = match line {
-        AtLine::Ok => true,
+/// The AT lines a console command sends, in order; `None` for commands that send nothing.
+/// Each DTMF digit is its own `AT+VTS`, all sent at once in the order typed.
+fn at_lines(cmd: &Command) -> Option<Vec<Vec<u8>>> {
+    let one = |b: Vec<u8>| Some(vec![b]);
+    match cmd {
+        Command::Dial(n) => one(cmd::dial(n)),
+        Command::DialLast => one(cmd::dial_last()),
+        Command::Answer => one(cmd::answer()),
+        Command::Reject | Command::Hangup(None) => one(cmd::chup()),
+        Command::Hangup(Some(i)) => one(cmd::chld(&format!("1{i}"))),
+        // AT+CHLD=2 holds the active call and takes the other (held or waiting) one: hold,
+        // resume and swap are the same command
+        Command::Hold | Command::Resume | Command::Swap | Command::AcceptWaiting => one(cmd::chld("2")),
+        Command::RejectWaiting => one(cmd::chld("0")),
+        Command::EndAndAccept => one(cmd::chld("1")),
+        Command::Merge => one(cmd::chld("3")),
+        Command::TransferCalls => one(cmd::chld("4")),
+        Command::Private(i) => one(cmd::chld(&format!("2{i}"))),
+        Command::Rh(a) => one(cmd::btrh(match a {
+            RhAction::Hold => "0",
+            RhAction::Accept => "1",
+            RhAction::Reject => "2",
+            RhAction::Query => "?",
+        })),
+        Command::Dtmf(digits) => Some(
+            digits
+                .chars()
+                .filter(|c| c.is_ascii_digit() || matches!(c, '*' | '#' | 'A'..='D'))
+                .map(cmd::vts)
+                .collect(),
+        ),
+        Command::Calls => one(cmd::clcc()),
+        // call audio stays on the phone: no codec, Siri, echo or gain lines, even typed
+        Command::At(raw) if crate::profile::brsf::blocked_at(raw) => None,
+        Command::At(raw) => one(command_line(raw)),
+        _ => None,
+    }
+}
+
+fn final_ok(line: &AtLine) -> Option<bool> {
+    match line {
+        AtLine::Ok => Some(true),
         AtLine::Error
         | AtLine::CmeError(_)
         | AtLine::NoCarrier
         | AtLine::Busy
         | AtLine::NoAnswer
         | AtLine::Delayed
-        | AtLine::Blacklisted => false,
-        _ => return None,
-    };
-    let (name, sent) = sh.pending.pop_front()?;
-    let name = name?;
-    let us = now.saturating_duration_since(sent).as_micros().min(u64::MAX as u128) as u64;
+        | AtLine::Blacklisted => Some(false),
+        _ => None,
+    }
+}
+
+// a final result code answers the oldest pending command; an AT+CLCC's ends its call list
+fn on_final_result(sh: &mut Shared, line: &AtLine, now: Instant) -> Option<String> {
+    let ok = final_ok(line)?;
+    let p = sh.pending.pop_front()?;
+    if let Some(seq) = p.clcc {
+        let calls = std::mem::take(&mut sh.clcc_buf);
+        sh.clcc_open = false;
+        if ok {
+            sh.prompt.calls = calls.clone();
+        }
+        if let Some(next) = sh.tracker.on_clcc(seq, &calls, ok) {
+            apply_phase(sh, next);
+        }
+        sh.prompt.ending = sh.tracker.end_pending();
+    }
+    let name = p.name?;
+    let us = now.saturating_duration_since(p.sent).as_micros().min(u64::MAX as u128) as u64;
     let stage = if ok { name.to_string() } else { format!("{name} error") };
     Some(logging::latency::json(
         FEATURE,
@@ -215,6 +329,11 @@ impl BuiltinBackend for BtHfBackend {
             Ok(s) => s,
             Err(e) => {
                 self.close_sock();
+                let (free, channel) = crate::setup::check_channel_free();
+                bluetooth::btlog::log(serde_json::json!({
+                    "hfp": "connect failed", "why": e, "target": bluetooth::addr::format_bt_address(addr),
+                    "channel_free": free, "channel": channel,
+                }));
                 return vec![
                     format!("connect failed: {e}"),
                     "the in-box Windows HFP is probably holding the channel: free it with an \
@@ -225,6 +344,8 @@ impl BuiltinBackend for BtHfBackend {
         };
         self.sock = Some(sock);
 
+        bluetooth::btlog::log(serde_json::json!({ "hfp": "rfcomm connected", "target": bluetooth::addr::format_bt_address(addr) }));
+        let slc_t0 = Instant::now();
         let mut out = vec![format!(
             ">> connected to {name} over the built-in adapter (RFCOMM)"
         )];
@@ -233,6 +354,8 @@ impl BuiltinBackend for BtHfBackend {
         let mut slc = Slc::new(cfg);
         let mut parser = AtParser::new();
         if let Err(e) = btsock::send_raw(sock, &slc.begin()) {
+            bluetooth::btlog::log(serde_json::json!({ "hfp": "slc failed", "why": e }));
+            self.close_sock();
             return vec![format!("SLC send failed: {e}")];
         }
         let mut buf = [0u8; 512];
@@ -241,7 +364,11 @@ impl BuiltinBackend for BtHfBackend {
             let n = match btsock::recv_raw(sock, &mut buf) {
                 Ok(0) => break,
                 Ok(n) => n,
-                Err(e) => return vec![format!("SLC recv failed: {e}")],
+                Err(e) => {
+                    bluetooth::btlog::log(serde_json::json!({ "hfp": "slc failed", "why": e }));
+                    self.close_sock();
+                    return vec![format!("SLC recv failed: {e}")];
+                }
             };
             for line in parser.push(&buf[..n]) {
                 for action in slc.handle(&line) {
@@ -250,7 +377,11 @@ impl BuiltinBackend for BtHfBackend {
                             let _ = btsock::send_raw(sock, &b);
                         }
                         SlcAction::Established => established = true,
-                        SlcAction::Failed(msg) => return vec![format!("SLC failed: {msg}")],
+                        SlcAction::Failed(msg) => {
+                            bluetooth::btlog::log(serde_json::json!({ "hfp": "slc failed", "why": msg }));
+                            self.close_sock();
+                            return vec![format!("SLC failed: {msg}")];
+                        }
                     }
                 }
             }
@@ -262,8 +393,13 @@ impl BuiltinBackend for BtHfBackend {
             let mut sh = self.shared.lock().unwrap();
             sh.indicators = slc.indicators.clone();
             sh.chld = slc.chld.clone();
-            sh.prompt.phase = Phase::Idle;
+            sh.prompt.can_merge = slc.chld.merge;
+            sh.prompt.can_swap = slc.chld.hold_active_accept;
             sh.pending.clear();
+            sh.clcc_buf.clear();
+            sh.clcc_open = false;
+            sh.tracker.reset();
+            update_phase(&mut sh);
         }
         out.push(format!(
             "   SLC established · AG features 0x{:04X} · CHLD {}",
@@ -271,6 +407,15 @@ impl BuiltinBackend for BtHfBackend {
             chld_summary(&slc.chld)
         ));
         out.push("   control only: call audio stays on the phone".into());
+        // whether Windows' own Hands-Free audio and A2DP sink are off: either one on can make
+        // this PC the call's audio device
+        let slc_ms = slc_t0.elapsed().as_millis() as u64;
+        let (audio_off, audio) = crate::setup::check_protected();
+        bluetooth::btlog::log(serde_json::json!({
+            "svc": "hfp", "up": true, "hfp": "up", "ag_features": slc.ag_features, "slc_ms": slc_ms,
+            "call": slc.indicators.call(), "callsetup": slc.indicators.callsetup(), "callheld": slc.indicators.callheld(),
+            "windows_audio_off": audio_off, "windows_audio": audio,
+        }));
 
         // the reader prints the +CLCC reply for calls already up
         let shared = self.shared.clone();
@@ -281,7 +426,17 @@ impl BuiltinBackend for BtHfBackend {
         self.reader = Some(std::thread::spawn(move || {
             reader_loop(sock, shared, stop, alive, changed)
         }));
-        let _ = send_tracked(sock, &self.shared, &cmd::clcc(), None);
+        let _ = send_clcc(sock, &self.shared);
+        // the phone's own number, so a call list naming it never shows the owner as the caller
+        let _ = send_tracked(sock, &self.shared, &cmd::cnum(), None);
+        // up during a call: released once so iOS cannot leave that call's audio on this PC; the
+        // reader ends at once and the console reconnects after audio::RECONNECT_AFTER
+        {
+            let mut sh = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(why) = sh.audio.on_link_up(ind(&slc.indicators), Instant::now()) {
+                release_to_phone(sock, &mut sh, why);
+            }
+        }
         out
     }
 
@@ -317,39 +472,33 @@ impl BuiltinBackend for BtHfBackend {
             _ => {}
         }
 
-        let at: Vec<u8> = match &cmd {
-            Command::Dial(n) => cmd::dial(n),
-            Command::DialLast => cmd::dial_last(),
-            Command::Answer => cmd::answer(),
-            Command::Reject | Command::Hangup(None) => cmd::chup(),
-            Command::Hangup(Some(i)) => cmd::chld(&format!("1{i}")),
-            Command::Hold | Command::Resume | Command::Swap | Command::AcceptWaiting => {
-                cmd::chld("2")
+        match &cmd {
+            Command::At(raw) if crate::profile::brsf::blocked_at(raw) => {
+                return vec![format!("AT{}: not sent, call audio stays on the phone", raw.trim())]
             }
-            Command::RejectWaiting => cmd::chld("0"),
-            Command::EndAndAccept => cmd::chld("1"),
-            Command::Merge => cmd::chld("3"),
-            Command::TransferCalls => cmd::chld("4"),
-            Command::Private(i) => cmd::chld(&format!("2{i}")),
-            Command::Rh(a) => cmd::btrh(match a {
-                RhAction::Hold => "0",
-                RhAction::Accept => "1",
-                RhAction::Reject => "2",
-                RhAction::Query => "?",
-            }),
-            Command::Dtmf(digits) => {
-                let mut lines = Vec::new();
-                for c in digits.chars() {
-                    lines.extend(self.send(&cmd::vts(c), Some("dtmf")));
-                }
-                return lines;
-            }
-            Command::Calls => cmd::clcc(),
-            Command::At(raw) => command_line(raw),
             Command::Keypad => return vec!["keypad mode: type DTMF digits and press Enter".into()],
-            _ => return vec![format!("{cmd:?}: not wired")],
+            _ => {}
+        }
+        let Some(lines) = at_lines(&cmd) else {
+            return vec![format!("{cmd:?}: not wired")];
         };
-        self.send(&at, action_name(&cmd))
+        let name = action_name(&cmd);
+        let mut out = Vec::new();
+        for at in &lines {
+            if matches!(cmd, Command::Calls) {
+                // a typed `calls` refreshes the list like the reader's own AT+CLCC
+                out.extend(match self.sock {
+                    Some(s) => match send_clcc(s, &self.shared) {
+                        Ok(()) => vec![">> AT+CLCC".to_string()],
+                        Err(e) => vec![format!("send failed: {e}")],
+                    },
+                    None => vec!["not connected".into()],
+                });
+            } else {
+                out.extend(self.send(at, name));
+            }
+        }
+        out
     }
 
     fn prompt(&self) -> PromptState {
@@ -379,6 +528,25 @@ impl BuiltinBackend for BtHfBackend {
 
     fn on_change(&mut self, f: Arc<dyn Fn() + Send + Sync>) {
         self.changed = Some(f);
+    }
+
+    fn refresh_calls(&mut self) {
+        if let (Some(s), true) = (self.sock, self.is_connected()) {
+            let _ = send_clcc(s, &self.shared);
+        }
+    }
+
+    fn connected(&self) -> bool {
+        self.is_connected()
+    }
+
+    fn retry(&mut self) -> Vec<String> {
+        self.reconnect(None)
+    }
+
+    /// Not right after a release: iOS settles the call on the phone first.
+    fn may_retry(&self) -> bool {
+        !self.shared.lock().unwrap_or_else(|e| e.into_inner()).audio.hold_reconnect(Instant::now())
     }
 }
 
@@ -413,9 +581,9 @@ impl Drop for BtHfBackend {
     }
 }
 
-/// Diagnostic: connect, run the SLC, print the raw AG stream for `duration_secs`,
-/// optionally answering the first incoming call.
-pub fn monitor(duration_secs: u64, auto_answer: bool) -> Result<(), String> {
+/// Diagnostic: connect, run the SLC, print the raw AG stream for `duration_secs`. It never
+/// answers: an answer is only ever the user's click.
+pub fn monitor(duration_secs: u64) -> Result<(), String> {
     let (addr, name) = match btsock::iphone_bt_address() {
         Ok(Some(x)) => x,
         Ok(None) => return Err("no paired iPhone found".into()),
@@ -452,17 +620,10 @@ pub fn monitor(duration_secs: u64, auto_answer: bool) -> Result<(), String> {
     crate::out::line(&format!(
         ">> SLC established. Monitoring {duration_secs}s: place a call to the iPhone now."
     ));
-    if auto_answer {
-        crate::out::line(
-            ">> auto-answer ON: will send ATA on the first RING, then hang up at the end.",
-        );
-    }
     let _ = btsock::send_raw(sock, &cmd::clcc());
 
     let stop = Arc::new(AtomicBool::new(false));
-    let answered = Arc::new(AtomicBool::new(false));
     let s2 = stop.clone();
-    let a2 = answered.clone();
     let reader = std::thread::spawn(move || {
         let mut parser = AtParser::new();
         let mut buf = [0u8; 512];
@@ -474,20 +635,11 @@ pub fn monitor(duration_secs: u64, auto_answer: bool) -> Result<(), String> {
             };
             for line in parser.push(&buf[..n]) {
                 echo_line(&line);
-                let incoming = matches!(&line, AtLine::Ring)
-                    || matches!(&line, AtLine::Response { name, .. } if name == "CLIP");
-                if auto_answer && incoming && !a2.swap(true, Ordering::SeqCst) {
-                    let _ = btsock::send_raw(sock, &cmd::answer());
-                    crate::out::line(">> [auto] sent ATA (answer)");
-                    let _ = btsock::send_raw(sock, &cmd::clcc());
-                }
             }
         }
     });
 
     std::thread::sleep(std::time::Duration::from_secs(duration_secs.max(1)));
-    let _ = btsock::send_raw(sock, &cmd::chup());
-    std::thread::sleep(std::time::Duration::from_millis(400));
     stop.store(true, Ordering::SeqCst);
     btsock::close_raw(sock);
     let _ = reader.join();
@@ -664,11 +816,18 @@ fn reader_loop(
 ) {
     let mut parser = AtParser::new();
     let mut buf = [0u8; 512];
+    let mut why = "stopped".to_string();
     while !stop.load(Ordering::SeqCst) {
         let n = match btsock::recv_raw(sock, &mut buf) {
-            Ok(0) => break,
+            Ok(0) => {
+                why = "the phone closed the Hands-Free channel".into();
+                break;
+            }
             Ok(n) => n,
-            Err(_) => break,
+            Err(e) => {
+                why = e;
+                break;
+            }
         };
         let lines = parser.push(&buf[..n]);
         for line in &lines {
@@ -679,7 +838,19 @@ fn reader_loop(
             f();
         }
     }
-    // the hotkey watchdog reconnects on this
+    let released = shared.lock().unwrap_or_else(|e| e.into_inner()).released.take();
+    if !stop.load(Ordering::SeqCst) {
+        match released {
+            Some(r) => bluetooth::btlog::log(serde_json::json!({ "svc": "hfp", "up": false, "hfp": "released", "why": r.as_str() })),
+            None => bluetooth::btlog::log(serde_json::json!({ "svc": "hfp", "up": false, "hfp": "dropped", "why": why })),
+        }
+    }
+    {
+        let mut sh = shared.lock().unwrap_or_else(|e| e.into_inner());
+        sh.prompt.phase = Phase::Disconnected;
+        sh.tracker.reset();
+    }
+    // the console's 5 s retry reconnects on this
     alive.store(false, Ordering::SeqCst);
     if let Some(f) = &changed {
         f();
@@ -701,9 +872,27 @@ fn process_line(sock: RawSock, shared: &Arc<Mutex<Shared>>, line: &AtLine) {
         }
     }
 
-    let latency = on_final_result(&mut shared.lock().unwrap(), line, Instant::now());
-    if let Some(json) = latency {
-        crate::out::event(logging::latency::KIND, &json);
+    if final_ok(line).is_some() {
+        let mut sh = shared.lock().unwrap();
+        let front = sh.pending.front().copied();
+        let latency = on_final_result(&mut sh, line, Instant::now());
+        // a reply the queue lost step with still ends its call list
+        if sh.clcc_open {
+            sh.clcc_open = false;
+            sh.prompt.calls = std::mem::take(&mut sh.clcc_buf);
+        }
+        let phase = sh.prompt.phase;
+        drop(sh);
+        if let Some(json) = latency {
+            crate::out::event(logging::latency::KIND, &json);
+        }
+        // why a hold, resume or answer failed, for the next look at connectivity.log
+        if let (Some(Pending { name: Some(action), sent, .. }), Some(false)) = (front, final_ok(line)) {
+            bluetooth::btlog::log(serde_json::json!({
+                "hfp": "action failed", "action": action, "result": format!("{line:?}"),
+                "ms": sent.elapsed().as_millis() as u64, "phase": format!("{phase:?}"),
+            }));
+        }
     }
 
     match line {
@@ -722,11 +911,15 @@ fn process_line(sock: RawSock, shared: &Arc<Mutex<Shared>>, line: &AtLine) {
                         None => cid.number.clone(),
                     };
                     let mut sh = shared.lock().unwrap();
-                    sh.prompt.phase = Phase::Ringing;
+                    if sh.prompt.phase != Phase::InCall {
+                        sh.prompt.phase = Phase::Ringing;
+                    }
                     sh.prompt.ringing_number = Some(cid.number.clone());
                     crate::out::line(&format!(">> Incoming call from {who}  (answer / reject)"));
                 }
             }
+            // never confirmed with AT+BCS: an unanswered codec offer fails the audio setup,
+            // so the call's audio cannot come to this PC
             "BCS" => {
                 let codec = match args.trim() {
                     "1" => "CVSD",
@@ -734,7 +927,12 @@ fn process_line(sock: RawSock, shared: &Arc<Mutex<Shared>>, line: &AtLine) {
                     "3" => "LC3-SWB",
                     other => other,
                 };
+                bluetooth::btlog::log(serde_json::json!({ "hfp": "codec offer ignored", "codec": codec }));
                 crate::out::line(&format!(">> phone offered {codec} call audio; call audio stays on the phone"));
+                let mut sh = shared.lock().unwrap();
+                if let Some(why) = sh.audio.on_codec_offer(Instant::now()) {
+                    release_to_phone(sock, &mut sh, why);
+                }
             }
             "CCWA" => {
                 if let Some(cid) = CallerId::parse(args) {
@@ -747,8 +945,11 @@ fn process_line(sock: RawSock, shared: &Arc<Mutex<Shared>>, line: &AtLine) {
             "CIEV" => {
                 if let Some((idx, val)) = cind::parse_ciev(args) {
                     let mut sh = shared.lock().unwrap();
+                    let before = ind(&sh.indicators);
                     if let Some(nm) = sh.indicators.apply_ciev(idx, val) {
                         update_phase(&mut sh);
+                        let after = ind(&sh.indicators);
+                        let release = sh.audio.on_indicators(before, after, Instant::now());
                         let announce = match (nm.as_str(), val) {
                             (cind::IND_CALLSETUP, 1) => Some(">> incoming call".to_string()),
                             (cind::IND_CALLSETUP, 2) => Some(">> Dialing…".to_string()),
@@ -762,18 +963,48 @@ fn process_line(sock: RawSock, shared: &Arc<Mutex<Shared>>, line: &AtLine) {
                         let refresh = nm == cind::IND_CALL
                             || nm == cind::IND_CALLSETUP
                             || nm == cind::IND_CALLHELD;
+                        let phase = sh.prompt.phase;
+                        let end_pending = sh.tracker.end_pending();
                         drop(sh);
                         if let Some(msg) = announce {
                             crate::out::line(&msg);
                         }
-                        // HFP 1.8 call status sync: re-read +CLCC on any call state change
                         if refresh {
-                            let _ = send_tracked(sock, shared, &cmd::clcc(), None);
+                            bluetooth::btlog::log(serde_json::json!({
+                                "hfp": "ciev", "ind": nm, "value": val,
+                                "phase": format!("{phase:?}"), "end_pending": end_pending,
+                            }));
+                        }
+                        // HFP 1.8 call status sync: re-read +CLCC on any call state change;
+                        // its reply also decides whether an all-zero state is an end
+                        if refresh || end_pending {
+                            let _ = send_clcc(sock, shared);
+                        }
+                        if let Some(why) = release {
+                            release_to_phone(sock, &mut shared.lock().unwrap(), why);
                         }
                     }
                 }
             }
-            "CLCC" => crate::out::line(&format!(">> call: {args}")),
+            "CLCC" => {
+                crate::out::line(&format!(">> call: {args}"));
+                if let Some(c) = Call::parse_clcc(args) {
+                    let mut sh = shared.lock().unwrap();
+                    if !sh.clcc_open {
+                        sh.clcc_open = true;
+                        sh.clcc_buf.clear();
+                    }
+                    sh.clcc_buf.push(c);
+                }
+            }
+            "CNUM" => {
+                if let Some(n) = crate::profile::cnum_number(args) {
+                    let mut sh = shared.lock().unwrap();
+                    if !sh.prompt.own_numbers.contains(&n) {
+                        sh.prompt.own_numbers.push(n);
+                    }
+                }
+            }
             "BSIR" => {
                 let mode = InBandRing::from_bsir(args);
                 shared.lock().unwrap().in_band_ring = Some(mode);
@@ -784,21 +1015,58 @@ fn process_line(sock: RawSock, shared: &Arc<Mutex<Shared>>, line: &AtLine) {
     }
 }
 
+/// From the indicators, through [`phase::Tracker`]: a held call stays a call, and a moment of
+/// all-zero indicators (a hold, a swap, a late answer) is an end only once the `AT+CLCC` sent
+/// for it comes back empty. No dial or alerting timeout: the AG decides when a call is over.
 fn update_phase(sh: &mut Shared) {
     let call = sh.indicators.call();
     let setup = sh.indicators.callsetup();
-    sh.prompt.phase = if call == 1 {
-        sh.prompt.in_call_secs = Some(0);
-        Phase::InCall
-    } else if setup == 1 {
-        Phase::Ringing
-    } else if setup == 2 || setup == 3 {
-        Phase::InCall // outgoing dialing or alerting
-    } else {
-        sh.prompt.in_call_secs = None;
-        sh.prompt.ringing_number = None;
-        Phase::Idle
-    };
+    let held = sh.indicators.callheld();
+    sh.prompt.setup = setup.min(255) as u8;
+    sh.prompt.held = usize::from(held != 0);
+    // the reader sends this change's AT+CLCC right after
+    let next = sh.clcc_seq + 1;
+    let p = sh.tracker.on_indicators(call, setup, held, next);
+    sh.prompt.ending = sh.tracker.end_pending();
+    apply_phase(sh, p);
+}
+
+/// `call` 1 with no setup under way: the one ringing or outgoing call connected. Marked active
+/// now, from the indicators, because the audio guard releases the link on this very change and
+/// the `AT+CLCC` reply that would say so is lost with it; the list after the reconnect confirms.
+/// `released`: the guard is releasing the link for this `call` 1 now, so a `callsetup` 0 that
+/// would follow it may never be read.
+fn promote_connected(sh: &mut Shared, released: bool) {
+    use crate::profile::CallState;
+    if sh.indicators.call() != 1 || (sh.indicators.callsetup() != 0 && !released) || sh.indicators.callheld() != 0 {
+        return;
+    }
+    let calls = &mut sh.prompt.calls;
+    if calls.len() != 1 || calls.iter().any(|c| c.state == CallState::Active) {
+        return;
+    }
+    let c = &mut calls[0];
+    if matches!(c.state, CallState::Incoming | CallState::Dialing | CallState::Alerting) {
+        c.state = CallState::Active;
+    }
+}
+
+fn apply_phase(sh: &mut Shared, p: Phase) {
+    match p {
+        Phase::InCall => {
+            if sh.prompt.in_call_secs.is_none() {
+                sh.prompt.in_call_secs = Some(0);
+            }
+            promote_connected(sh, false);
+        }
+        Phase::Idle => {
+            sh.prompt.in_call_secs = None;
+            sh.prompt.ringing_number = None;
+            sh.prompt.calls.clear();
+        }
+        _ => {}
+    }
+    sh.prompt.phase = p;
 }
 
 #[cfg(test)]
@@ -810,9 +1078,10 @@ mod latency_tests {
     fn each_action_reports_on_its_own_result_code_in_order() {
         let mut sh = Shared::default();
         let t0 = Instant::now();
-        sh.pending.push_back((Some("answer"), t0));
-        sh.pending.push_back((None, t0)); // the reader's AT+CLCC
-        sh.pending.push_back((Some("hang up"), t0 + Duration::from_millis(5)));
+        let p = |name, sent| Pending { name, clcc: None, sent };
+        sh.pending.push_back(p(Some("answer"), t0));
+        sh.pending.push_back(Pending { name: None, clcc: Some(1), sent: t0 }); // the reader's AT+CLCC
+        sh.pending.push_back(p(Some("hang up"), t0 + Duration::from_millis(5)));
         // Unsolicited lines answer nothing.
         assert!(on_final_result(&mut sh, &AtLine::Ring, t0).is_none());
         assert_eq!(sh.pending.len(), 3);
@@ -835,5 +1104,171 @@ mod latency_tests {
         assert_eq!(action_name(&Command::Hangup(None)), Some("hang up"));
         assert_eq!(action_name(&Command::Calls), None);
         assert_eq!(action_name(&Command::Status), None);
+    }
+
+    fn text(lines: &[Vec<u8>]) -> Vec<String> {
+        lines.iter().map(|l| String::from_utf8_lossy(l).trim().to_string()).collect()
+    }
+
+    #[test]
+    fn dtmf_digits_go_out_at_once_in_the_order_typed() {
+        let lines = at_lines(&Command::Dtmf("19*#0".into())).unwrap();
+        assert_eq!(text(&lines), ["AT+VTS=1", "AT+VTS=9", "AT+VTS=*", "AT+VTS=#", "AT+VTS=0"]);
+        // nothing a tone cannot be
+        assert_eq!(text(&at_lines(&Command::Dtmf("1,+2".into())).unwrap()), ["AT+VTS=1", "AT+VTS=2"]);
+    }
+
+    #[test]
+    fn dtmf_digits_pipeline_without_waiting_for_ok() {
+        // each digit is queued as it is sent; the AG's OKs come back later, in order
+        let mut sh = Shared::default();
+        let t0 = Instant::now();
+        for _ in 0..4 {
+            sh.pending.push_back(Pending { name: Some("dtmf"), clcc: None, sent: t0 });
+        }
+        for i in 0..4 {
+            assert!(on_final_result(&mut sh, &AtLine::Ok, t0).is_some(), "OK {i}");
+        }
+        assert!(sh.pending.is_empty());
+    }
+
+    /// Call audio stays on the phone: no command ever asks for a codec connection, picks a
+    /// codec, starts Siri or sets gains, so the HF never invites SCO.
+    #[test]
+    fn no_command_sends_an_audio_line() {
+        use crate::command::LogArg;
+        let all = [
+            Command::Dial("5551234".into()),
+            Command::DialLast,
+            Command::Answer,
+            Command::Reject,
+            Command::Hangup(None),
+            Command::Hangup(Some(2)),
+            Command::Hold,
+            Command::Resume,
+            Command::Swap,
+            Command::AcceptWaiting,
+            Command::RejectWaiting,
+            Command::EndAndAccept,
+            Command::Merge,
+            Command::TransferCalls,
+            Command::Private(1),
+            Command::Rh(RhAction::Query),
+            Command::Dtmf("123".into()),
+            Command::Calls,
+            Command::At("+BCC".into()),
+            Command::At("+BCS=2".into()),
+            Command::At("+BAC=1,2".into()),
+            Command::At("+BVRA=1".into()),
+            Command::Log(LogArg::AtOn),
+        ];
+        for c in &all {
+            for l in text(&at_lines(c).unwrap_or_default()) {
+                assert!(!crate::profile::brsf::blocked_at(&l), "{c:?} sent {l}");
+            }
+        }
+        assert!(at_lines(&Command::At("+BCC".into())).is_none());
+    }
+
+    const IOS_TEST: &str = "(\"call\",(0,1)),(\"callsetup\",(0,3)),(\"service\",(0,1)),(\"signal\",(0,5)),(\"roam\",(0,1)),(\"battchg\",(0,5)),(\"callheld\",(0,2))";
+
+    fn shared() -> Shared {
+        let mut sh = Shared::default();
+        sh.indicators = Indicators::parse_test(IOS_TEST);
+        sh.indicators.set_values("0,0,1,4,0,3,0");
+        update_phase(&mut sh);
+        sh
+    }
+
+    /// As the reader: one +CIEV, then the AT+CLCC it sends.
+    fn ciev(sh: &mut Shared, name: &str, v: u32) {
+        let i = sh.indicators.index_of(name).unwrap();
+        sh.indicators.apply_ciev(i, v);
+        update_phase(sh);
+        sh.clcc_seq += 1;
+        let seq = sh.clcc_seq;
+        sh.pending.push_back(Pending { name: None, clcc: Some(seq), sent: Instant::now() });
+    }
+
+    /// The oldest pending AT+CLCC's reply.
+    fn clcc_reply(sh: &mut Shared, lines: &[&str]) {
+        for l in lines {
+            sh.clcc_open = true;
+            sh.clcc_buf.push(Call::parse_clcc(l).unwrap());
+        }
+        on_final_result(sh, &AtLine::Ok, Instant::now());
+    }
+
+    #[test]
+    fn hold_and_resume_never_end_the_call() {
+        let mut sh = shared();
+        let mut seen = vec![];
+        ciev(&mut sh, cind::IND_CALL, 1);
+        clcc_reply(&mut sh, &["1,0,0,0,0,\"5551234\",129"]);
+        // AT+CHLD=2 (hold), then an AG that clears call before it raises callheld
+        ciev(&mut sh, cind::IND_CALL, 0);
+        seen.push(sh.prompt.phase);
+        ciev(&mut sh, cind::IND_CALLHELD, 2);
+        seen.push(sh.prompt.phase);
+        clcc_reply(&mut sh, &["1,0,1,0,0,\"5551234\",129"]);
+        clcc_reply(&mut sh, &["1,0,1,0,0,\"5551234\",129"]);
+        seen.push(sh.prompt.phase);
+        assert_eq!(sh.prompt.held, 1);
+        assert_eq!(sh.prompt.calls.len(), 1, "the held call is still listed");
+        // AT+CHLD=2 (resume)
+        ciev(&mut sh, cind::IND_CALLHELD, 0);
+        ciev(&mut sh, cind::IND_CALL, 1);
+        clcc_reply(&mut sh, &["1,0,0,0,0,\"5551234\",129"]);
+        clcc_reply(&mut sh, &["1,0,0,0,0,\"5551234\",129"]);
+        seen.push(sh.prompt.phase);
+        assert!(seen.iter().all(|p| *p == Phase::InCall), "{seen:?}");
+    }
+
+    #[test]
+    fn an_answer_shows_active_before_the_call_list_comes_back() {
+        let mut sh = shared();
+        ciev(&mut sh, cind::IND_CALLSETUP, 1);
+        clcc_reply(&mut sh, &["1,1,4,0,0,\"5551234\",129"]);
+        clcc_reply(&mut sh, &["1,1,4,0,0,\"5551234\",129"]);
+        // ATA: call 1 then callsetup 0, and the link is released before any +CLCC reply
+        ciev(&mut sh, cind::IND_CALL, 1);
+        ciev(&mut sh, cind::IND_CALLSETUP, 0);
+        assert_eq!(sh.prompt.phase, Phase::InCall);
+        assert_eq!(sh.prompt.calls.len(), 1);
+        assert_eq!(sh.prompt.calls[0].state, crate::profile::CallState::Active);
+    }
+
+    #[test]
+    fn a_release_on_answer_shows_active_without_the_callsetup_change() {
+        let mut sh = shared();
+        ciev(&mut sh, cind::IND_CALLSETUP, 1);
+        clcc_reply(&mut sh, &["1,1,4,0,0,\"5551234\",129"]);
+        clcc_reply(&mut sh, &["1,1,4,0,0,\"5551234\",129"]);
+        ciev(&mut sh, cind::IND_CALL, 1);
+        promote_connected(&mut sh, true);
+        assert_eq!(sh.prompt.calls[0].state, crate::profile::CallState::Active);
+    }
+
+    #[test]
+    fn a_late_answer_connects_and_a_real_end_ends() {
+        let mut sh = shared();
+        ciev(&mut sh, cind::IND_CALLSETUP, 2);
+        ciev(&mut sh, cind::IND_CALLSETUP, 3);
+        clcc_reply(&mut sh, &["1,0,2,0,0,\"5551234\",129"]);
+        clcc_reply(&mut sh, &["1,0,3,0,0,\"5551234\",129"]);
+        // the far end answers after a long ring, callsetup first
+        ciev(&mut sh, cind::IND_CALLSETUP, 0);
+        assert_eq!(sh.prompt.phase, Phase::InCall);
+        assert_eq!(sh.prompt.calls.len(), 1, "the list is kept while the end is unconfirmed");
+        ciev(&mut sh, cind::IND_CALL, 1);
+        clcc_reply(&mut sh, &["1,0,0,0,0,\"5551234\",129"]);
+        clcc_reply(&mut sh, &["1,0,0,0,0,\"5551234\",129"]);
+        assert_eq!(sh.prompt.phase, Phase::InCall);
+        // hang up: the empty list confirms it
+        ciev(&mut sh, cind::IND_CALL, 0);
+        assert_eq!(sh.prompt.phase, Phase::InCall);
+        clcc_reply(&mut sh, &[]);
+        assert_eq!(sh.prompt.phase, Phase::Idle);
+        assert!(sh.prompt.calls.is_empty());
     }
 }

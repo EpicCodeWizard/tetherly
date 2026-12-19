@@ -1,0 +1,687 @@
+/* Phone window: the iOS 26 Phone app, Classic layout */
+.ph-app {
+  --ph-bg: #fff;
+  --ph-grouped: #f2f2f7;
+  --ph-cell: #fff;
+  --ph-label: #000;
+  --ph-label2: rgba(60, 60, 67, 0.6);
+  --ph-label3: rgba(60, 60, 67, 0.3);
+  --ph-sep: rgba(60, 60, 67, 0.24);
+  --ph-fill: rgba(118, 118, 128, 0.12);
+  --ph-hover: rgba(118, 118, 128, 0.08);
+  --ph-blue: #0088ff;
+  --ph-red: #ff383c;
+  --ph-green: #34c759;
+  --ph-key: #f9f9f9;
+  --ph-key-down: #dcdcdc;
+  --ph-key-shadow: 0 2px 10px rgba(0, 0, 0, 0.07), inset 0 0 0 0.5px rgba(0, 0, 0, 0.03);
+  --ph-del: #e5e5e5;
+  --ph-del-x: #000;
+  --ph-info-bg: #f3f3f3;
+  --ph-search: rgba(118, 118, 128, 0.14);
+  --ph-end: #d60a0b;
+  /* glass, kept plain: a semi-opaque tint with no blur behind it */
+  --ph-glass: rgba(255, 255, 255, 0.92);
+  --ph-glass-edge: rgba(0, 0, 0, 0.07);
+  --ph-glass-shadow: 0 2px 8px rgba(0, 0, 0, 0.09);
+  --ph-tab-sel: rgba(0, 0, 0, 0.065);
+  --ph-avatar: linear-gradient(180deg, #a5bcdf, #7884bc);
+  --ph-bar: rgba(255, 255, 255, 0.95);
+  /* Apple's tracking per text style, eased for Segoe UI Variable, which sets tighter than SF Pro */
+  --ph-track-34: 0.4px;
+  --ph-track-28: 0.38px;
+  --ph-track-22: 0.35px;
+  --ph-track-20: 0.38px;
+  --ph-track-17: -0.2px;
+  --ph-track-16: -0.15px;
+  --ph-track-15: -0.1px;
+  --ph-track-13: 0px;
+  --ph-track-12: 0.1px;
+  --ph-track-11: 0.15px;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--ph-bg);
+  color: var(--ph-label);
+  /* SF Pro is never bundled: Apple devices get the system font, Windows gets Segoe UI Variable with its optical sizes */
+  --ph-font-text: -apple-system, "SF Pro Text", "SF Pro Display", "Segoe UI Variable Text", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --ph-font-display: -apple-system, "SF Pro Display", "SF Pro Text", "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-family: var(--ph-font-text);
+  font-size: 17px;
+  letter-spacing: var(--ph-track-17);
+}
+@media (prefers-color-scheme: dark) {
+  .ph-app {
+    --ph-bg: #000;
+    --ph-grouped: #000;
+    --ph-cell: #1c1c1e;
+    --ph-label: #fff;
+    --ph-label2: rgba(235, 235, 245, 0.6);
+    --ph-label3: rgba(235, 235, 245, 0.3);
+    --ph-sep: rgba(84, 84, 88, 0.6);
+    --ph-fill: rgba(118, 118, 128, 0.24);
+    --ph-hover: rgba(118, 118, 128, 0.16);
+    --ph-blue: #0091ff;
+    --ph-red: #ff4245;
+    --ph-green: #30d158;
+    --ph-key: #2c2c2e;
+    --ph-key-down: #636366;
+    --ph-key-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+    --ph-del: #48484a;
+    --ph-del-x: #fff;
+    --ph-info-bg: #1c1c1e;
+    --ph-search: rgba(118, 118, 128, 0.24);
+    --ph-glass: rgba(44, 44, 46, 0.92);
+    --ph-glass-edge: rgba(255, 255, 255, 0.1);
+    --ph-glass-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    --ph-tab-sel: rgba(255, 255, 255, 0.11);
+    --ph-avatar: linear-gradient(180deg, #8ea4cc, #626ca4);
+    --ph-bar: rgba(18, 18, 20, 0.76);
+  }
+}
+.ph-app button { font: inherit; letter-spacing: inherit; cursor: default; }
+.ph-app button:disabled { cursor: default; }
+
+/* title bar: soft, part of the screen */
+.ph-titlebar { background: var(--ph-bg); height: 34px; }
+.ph-titlebar-text { font-size: 12px; font-weight: 600; color: var(--ph-label); opacity: 0.72; letter-spacing: 0; }
+.ph-titlebar .tb-btn { width: 48px; color: var(--ph-label2); }
+.ph-app.on-card .ph-titlebar { background: var(--ph-grouped); }
+.ph-app.in-call .ph-titlebar { background: #2f3238; }
+.ph-app.in-call .ph-titlebar-text,
+.ph-app.in-call .ph-titlebar .tb-btn { color: rgba(255, 255, 255, 0.7); }
+
+.ph-main { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.ph-scroll {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  /* a focused row scrolls clear of the sticky nav bar and the floating tab bar */
+  scroll-padding: 54px 0 96px;
+  overscroll-behavior: none;
+  /* opaque, the window's own colour: keeps LCD text and scrolls on the compositor */
+  background: var(--ph-bg);
+}
+.ph-scroll:has(.ph-list.contacts) { scroll-padding-top: 90px; }
+.ph-scroll::-webkit-scrollbar { display: none; }
+.ph-scroll.fixed { overflow: hidden; }
+.ph-page { min-height: 100%; padding-bottom: 104px; }
+
+/* glass controls */
+.ph-glass-circle,
+.ph-glass-pill {
+  height: 44px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--ph-glass);
+  color: var(--ph-label);
+  box-shadow: var(--ph-glass-shadow), inset 0 0 0 0.5px var(--ph-glass-edge);
+  display: inline-grid;
+  place-items: center;
+  transition: transform 0.12s;
+}
+.ph-glass-circle { width: 44px; padding: 0; }
+.ph-glass-pill { padding: 0 15px; font-size: 17px; letter-spacing: var(--ph-track-17); font-weight: 500; }
+.ph-glass-circle:not(:disabled):active,
+.ph-glass-pill:not(:disabled):active { transform: scale(0.94); }
+.ph-glass-circle:disabled,
+.ph-glass-pill:disabled { color: var(--ph-label3); }
+
+/* navigation bar over the content, then the large title. Clear at rest; once the page scrolls it
+   takes a plain semi-opaque bar (no blur: a blur repaints what is behind it on every scrolled frame) */
+.ph-edge { height: 1px; margin-bottom: -1px; }
+.ph-nav {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  height: 54px;
+  padding: 4px 16px 6px;
+  background: var(--ph-bg);
+}
+.ph-nav::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--ph-bar);
+  box-shadow: 0 0.33px 0 var(--ph-sep);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.ph-scroll .ph-nav.scrolled { background: transparent; }
+.ph-nav.scrolled::before { opacity: 1; }
+.ph-nav-side { flex: 1; display: flex; gap: 8px; }
+.ph-nav-side.right { justify-content: flex-end; }
+.ph-nav-center { display: flex; justify-content: center; min-width: 0; }
+.ph-nav-title {
+  font-size: 17px;
+  letter-spacing: var(--ph-track-17);
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+.ph-nav.collapsed .ph-nav-title { opacity: 1; }
+.ph-large-title {
+  margin: 4px 0 2px;
+  padding: 0 16px;
+  font-family: var(--ph-font-display);
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: var(--ph-track-34);
+  line-height: 41px;
+}
+
+.ph-segmented {
+  display: flex;
+  padding: 4px;
+  height: 44px;
+  border-radius: 22px;
+  background: var(--ph-glass);
+  box-shadow: var(--ph-glass-shadow), inset 0 0 0 0.5px var(--ph-glass-edge);
+}
+.ph-segmented button {
+  min-width: 58px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  font-size: 16px; letter-spacing: var(--ph-track-16);
+  font-weight: 500;
+  color: var(--ph-label);
+}
+.ph-segmented button.sel { background: var(--ph-tab-sel); }
+
+/* lists */
+.ph-list { padding-top: 0; }
+.ph-row { position: relative; display: flex; align-items: center; gap: 10px; padding: 0 16px; }
+/* a mouse over a row: gray, a press: the darker fill */
+@media (hover: hover) and (pointer: fine) { .ph-row:hover { background: var(--ph-hover); cursor: default; } }
+.ph-row:active { background: var(--ph-fill); }
+.ph-row::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  right: 16px;
+  left: var(--sep-inset, 16px);
+  border-bottom: 0.33px solid var(--ph-sep);
+}
+.ph-row:last-child::after { display: none; }
+.ph-row-main { flex: 1; min-width: 0; }
+.ph-row-title { font-size: 17px; letter-spacing: var(--ph-track-17); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 22px; }
+.ph-row-title.missed { color: var(--ph-red); }
+.ph-row-title .count { font-weight: 600; }
+.ph-row-title.plain { font-weight: 400; }
+.ph-row-title.plain b { font-weight: 600; }
+.ph-row-sub { display: flex; align-items: center; gap: 3px; font-size: 15px; letter-spacing: var(--ph-track-15); color: var(--ph-label2); line-height: 20px; }
+.ph-row-when { font-size: 15px; letter-spacing: var(--ph-track-15); color: var(--ph-label2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ph-info { border: 0; background: none; padding: 0; width: 28px; height: 28px; margin-right: -2px; color: var(--ph-blue); display: grid; place-items: center; }
+.ph-info.glass { width: 44px; height: 44px; margin: 0 0 0 4px; border-radius: 50%; background: var(--ph-info-bg); }
+.ph-info:active { opacity: 0.5; }
+
+/* heights and separator insets measured off iOS 26 screenshots: the line starts under the text */
+.ph-row.fav { height: 76px; --sep-inset: 71px; }
+.ph-row.fav .ph-row-sub { color: var(--ph-label2); }
+.ph-row.fav .ph-row-sub svg { color: var(--ph-label3); }
+.ph-row.recent { height: 74px; --sep-inset: 76px; }
+.ph-row.recent .ph-row-sub svg { flex-shrink: 0; }
+.ph-row.contact { height: 60px; --sep-inset: 66px; }
+.ph-row.fav { content-visibility: auto; contain-intrinsic-size: auto 76px; }
+
+/* long lists: only the rows on screen are in the DOM, each placed at its own offset */
+.ph-vlist { position: relative; }
+.ph-sec { position: relative; contain: layout style; }
+.ph-row.ph-vrow { position: absolute; left: 0; right: 0; contain: strict; }
+.ph-row.ph-vrow:last-child::after { display: block; }
+.ph-row.ph-vrow.last::after { display: none; }
+
+.ph-section-head {
+  position: sticky;
+  top: 54px;
+  z-index: 2;
+  box-sizing: border-box;
+  height: 36px;
+  margin: 0 16px;
+  padding: 10px 0 6px;
+  line-height: 20px;
+  font-size: 15px; letter-spacing: var(--ph-track-15);
+  font-weight: 400;
+  color: var(--ph-label2);
+  background: var(--ph-bg);
+  border-bottom: 0.33px solid var(--ph-sep);
+}
+.ph-limit { margin: 0; padding: 4px 16px 8px; font-size: 13px; letter-spacing: var(--ph-track-13); color: var(--ph-label2); }
+.ph-count { padding: 16px 0 8px; text-align: center; font-size: 15px; letter-spacing: var(--ph-track-15); color: var(--ph-label2); }
+.ph-index {
+  touch-action: none;
+  position: fixed;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-46%);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.ph-index button { position: relative; border: 0; background: none; padding: 0 4px; font-size: 11px; letter-spacing: var(--ph-track-11); font-weight: 600; line-height: 13.5px; color: var(--ph-blue); }
+/* a wider target than the letter; rows touch, so only sideways */
+.ph-index button::before { content: ""; position: absolute; inset: 0 -2px 0 -12px; }
+
+.ph-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 16px 10px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 22px;
+  background: var(--ph-search);
+  color: var(--ph-label2);
+}
+.ph-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: 17px; letter-spacing: var(--ph-track-17); color: var(--ph-label); }
+.ph-search input::placeholder { color: var(--ph-label2); }
+.ph-search .clear { display: grid; place-items: center; border: 0; padding: 0; background: none; color: var(--ph-label3); }
+
+.ph-empty { padding: 30vh 32px 0; text-align: center; }
+.ph-empty .t { font-size: 22px; letter-spacing: var(--ph-track-22); font-weight: 600; color: var(--ph-label2); }
+.ph-empty .n { margin-top: 8px; font-size: 15px; letter-spacing: var(--ph-track-15); color: var(--ph-label2); }
+
+.ph-avatar {
+  flex-shrink: 0;
+  display: inline-grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--ph-avatar);
+  color: #fff;
+  font-family: -apple-system, "SF Pro Rounded", "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.ph-avatar img { width: 100%; height: 100%; object-fit: cover; }
+
+/* tab bar: a floating glass capsule */
+.ph-tabbar {
+  position: absolute;
+  left: 21px;
+  right: 21px;
+  bottom: 20px;
+  z-index: 5;
+  height: 62px;
+  display: flex;
+  padding: 4px;
+  border-radius: 31px;
+  background: var(--ph-glass);
+  box-shadow: var(--ph-glass-shadow), inset 0 0 0 0.5px var(--ph-glass-edge);
+  /* floats over the list: lays out on its own (no paint containment, which would cut its shadow) */
+  contain: layout style;
+}
+.ph-tabbar button {
+  flex: 1;
+  border: 0;
+  border-radius: 27px;
+  background: transparent;
+  color: var(--ph-label);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding-top: 2px;
+}
+.ph-tabbar button span { font-size: 10px; font-weight: 600; letter-spacing: var(--ph-track-11); }
+.ph-tabbar button.sel { background: var(--ph-tab-sel); color: var(--ph-blue); }
+
+.ph-notice {
+  position: absolute;
+  left: 28px;
+  right: 28px;
+  bottom: 94px;
+  z-index: 6;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--ph-glass);
+  box-shadow: var(--ph-glass-shadow), inset 0 0 0 0.5px var(--ph-glass-edge);
+  contain: layout style;
+  font-size: 13px; letter-spacing: var(--ph-track-13);
+  color: var(--ph-label2);
+  text-align: center;
+}
+
+/* keypad: geometry measured off an iOS 26 Classic keypad (78pt keys, 102pt column pitch, 97pt row pitch) */
+/* iOS keeps the number near the top and the pad right under it; the spare height goes below the call button */
+.ph-keypad { position: relative; height: 100%; display: flex; flex-direction: column; align-items: center; padding-bottom: 96px; }
+.ph-kp-display { position: relative; flex: 0 0 auto; height: 208px; display: flex; flex-direction: column; align-items: center; padding: 32px 20px 0; width: 100%; }
+.ph-kp-number {
+  min-height: 48px;
+  max-width: calc(100% - 60px);
+  font-family: var(--ph-font-display);
+  font-size: 40px;
+  font-weight: 400;
+  line-height: 48px;
+  letter-spacing: var(--ph-track-34);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: rtl;
+  unicode-bidi: plaintext;
+}
+.ph-kp-number.small { font-size: 30px; }
+.ph-kp-match {
+  margin-top: 7px;
+  height: 44px;
+  max-width: 100%;
+  padding: 0 18px 0 14px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--ph-glass);
+  box-shadow: var(--ph-glass-shadow), inset 0 0 0 0.5px var(--ph-glass-edge);
+  color: var(--ph-label);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 17px; letter-spacing: var(--ph-track-17);
+}
+.ph-kp-match .name { color: var(--ph-label2); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+.ph-kp-match .num { white-space: nowrap; }
+.ph-kp-match:active { transform: scale(0.97); }
+
+.ph-dial { display: grid; grid-template-columns: repeat(3, 78px); gap: 19px 24px; }
+.ph-key {
+  width: 78px;
+  height: 78px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ph-key);
+  box-shadow: var(--ph-key-shadow);
+  color: var(--ph-label);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 0 4px;
+  position: relative;
+  touch-action: none;
+}
+/* the press shade fades out on its own layer: opacity only, no repaint of the key */
+.ph-key::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--ph-key-down);
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.ph-key:active::before { opacity: 1; transition: none; }
+.ph-key > * { position: relative; }
+.ph-key-digit {
+  font-family: var(--ph-font-display);
+  font-size: 38px;
+  font-weight: 400;
+  line-height: 40px;
+  letter-spacing: 0;
+}
+.ph-key-letters { font-size: 10px; font-weight: 700; letter-spacing: 2.4px; margin-left: 2.4px; line-height: 12px; }
+.ph-key.star .ph-key-digit { font-size: 46px; line-height: 40px; margin-top: 10px; }
+.ph-key.hash .ph-key-digit { font-size: 34px; margin-top: 4px; }
+.ph-kp-bottom { display: grid; grid-template-columns: repeat(3, 78px); gap: 24px; margin-top: 19px; align-items: center; justify-items: center; }
+.ph-call-btn { background: var(--ph-green); color: #fff; box-shadow: none; }
+.ph-call-btn::before { background: #2a9e48; }
+/* delete.left.fill draws the x as a hole; a dark plate behind the hole shows it as a dark x on a gray key */
+.ph-kp-del { position: relative; width: 44px; height: 44px; border: 0; background: none; color: var(--ph-del); padding: 0; display: grid; place-items: center; }
+.ph-kp-del::before { content: ""; position: absolute; left: 18.5px; top: 16px; width: 12px; height: 12px; background: var(--ph-del-x); }
+.ph-kp-del svg { position: relative; }
+.ph-kp-del:active { opacity: 0.6; }
+
+/* overlays over the tabs (add call, contact card from a call) */
+.ph-overlay { position: absolute; inset: 0; z-index: 20; background: var(--ph-bg); overflow-y: auto; overflow-x: hidden; overscroll-behavior: none; }
+.ph-overlay .ph-keypad { height: calc(100% - 54px); padding-bottom: 40px; }
+
+/* contact card */
+.ph-card { min-height: 100%; background: var(--ph-grouped); }
+.ph-card-nav { position: sticky; top: 0; z-index: 3; display: flex; justify-content: space-between; padding: 6px 16px 8px; background: linear-gradient(var(--ph-grouped) 55%, transparent); }
+.ph-card-scroll { padding: 0 16px 40px; }
+.ph-card-hero { display: flex; flex-direction: column; align-items: center; padding: 2px 0 16px; }
+.ph-card-name { max-width: 100%; overflow-wrap: anywhere; margin-top: 12px; font-family: var(--ph-font-display); font-size: 30px; font-weight: 600; text-align: center; letter-spacing: 0.2px; }
+.ph-card-org { max-width: 100%; overflow-wrap: anywhere; margin-top: 2px; font-size: 15px; letter-spacing: var(--ph-track-15); color: var(--ph-label2); }
+.ph-card-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 18px; }
+.ph-card-actions button {
+  height: 62px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--ph-cell);
+  color: var(--ph-blue);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.ph-card-actions button span { font-size: 12px; letter-spacing: var(--ph-track-12); font-weight: 500; }
+.ph-card-actions button:disabled { color: var(--ph-label3); }
+.ph-card-actions button:not(:disabled):active { opacity: 0.6; }
+.ph-group { margin-bottom: 18px; border-radius: 24px; background: var(--ph-cell); overflow: hidden; }
+.ph-field {
+  position: relative;
+  width: 100%;
+  border: 0;
+  background: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 11px 18px;
+  text-align: left;
+  color: var(--ph-label);
+}
+.ph-tip-block { position: relative; display: flex; width: 100%; }
+.ph-group > :is(.ph-field, .ph-tip-block) + :is(.ph-field, .ph-tip-block)::before { content: ""; position: absolute; z-index: 1; top: 0; left: 18px; right: 0; border-top: 0.33px solid var(--ph-sep); }
+.ph-card-actions > .tip-anchor { display: flex; }
+.ph-card-actions > .tip-anchor > button { flex: 1; }
+.ph-field .lbl { font-size: 15px; letter-spacing: var(--ph-track-15); }
+.ph-field .val { font-size: 17px; letter-spacing: var(--ph-track-17); white-space: pre-line; user-select: text; }
+.ph-field .val.link { color: var(--ph-blue); }
+.ph-field.plain { color: var(--ph-blue); font-size: 17px; letter-spacing: var(--ph-track-17); padding: 13px 18px; }
+.ph-field.plain:disabled { color: var(--ph-label3); }
+button.ph-field:not(:disabled):active { background: var(--ph-fill); }
+.ph-card-calls { padding: 12px 18px; }
+.ph-card-callday { font-size: 15px; letter-spacing: var(--ph-track-15); font-weight: 600; margin-bottom: 4px; }
+.ph-card-callrow { display: flex; gap: 14px; font-size: 15px; letter-spacing: var(--ph-track-15); line-height: 22px; }
+.ph-card-callrow .t { min-width: 72px; }
+.ph-card-callrow .k.missed { color: var(--ph-red); }
+
+/* call screen */
+.ph-call {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: #fff;
+  background: #121315;
+  overflow: hidden;
+}
+.ph-call-bg { position: absolute; inset: 0; z-index: -1; overflow: hidden; background: linear-gradient(180deg, #2f3238 0%, #23252a 42%, #121315 100%); }
+.ph-call-bg .ph-call-bgphoto { position: absolute; inset: -40px; width: auto !important; height: auto !important; border-radius: 0; filter: blur(40px) brightness(0.55) saturate(1.2); }
+.ph-call .ph-glass-circle { width: 40px; height: 40px; background: rgba(255, 255, 255, 0.16); color: #fff; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14); }
+.ph-call .ph-glass-circle:disabled { color: rgba(255, 255, 255, 0.4); }
+.ph-call-other { display: flex; align-items: center; gap: 8px; max-width: calc(100% - 32px); margin-top: 24px; font-size: 15px; letter-spacing: var(--ph-track-15); color: rgba(255, 255, 255, 0.75); }
+.ph-call-other > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ph-call-other .tag { font-size: 11px; letter-spacing: var(--ph-track-11); font-weight: 700; padding: 1px 6px; border-radius: 5px; background: rgba(255, 255, 255, 0.22); }
+.ph-call-head { display: flex; flex-direction: column; align-items: center; padding: 46px 24px 0; text-align: center; }
+.ph-call-other + .ph-call-head { padding-top: 22px; }
+.ph-call.ringing .ph-call-head { padding-top: 64px; }
+.ph-call-avatar { margin-bottom: 18px; }
+.ph-call-status { font-size: 17px; letter-spacing: var(--ph-track-17); color: rgba(235, 235, 245, 0.6); min-height: 22px; font-variant-numeric: tabular-nums; }
+.ph-call-name {
+  margin-top: 0;
+  font-family: var(--ph-font-display);
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 36px;
+  letter-spacing: var(--ph-track-28);
+  max-width: 340px;
+  overflow-wrap: anywhere;
+}
+.ph-call-tones {
+  font-family: var(--ph-font-display);
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 36px;
+  min-height: 36px;
+  letter-spacing: 1px;
+  align-self: stretch;
+  display: flex;
+  justify-content: center;
+  overflow: hidden;
+  white-space: pre;
+  padding: 0 16px;
+}
+/* past the sides: the newest tones stay in view on the right, the oldest fade out on the left */
+.ph-call-tones.full {
+  justify-content: flex-end;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 48px);
+  mask-image: linear-gradient(to right, transparent 0, #000 48px);
+}
+.ph-call-tones > span { flex: none; }
+.ph-call-spacer { flex: 1; }
+
+/* 78pt glass buttons on a 118pt column pitch, labels in 15pt regular, as on iOS 26 */
+.ph-call-grid { display: grid; grid-template-columns: repeat(3, 78px); gap: 20px 40px; padding-bottom: 44px; }
+.ph-cbtn { position: relative; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.ph-cbtn button {
+  width: 78px;
+  height: 78px;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2), inset 0 1px 1px rgba(255, 255, 255, 0.12);
+  transition: transform 0.12s;
+}
+.ph-cbtn button:not(:disabled):active { transform: scale(0.94); background: rgba(255, 255, 255, 0.32); }
+.ph-cbtn span { font-size: 15px; letter-spacing: var(--ph-track-15); font-weight: 400; line-height: 20px; color: #fff; min-height: 20px; }
+.ph-cbtn.on button { background: #fff; color: #000; }
+.ph-cbtn.off button { color: rgba(255, 255, 255, 0.35); }
+.ph-cbtn.off span { color: #fff; }
+.ph-cbtn.red button { background: var(--ph-end); color: #fff; box-shadow: none; }
+.ph-cbtn.green button { background: var(--ph-green); color: #fff; box-shadow: none; }
+
+.ph-call-incoming { width: 100%; padding: 0 44px 54px; display: flex; flex-direction: column; gap: 36px; }
+.ph-call-row { display: flex; justify-content: space-between; }
+.ph-call-row.small .ph-cbtn button { width: 50px; height: 50px; --alarm-hand: #3a3c41; }
+.ph-call-row.small .ph-cbtn { width: 80px; }
+
+.ph-call-keypad { display: flex; flex-direction: column; align-items: center; padding-bottom: 42px; }
+.ph-call-keypad .ph-dial { column-gap: 39px; row-gap: 17px; }
+.ph-dial.dark .ph-key { background: rgba(255, 255, 255, 0.12); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.2); color: #fff; }
+.ph-dial.dark .ph-key::before { background: rgba(255, 255, 255, 0.26); }
+.ph-call-kpbottom { display: grid; grid-template-columns: repeat(3, 78px); gap: 39px; margin-top: 40px; align-items: start; justify-items: center; }
+.ph-call-hide { border: 0; background: none; color: #fff; font-size: 17px; letter-spacing: var(--ph-track-17); height: 78px; white-space: nowrap; padding: 0; }
+
+.ph-call-waiting {
+  width: calc(100% - 32px);
+  margin-top: 20px;
+  padding: 14px 10px 10px;
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.12);
+  text-align: center;
+}
+.ph-call-waiting .name { font-size: 20px; letter-spacing: var(--ph-track-20); font-weight: 600; overflow-wrap: anywhere; }
+.ph-call-waiting .sub { font-size: 14px; color: rgba(255, 255, 255, 0.62); margin-bottom: 12px; }
+.ph-call-waiting-btns { display: flex; justify-content: space-around; }
+.ph-call-waiting-btns .ph-cbtn button { width: 60px; height: 60px; }
+.ph-call-waiting-btns .ph-cbtn span { font-size: 12px; letter-spacing: var(--ph-track-12); }
+
+/* iOS 26 More: a Liquid Glass sheet over the bottom of the call, rows with a tinted round icon and a subtitle */
+.ph-more-wrap { position: static; }
+.ph-more-menu {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  z-index: 4;
+  padding: 18px 12px 12px;
+  border-radius: 38px;
+  background: rgba(30, 30, 32, 0.95);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.35), inset 0 0 0 0.5px rgba(255, 255, 255, 0.1);
+  animation: ph-sheet 0.24s cubic-bezier(0.2, 0.9, 0.3, 1);
+  text-align: left;
+}
+@keyframes ph-sheet {
+  from { transform: translateY(24px); opacity: 0; }
+}
+.ph-more-menu .ph-tip-block { display: flex; }
+.ph-more-sep { height: 0; margin: 6px 16px; border-top: 0.5px solid rgba(255, 255, 255, 0.16); }
+.ph-more-item {
+  width: 100%;
+  min-height: 64px;
+  border: 0;
+  border-radius: 26px;
+  background: none;
+  color: #fff;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 16px;
+  text-align: left;
+
+}
+.ph-more-icon { width: 42px; height: 42px; flex-shrink: 0; border-radius: 50%; display: grid; place-items: center; color: #fff; background: #636366; }
+.ph-more-icon.record { background: #fff; }
+.ph-more-icon.record::after { content: ""; width: 32px; height: 32px; border-radius: 50%; background: #ff3b30; box-shadow: 0 0 0 2px #1c1c1e; }
+.ph-more-text { display: flex; flex-direction: column; min-width: 0; }
+.ph-more-text .t { font-size: 15px; letter-spacing: var(--ph-track-15); font-weight: 600; line-height: 20px; }
+.ph-more-text .s { font-size: 13px; letter-spacing: var(--ph-track-13); line-height: 18px; color: rgba(235, 235, 245, 0.6); }
+.ph-app .ph-more-item:not(:disabled) { cursor: pointer; }
+.ph-more-item:not(:disabled):hover,
+.ph-more-item:not(:disabled):focus-visible { background: rgba(255, 255, 255, 0.14); }
+.ph-more-item:not(:disabled):active { background: rgba(255, 255, 255, 0.22); transition: none; }
+.ph-more-item:disabled .ph-more-icon,
+.ph-more-item:disabled .ph-more-text { opacity: 0.4; }
+
+/* keyboard focus: glass and clipped controls carry their own ring */
+.ph-app { --ring: 0 0 0 2px var(--ph-bg), 0 0 0 4px var(--focus); }
+.ph-app .ph-glass-circle:focus-visible,
+.ph-app .ph-glass-pill:focus-visible,
+.ph-notice:focus-visible { box-shadow: var(--ring), var(--ph-glass-shadow); }
+.ph-row:focus-visible,
+.ph-field:focus-visible,
+.ph-tabbar button:focus-visible,
+.ph-segmented button:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.ph-search:focus-within { box-shadow: var(--ring); }
+.ph-search input::-webkit-search-cancel-button,
+.ph-search input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; }
+.ph-search input:focus-visible { box-shadow: none; }
+.ph-call { --ring: 0 0 0 3px var(--focus); }
+.ph-call:focus-visible { box-shadow: none; }
+.ph-call .ph-glass-circle:focus-visible,
+.ph-cbtn button:focus-visible { box-shadow: var(--ring); }
+.ph-more-item:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ph-more-menu { animation: none; }
+  .ph-nav::before,
+  .ph-nav-title,
+  .ph-key::before { transition: none; }
+  .ph-more-item { transition: none; }
+  .ph-glass-circle,
+  .ph-glass-pill,
+  .ph-tabbar button,
+  .ph-key,
+  .ph-cbtn button { transition: none; }
+  .ph-glass-circle:not(:disabled):active,
+  .ph-glass-pill:not(:disabled):active,
+  .ph-cbtn button:not(:disabled):active { transform: none; }
+}
+.ph-app.in-call .ph-titlebar-text { opacity: 1; }

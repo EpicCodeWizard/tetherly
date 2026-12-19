@@ -4,6 +4,11 @@
 //! disable, kept across restarts); restoring enables it again. Needs the phone paired with
 //! Windows first: the device only exists after pairing. Nothing is recorded: restore enables
 //! every iPhone Hands-Free device, as the script did.
+//!
+//! The same setup turns Windows' in-box A2DP sink for the iPhone off (`crate::sink`): with it and
+//! the Hands-Free device disabled, Windows cannot take the phone's audio or calls whether Tetherly
+//! runs or not. Both are device disables, so they hold when Tetherly is killed; nothing undoes
+//! them at exit.
 
 use tetherly_windows::setup::pnp;
 use tetherly_windows::setup::{Log, Opts, Outcome, SetupReport, Step};
@@ -21,9 +26,10 @@ pub const RESTORE_CHANNEL: Step = Step {
     admin: true,
 };
 
-/// The script's filter: service BthHFEnum and a name that contains "iPhone" (any case).
+/// The script's filter: service BthHFEnum and a name that contains "iPhone" (any case), or
+/// Apple's Bluetooth vendor id (a renamed phone).
 pub fn is_iphone_hands_free(d: &pnp::Device) -> bool {
-    d.service.eq_ignore_ascii_case(HF_SERVICE) && d.name.to_ascii_lowercase().contains("iphone")
+    d.service.eq_ignore_ascii_case(HF_SERVICE) && crate::sink::is_apple(d)
 }
 
 /// iPhone Hands-Free devices; `present_only` as free (true) and restore (false) used.
@@ -57,11 +63,20 @@ pub fn check() -> SetupReport {
     let mut r = SetupReport::default();
     let (ok, d) = check_channel_free();
     r.push("hands-free-channel", "Hands-Free channel free for phone calls", ok, true, d);
+    let (ok, d) = crate::sink::check_sink_off();
+    r.push("a2dp-sink-off", "Windows cannot take the iPhone's audio", ok, true, d);
     r
 }
 
+/// Windows' audio profiles are off for the iPhone: Hands-Free and the A2DP sink.
+pub fn check_protected() -> (bool, String) {
+    let (hf, hf_d) = check_channel_free();
+    let (a2dp, a2dp_d) = crate::sink::check_sink_off();
+    (hf && a2dp, format!("{hf_d}; {a2dp_d}"))
+}
+
 pub fn needs_admin() -> bool {
-    !check_channel_free().0
+    !check_channel_free().0 || crate::sink::needs_admin()
 }
 
 /// Disables every present, enabled iPhone Hands-Free device. Admin.
@@ -112,14 +127,28 @@ pub fn restore_hands_free_channel(_o: &Opts, log: &Log) -> Outcome {
     Outcome::Done("in-box Hands-Free restored".into())
 }
 
+/// Every step runs; the first failure is the result.
+fn all(steps: Vec<Outcome>) -> Result<(), String> {
+    match steps.into_iter().find(Outcome::failed) {
+        Some(r) => Err(r.message().into()),
+        None => Ok(()),
+    }
+}
+
 pub fn install(o: &Opts, log: &Log) -> Result<(), String> {
-    let r = log.step(&FREE_CHANNEL, || free_hands_free_channel(o, log));
-    if r.failed() { Err(r.message().into()) } else { Ok(()) }
+    use crate::sink;
+    all(vec![
+        log.step(&FREE_CHANNEL, || free_hands_free_channel(o, log)),
+        log.step(&sink::DISABLE_SINK, || sink::disable_sink(o, log)),
+    ])
 }
 
 pub fn uninstall(o: &Opts, log: &Log) -> Result<(), String> {
-    let r = log.step(&RESTORE_CHANNEL, || restore_hands_free_channel(o, log));
-    if r.failed() { Err(r.message().into()) } else { Ok(()) }
+    use crate::sink;
+    all(vec![
+        log.step(&RESTORE_CHANNEL, || restore_hands_free_channel(o, log)),
+        log.step(&sink::RESTORE_SINK, || sink::restore_sink(o, log)),
+    ])
 }
 
 /// The dev-mode identity package `msix\AppxManifest.xml` (`hfpcli.builtin`), which gives the
@@ -218,6 +247,6 @@ mod tests {
 
     #[test]
     fn check_is_read_only() {
-        assert_eq!(check().items.len(), 1);
+        assert_eq!(check().items.len(), 2);
     }
 }
