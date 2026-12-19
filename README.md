@@ -10,7 +10,7 @@ Tetherly is a Windows app that connects an iPhone to your PC over the USB cable,
 
 To run Tetherly you need:
 
-- Windows 10 version 1809 or later. The x64 build needs an x86-64-v2 CPU (2009 or later). An x86 build exists with fewer GPU paths.
+- Windows 10 version 1809 or later. The x64 build needs an x86-64-v2 CPU (2009 or later). There is no 32-bit build yet.
 - An iPhone on iOS 17 or later, with the Tetherly app from [TestFlight](https://testflight.apple.com/join/REPLACE_ME).
 - Apple's device service for the cable, from the Apple Devices app or iTunes.
 - A Bluetooth LE adapter for notifications, media, calls and remote control.
@@ -125,7 +125,7 @@ ios-pin.json              the tetherly-ios tag CI reads the protocol vectors fro
 
 Releases come from `.github/workflows/build-release.yml`. It runs when you push a `v*` tag or start it by hand.
 
-It builds the x64 and x86 installers with the dist profile. The GitHub release gets the NSIS installer, the MSI and a portable zip for each architecture. The installers don't include the iPhone app, which ships on TestFlight.
+It builds the x64 installers with the dist profile. The GitHub release gets the NSIS installer, the MSI and a portable zip. The installers don't include the iPhone app, which ships on TestFlight.
 
 When the protocol changes, tag tetherly-ios and put that tag in `ios-pin.json`. The release has updater files (`latest.json` and signatures) only when the `TAURI_SIGNING_PRIVATE_KEY` secret is set.
 

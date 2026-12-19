@@ -1,6 +1,6 @@
 name: 'build'
 
-# Windows x64 and x86 builds of Tetherly, published as a GitHub release. The iPhone app is not
+# The Windows x64 build of Tetherly, published as a GitHub release. The iPhone app is not
 # bundled: it comes from TestFlight. Nothing prebuilt comes from the repo: native parts are built here from source
 # or fetched from a pinned upstream release (.github/scripts/fetch-verified.sh).
 
@@ -75,9 +75,7 @@ jobs:
           - arch: x64
             target: x86_64-pc-windows-msvc
             msvc: x64
-          - arch: x86
-            target: i686-pc-windows-msvc
-            msvc: x86
+          # x86 is not released yet: parts of the workspace (CUDA, usb, WinFsp) are 64-bit only
     env:
       # a developer's CL=/std:c++20 must never reach the C++ builds
       CL: ''
