@@ -16,8 +16,6 @@ declare -A PIN=(
   [libusb]="https://github.com/mcuee/libusb-win32/releases/download/release_1.4.0.2/libusb-win32-bin-1.4.0.2.zip 00004c92cdb99be36e17fb2377165eb97e63b48ba895bfc04a642ea9c3e26d94"
   # libvips 8.18.7, x64 "all" (libvips DLLs, dependencies, and bin/vips-modules-8.18)
   [vips-x64]="https://github.com/libvips/build-win64-mxe/releases/download/v8.18.7/vips-dev-x64-all-8.18.7.zip 78e56ba30c267ba32ff965200534bd5721364cadbead8c4d595e44b58dfeff15"
-  # xtool 1.24.0 (macOS app bundle that contains the CLI)
-  [xtool]="https://github.com/xtool-org/xtool/releases/download/1.24.0/xtool.app.zip a56e98d69dea02a97a17e609f0ae8771c57ffaab23f1d62513fd9ada222026b3"
 )
 
 name=${1:?pin name}; dest=${2:?destination file}

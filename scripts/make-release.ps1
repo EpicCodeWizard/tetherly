@@ -4,7 +4,7 @@
   Builds the signed NSIS installer and release\latest.json for the updater. Installs and uploads nothing.
 .DESCRIPTION
   -Notes <text>        release notes for latest.json
-  -Repo <owner/name>   GitHub repo the updater reads from (default tetherly/tetherly-win)
+  -Repo <owner/name>   GitHub repo the updater reads from (default EpicCodeWizard/tetherly)
   -Key <path>          private update signing key (default %USERPROFILE%\.tauri\tetherly-updater.key);
                        keep it safe and never commit it
   -KeyPassword <text>  the key's password, if any
@@ -14,7 +14,7 @@
 #>
 param(
     [string]$Notes = '',
-    [string]$Repo = 'tetherly/tetherly-win',
+    [string]$Repo = 'EpicCodeWizard/tetherly',
     [string]$Key = (Join-Path $env:USERPROFILE '.tauri\tetherly-updater.key'),
     [string]$KeyPassword = '',
     [switch]$SkipBuild

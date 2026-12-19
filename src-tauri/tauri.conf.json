@@ -32,7 +32,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc4RkM2RjFDRjg0NEY4MjIKUldRaStFVDRIRy84ZUs2QVBSQTVUR3kxeVFNSzlvOThtQ0gzZmMwWDRQREJZUEZnaTlZZ0FNbWEK",
       "endpoints": [
-        "https://github.com/tetherly/tetherly-win/releases/latest/download/latest.json"
+        "https://github.com/EpicCodeWizard/tetherly/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"

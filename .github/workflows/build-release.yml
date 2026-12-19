@@ -1,64 +1,59 @@
-# Tetherly release: unsigned iOS IPA (macOS), Windows NSIS bundles for x64 and i686 (Windows), and a
-# GitHub Release with the Windows bundles (version stripped from the file names, as ScreenExtend does).
-#
-# Source-only policy: nothing prebuilt is read from the repository. Every native component is built
-# here from committed source or from an upstream release fetched by a pinned URL and SHA-256.
-# Pins live in the env blocks below; change them deliberately, with the SHA.
-#
-# Triggers follow ScreenExtend: a tag push (v*) or a manual dispatch.
+name: 'build'
 
-name: build-release
+# Windows x64 and x86 builds of Tetherly with the iPhone app pinned in ios-pin.json, published as
+# a GitHub release. Nothing prebuilt comes from the repo: native parts are built here from source
+# or fetched from a pinned upstream release (.github/scripts/fetch-verified.sh).
 
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Create and publish the GitHub release. Off: build only, the installers are attached to the run.'
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 concurrency:
-  # one release build per ref at a time; never cancel a half-published release
-  group: build-release-${{ github.ref }}
+  group: build-${{ github.ref }}
   cancel-in-progress: false
 
 env:
-  # ---- toolchains
   RUST_TOOLCHAIN: '1.97.1'
   PNPM_VERSION: '10.26.1'
   NODE_VERSION: '24'
-  XCODE_VERSION: '16.4'
-  # ---- upstream sources, pinned by commit or digest (verified before use)
+  # upstream sources, pinned by commit (checked after clone)
   FFMPEG_TAG: 'n8.1.3'
   FFMPEG_COMMIT: '1041abdc962f4cc4f394aa8de9dc5236c0c3b9e7'
   LIBJPEG_TAG: '3.2.1'
   LIBJPEG_COMMIT: '7b4993786d856cbccabfc0ed2f923ba000e326cc'
-  LIBHEIF_COMMIT: '413e2a87e6a70b3eccc3a3adc5801179dd2d9e00'   # tag v1.23.5
+  LIBHEIF_COMMIT: '413e2a87e6a70b3eccc3a3adc5801179dd2d9e00'   # v1.23.5
   LIBDE265_COMMIT: '4fb298ec1af0686211dc2def73f4f41c2ce19ce5'
-  FPNGE_COMMIT: '097ebccf3d3db443d9a8f238b1deed010a82f961'      # main, pinned; fetch.ps1 tracked main unpinned
-  XTOOL_VERSION: '1.24.0'
-  # every upstream URL and SHA-256 is pinned in .github/scripts/fetch-verified.sh
-  LIBUSB_DIR: 'app/src-tauri/crates/screen-mirror/windows/third_party/libusb-win32-1.4.0.2/bin'
+  FPNGE_COMMIT: '097ebccf3d3db443d9a8f238b1deed010a82f961'
+  LIBUSB_DIR: 'src-tauri/crates/screen-mirror/windows/third_party/libusb-win32-1.4.0.2/bin'
 
 jobs:
-  # ------------------------------------------------------------------ version
-  prepare:
-    name: version and consistency
+  version:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.v.outputs.version }}
+      ios_tag: ${{ steps.v.outputs.ios_tag }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: version is the same in package.json, Cargo.toml and tauri.conf.json
+      - uses: actions/checkout@v4
+
+      - name: read the version and the pinned iPhone app
         id: v
         run: |
-          pkg=$(node -p "require('./app/package.json').version")
-          cargo=$(grep -m1 '^version' app/src-tauri/Cargo.toml | cut -d'"' -f2)
-          conf=$(node -p "require('./app/src-tauri/tauri.conf.json').version")
+          pkg=$(node -p "require('./package.json').version")
+          cargo=$(grep -m1 '^version' src-tauri/Cargo.toml | cut -d'"' -f2)
+          conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
           echo "package.json=$pkg Cargo.toml=$cargo tauri.conf.json=$conf"
           if [ "$pkg" != "$cargo" ] || [ "$pkg" != "$conf" ]; then
-            echo "::error::version differs between package.json, Cargo.toml and tauri.conf.json"
+            echo "::error::the version differs between package.json, Cargo.toml and tauri.conf.json"
             exit 1
           fi
           if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$pkg" ]; then
@@ -66,86 +61,11 @@ jobs:
             exit 1
           fi
           echo "version=$pkg" >> "$GITHUB_OUTPUT"
+          echo "ios_tag=$(jq -r .tag ios-pin.json)" >> "$GITHUB_OUTPUT"
 
-  # ------------------------------------------------------------------ iOS
-  # Unsigned Payload/Tetherly.app built by xtool (the project's own tool, as in ios-app/README.md),
-  # packed as Tetherly.ipa and stamped with ipa-stamp so the Windows build can prove it matches
-  # the iOS sources. Signing happens on the PC when Impactor installs it, so nothing here signs.
-  ios:
-    name: iOS IPA (unsigned)
-    needs: prepare
-    runs-on: macos-15
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: pin Xcode
-        run: |
-          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
-          xcodebuild -version
-          swift --version
-
-      - name: fetch xtool (verified)
-        run: |
-          bash .github/scripts/fetch-verified.sh xtool "$RUNNER_TEMP/dl/xtool.app.zip"
-          unzip -q -o "$RUNNER_TEMP/dl/xtool.app.zip" -d "$RUNNER_TEMP/xtool"
-          bin=$(find "$RUNNER_TEMP/xtool" -path '*Contents/MacOS/*' -type f -perm -u+x | head -1)
-          test -n "$bin" || { echo "::error::xtool binary not found in xtool.app.zip"; exit 1; }
-          mkdir -p "$RUNNER_TEMP/bin" && ln -sf "$bin" "$RUNNER_TEMP/bin/xtool"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-
-      - name: cache SwiftPM
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/Library/Caches/org.swift.swiftpm
-            ~/Library/org.swift.swiftpm
-            ios-app/.build
-          key: swiftpm-${{ env.XTOOL_VERSION }}-${{ runner.os }}-${{ hashFiles('ios-app/Package.swift', 'ios-app/xtool.yml') }}
-          restore-keys: |
-            swiftpm-${{ env.XTOOL_VERSION }}-${{ runner.os }}-
-
-      - name: build the release .app (xtool)
-        working-directory: ios-app
-        run: |
-          # the first build of a clean tree can fail once with "Failed to query serialized
-          # dependencies" (ios-app/README.md); retry once
-          xtool dev build -c release || xtool dev build -c release
-          test -d xtool/Tetherly.app
-          test -f xtool/Tetherly.app/Info.plist
-          ls xtool/Tetherly.app/PlugIns
-
-      - name: pack Payload/Tetherly.app into Tetherly.ipa
-        run: |
-          stage="$RUNNER_TEMP/ipa"
-          rm -rf "$stage" && mkdir -p "$stage/Payload" app/src-tauri/resources/ios
-          cp -R ios-app/xtool/Tetherly.app "$stage/Payload/"
-          (cd "$stage" && zip -qr -X "$GITHUB_WORKSPACE/app/src-tauri/resources/ios/Tetherly.ipa" Payload)
-          unzip -l app/src-tauri/resources/ios/Tetherly.ipa | tail -1
-
-      - uses: dtolnay/rust-toolchain@59a558e8c538bf4a23bbffa19e5a278b703f2920 # 1.97.1 branch
-        with:
-          toolchain: ${{ env.RUST_TOOLCHAIN }}
-
-      - name: stamp the IPA with the iOS source hash (ipa-stamp)
-        run: |
-          cargo build --release --locked -p ipa-stamp --manifest-path app/src-tauri/Cargo.toml
-          app/src-tauri/target/release/ipa-stamp write ios-app app/src-tauri/resources/ios/Tetherly.ipa "${{ needs.prepare.outputs.version }}"
-          app/src-tauri/target/release/ipa-stamp check ios-app app/src-tauri/resources/ios/Tetherly.ipa
-
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ios-ipa
-          if-no-files-found: error
-          retention-days: 7
-          path: |
-            app/src-tauri/resources/ios/Tetherly.ipa
-            app/src-tauri/resources/ios/Tetherly.ipa.json
-
-  # ------------------------------------------------------------------ Windows
-  windows:
+  build-tauri:
     name: Windows ${{ matrix.arch }}
-    needs: [prepare, ios]
+    needs: version
     runs-on: windows-2025
     timeout-minutes: 240
     strategy:
@@ -159,78 +79,86 @@ jobs:
             target: i686-pc-windows-msvc
             msvc: x86
     env:
-      # the MSVC environment of CI is clean; a developer's CL=/std:c++20 must never reach the build
+      # a developer's CL=/std:c++20 must never reach the C++ builds
       CL: ''
       _CL_: ''
       CARGO_INCREMENTAL: '0'
       CARGO_TERM_COLOR: always
-      # the NSIS installer and the updater signature read the version from tauri.conf.json
-      VERSION: ${{ needs.prepare.outputs.version }}
-      # Tauri builds the workspace for the target below; pinned
+      CARGO_NET_RETRY: '10'
+      VERSION: ${{ needs.version.outputs.version }}
       TARGET: ${{ matrix.target }}
+      TETHERLY_IOS_DIR: ${{ github.workspace }}/tetherly-ios
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v4
 
-      - name: fetch the iOS IPA and its stamp
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      # the iOS sources at the pinned tag: the protocol test vectors, and the IPA stamp check
+      - uses: actions/checkout@v4
         with:
-          name: ios-ipa
-          path: app/src-tauri/resources/ios
+          repository: EpicCodeWizard/tetherly-ios
+          ref: ${{ needs.version.outputs.ios_tag }}
+          path: tetherly-ios
 
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      # third-party sources are not in the repos: fetched at pinned versions and checksums
+      - name: fetch third-party sources
+        shell: bash
+        run: |
+          bash scripts/fetch-deps.sh
+          bash tetherly-ios/scripts/fetch-opus.sh
+
+      - uses: pnpm/action-setup@v4
         with:
           version: ${{ env.PNPM_VERSION }}
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
 
-      - name: frontend dependencies (lockfile, frozen)
-        working-directory: app
+      - name: install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - uses: dtolnay/rust-toolchain@59a558e8c538bf4a23bbffa19e5a278b703f2920 # 1.97.1 branch
+      - name: download the pinned iPhone app (SHA-256 checked)
+        run: node scripts/build-ios.mjs --pinned
+
+      - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: ${{ matrix.target }}
 
-      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+      - uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: ${{ matrix.msvc }}
 
-      - uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2.33.0
+      - uses: msys2/setup-msys2@v2
         with:
           msystem: MSYS
           path-type: inherit
           update: false
-          install: git make pkgconf
+          install: git make pkgconf patch
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@v4
         id: cache-ffmpeg
         with:
           path: ${{ runner.temp }}/deps/ffmpeg-${{ matrix.arch }}
           key: ffmpeg-${{ env.FFMPEG_TAG }}-${{ matrix.arch }}-${{ hashFiles('.github/scripts/build-ffmpeg.sh') }}
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@v4
         id: cache-jpeg
         with:
           path: ${{ runner.temp }}/deps/jpeg-${{ matrix.arch }}
           key: libjpeg-turbo-${{ env.LIBJPEG_TAG }}-${{ matrix.arch }}-${{ runner.os }}
 
-      - name: NASM (verified upstream release)
+      - name: NASM
         shell: bash
         run: |
           bash .github/scripts/fetch-verified.sh nasm "$RUNNER_TEMP/dl/nasm.zip"
           tar -xf "$RUNNER_TEMP/dl/nasm.zip" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/nasm-2.16.03" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/nasm-2.16.03/nasm.exe" -v
 
-      - name: FFmpeg n8.1.3 (static libavcodec/libavutil, built from source)
+      - name: FFmpeg (static libavcodec and libavutil, from source)
         if: steps.cache-ffmpeg.outputs.cache-hit != 'true'
         shell: msys2 {0}
         run: |
           set -e
-          # MSYS2 needs POSIX paths for the runner's Windows temp folder
           tmp=$(cygpath -u "$RUNNER_TEMP")
           src="$tmp/src/ffmpeg-${{ matrix.arch }}"
           rm -rf "$src"
@@ -238,7 +166,7 @@ jobs:
           test "$(git -C "$src" rev-parse HEAD)" = "$FFMPEG_COMMIT" || { echo "::error::FFmpeg tag moved"; exit 1; }
           bash .github/scripts/build-ffmpeg.sh "${{ matrix.arch }}" "$src" "$tmp/deps/ffmpeg-${{ matrix.arch }}"
 
-      - name: libjpeg-turbo 3.2.1 (static TurboJPEG, built from source)
+      - name: libjpeg-turbo (static TurboJPEG, from source)
         if: steps.cache-jpeg.outputs.cache-hit != 'true'
         shell: bash
         run: |
@@ -248,18 +176,18 @@ jobs:
           git clone --quiet --depth 1 --branch "$LIBJPEG_TAG" https://github.com/libjpeg-turbo/libjpeg-turbo "$src"
           test "$(git -C "$src" rev-parse HEAD)" = "$LIBJPEG_COMMIT" || { echo "::error::libjpeg-turbo tag moved"; exit 1; }
           A=x64; [ "${{ matrix.arch }}" = x86 ] && A=Win32
-          nasm_exe=$(cygpath -m "$RUNNER_TEMP/nasm-2.16.03/nasm.exe")
           dest="$RUNNER_TEMP/deps/jpeg-${{ matrix.arch }}"
           cmake -S "$src" -B "$RUNNER_TEMP/obj/jpeg-${{ matrix.arch }}" -G "Visual Studio 17 2022" -A "$A" \
             -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DWITH_TURBOJPEG=ON -DWITH_CRT_DLL=ON -DREQUIRE_SIMD=ON \
-            -DWITH_TOOLS=OFF -DWITH_TESTS=OFF -DCMAKE_ASM_NASM_COMPILER="$nasm_exe" \
+            -DWITH_TOOLS=OFF -DWITH_TESTS=OFF \
+            -DCMAKE_ASM_NASM_COMPILER="$(cygpath -m "$RUNNER_TEMP/nasm-2.16.03/nasm.exe")" \
             -DCMAKE_INSTALL_PREFIX="$(cygpath -m "$dest")"
           cmake --build "$RUNNER_TEMP/obj/jpeg-${{ matrix.arch }}" --config Release --target install --parallel
           test -f "$dest/lib/turbojpeg-static.lib"
 
-      - name: DirectShow filters, camerafy_ds and continuitymicrophone_ds (x64 and x86, from source)
+      - name: DirectShow filters (x64 and x86)
         shell: bash
-        working-directory: app/src-tauri/crates
+        working-directory: src-tauri/crates
         run: |
           set -e
           for d in camera/windows/native/ds_filter microphone/windows/native/ds_filter; do
@@ -268,20 +196,19 @@ jobs:
             done
           done
 
-      - name: WinFsp 2.1 MSI (verified) and SDK for the TetherFS volume (x64)
+      - name: WinFsp MSI and SDK
         shell: bash
         run: |
-          bash .github/scripts/fetch-verified.sh winfsp \
-            app/src-tauri/crates/files/windows/third_party/winfsp/winfsp-2.1.25156.msi
+          msi=src-tauri/crates/files/windows/third_party/winfsp/winfsp-2.1.25156.msi
+          bash .github/scripts/fetch-verified.sh winfsp "$msi"
           if [ "${{ matrix.arch }}" = x64 ]; then
-            # administrative install: unpacks the SDK (inc/, lib/) without installing the driver
+            # administrative install: unpacks the SDK without installing the driver
             admin="$RUNNER_TEMP/winfsp-sdk"
-            msiexec //a "$(cygpath -w app/src-tauri/crates/files/windows/third_party/winfsp/winfsp-2.1.25156.msi)" //qn "TARGETDIR=$(cygpath -w "$admin")"
-            ls "$admin" || true
+            msiexec //a "$(cygpath -w "$msi")" //qn "TARGETDIR=$(cygpath -w "$admin")"
             echo "WINFSP_DIR=$admin" >> "$GITHUB_ENV"
           fi
 
-      - name: libusb-win32 1.4.0.2 (official signed release, pinned; the files the driver setup needs)
+      - name: libusb-win32 (official signed release)
         shell: bash
         run: |
           set -e
@@ -295,19 +222,18 @@ jobs:
             "$base/bin/x86/libusb0_x86.dll" "$base/bin/x86/libusb0.sys" \
             "$base/bin/libusb0.inf" "$base/bin/libusb0.cat" \
             "$base/COPYING_GPL.txt" "$base/COPYING_LGPL.txt"
-          dest="$LIBUSB_DIR"
-          rm -rf "$dest" && mkdir -p "$dest/amd64" "$dest/x86"
-          cp "$ext/$base/bin/amd64/libusb0.dll" "$ext/$base/bin/amd64/libusb0.sys" "$dest/amd64/"
-          cp "$ext/$base/bin/x86/libusb0_x86.dll" "$ext/$base/bin/x86/libusb0.sys" "$dest/x86/"
-          cp "$ext/$base/bin/libusb0.inf" "$ext/$base/bin/libusb0.cat" "$dest/"
-          cp "$ext/$base/COPYING_GPL.txt" "$ext/$base/COPYING_LGPL.txt" "$(dirname "$dest")/"
+          rm -rf "$LIBUSB_DIR" && mkdir -p "$LIBUSB_DIR/amd64" "$LIBUSB_DIR/x86"
+          cp "$ext/$base/bin/amd64/libusb0.dll" "$ext/$base/bin/amd64/libusb0.sys" "$LIBUSB_DIR/amd64/"
+          cp "$ext/$base/bin/x86/libusb0_x86.dll" "$ext/$base/bin/x86/libusb0.sys" "$LIBUSB_DIR/x86/"
+          cp "$ext/$base/bin/libusb0.inf" "$ext/$base/bin/libusb0.cat" "$LIBUSB_DIR/"
+          cp "$ext/$base/COPYING_GPL.txt" "$ext/$base/COPYING_LGPL.txt" "$(dirname "$LIBUSB_DIR")/"
 
-      - name: image codec cbpng.dll (x64 only; x86 port is open)
+      - name: image codec cbpng.dll (x64 only)
         if: matrix.arch == 'x64'
         shell: bash
         run: |
           set -e
-          root=app/src-tauri/crates/image-utils/native
+          root=src-tauri/crates/image-utils/native
           bash .github/scripts/fetch-verified.sh vips-x64 "$RUNNER_TEMP/dl/vips-x64.zip"
           rm -rf "$root/vips" && mkdir -p "$root/vips"
           tar -xf "$RUNNER_TEMP/dl/vips-x64.zip" -C "$root/vips" --strip-components=1
@@ -320,25 +246,27 @@ jobs:
           bash .github/scripts/fetch-verified.sh ninja "$RUNNER_TEMP/dl/ninja-win.zip"
           mkdir -p "$RUNNER_TEMP/ninja"
           tar -xf "$RUNNER_TEMP/dl/ninja-win.zip" -C "$RUNNER_TEMP/ninja"
-          echo "$RUNNER_TEMP/ninja" >> "$GITHUB_PATH"
           export PATH="$RUNNER_TEMP/ninja:$PATH"
-          ninja --version
           (cd "$root" && cmd //c build.bat)
           mkdir -p "$root/imaging"
           cp "$root/out/"*.dll "$root/imaging/"
           cp "$root/vips/bin/"*.dll "$root/imaging/"
-          # libvips loads its modules from <dll folder>/vips-modules-8.18 (cbpng.cc sets the path)
+          # libvips loads its modules from <dll folder>/vips-modules-8.18
           cp -r "$root/vips/bin/vips-modules-8.18" "$root/imaging/"
 
-      - name: Cargo cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: app/src-tauri
+          workspaces: src-tauri
           key: ${{ matrix.target }}
 
-      - name: workspace build (dist profile, locked)
-        working-directory: app/src-tauri
+      - name: the IPA matches the pinned iOS sources
         shell: bash
+        working-directory: src-tauri
+        run: cargo run --locked --quiet -p ipa-stamp -- check "$TETHERLY_IOS_DIR" resources/ios/Tetherly.ipa
+
+      - name: workspace build (dist profile)
+        shell: bash
+        working-directory: src-tauri
         run: |
           export GPU_CPU_FFMPEG_DIR="$RUNNER_TEMP/deps/ffmpeg-${{ matrix.arch }}"
           export GPU_CPU_JPEG_DIR="$RUNNER_TEMP/deps/jpeg-${{ matrix.arch }}"
@@ -346,86 +274,108 @@ jobs:
 
       - name: stage the bundle inputs
         shell: bash
-        run: |
-          export LIBUSB_DIR="$LIBUSB_DIR"
-          bash .github/scripts/stage-bundle.sh "${{ matrix.arch }}" "app/src-tauri/target/$TARGET/dist" app
+        run: bash .github/scripts/stage-bundle.sh "${{ matrix.arch }}" "src-tauri/target/$TARGET/dist" .
 
-      - name: tauri build (NSIS, dist profile)
-        working-directory: app
+      # installers plus updater artifacts when the signing key is set
+      - name: tauri build (NSIS and MSI)
         shell: bash
-        # Optional, commented (ScreenExtend keeps its updater key the same way). Uncomment both
-        # lines below and add the secrets to enable updater artifacts (.sig) for this release:
-        # env:
-        #   TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -e
+          export GPU_CPU_FFMPEG_DIR="$RUNNER_TEMP/deps/ffmpeg-${{ matrix.arch }}"
+          export GPU_CPU_JPEG_DIR="$RUNNER_TEMP/deps/jpeg-${{ matrix.arch }}"
           extra=()
           if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
-            # the bundle config turns on updater artifacts, which need the key; without it the
-            # installer is still built and no .sig/latest.json is produced (the updater is then
-            # not fed by this release; see the report)
-            echo "::warning::TAURI_SIGNING_PRIVATE_KEY not set: building without updater artifacts"
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set: no updater artifacts in this build"
             extra=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
           fi
           pnpm tauri build --target "$TARGET" --config src-tauri/tauri.bundle.conf.json "${extra[@]}" -- --profile dist
 
-      - name: collect bundles with the version stripped from the names
+      - name: collect the release files
         shell: bash
         run: |
           set -e
-          out="$RUNNER_TEMP/release-$TARGET"
+          out="$RUNNER_TEMP/release-${{ matrix.arch }}"
           mkdir -p "$out"
+          bundle="src-tauri/target/$TARGET/dist/bundle"
           found=0
           while IFS= read -r f; do
-            base=$(basename "$f")
-            new=${base/_${VERSION}_/_}
-            cp "$f" "$out/$new"; found=$((found+1))
-            echo "$base -> $new"
-          done < <(find "app/src-tauri/target/$TARGET/dist/bundle" -type f \( -name "*-setup.exe" -o -name "*.msi" \) \
-                     -name "*_${VERSION}_*")
-          test "$found" -gt 0 || { echo "::error::no NSIS or MSI bundle for $VERSION"; exit 1; }
-          (cd "$out" && sha256sum * > "SHA256SUMS-${{ matrix.arch }}.txt")
+            cp "$f" "$out/"; found=$((found+1))
+          done < <(find "$bundle" -type f \( -name "*-setup.exe" -o -name "*.msi" -o -name "*.sig" \))
+          test "$found" -gt 0 || { echo "::error::no NSIS or MSI bundle was built"; exit 1; }
+          # portable: tetherly.exe with everything that ships next to it
+          port="$RUNNER_TEMP/portable"
+          rm -rf "$port" && mkdir -p "$port/Tetherly"
+          cp "src-tauri/target/$TARGET/dist/tetherly.exe" "$port/Tetherly/"
+          cp -r src-tauri/bundle-staging/bin/. "$port/Tetherly/"
+          (cd "$port" && 7z a -tzip -bso0 "$out/Tetherly_${VERSION}_${{ matrix.arch }}_portable.zip" Tetherly)
           ls -l "$out"
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@v4
         with:
-          name: windows-${{ matrix.arch }}
+          name: Tetherly-windows-${{ matrix.arch }}
           if-no-files-found: error
-          retention-days: 7
-          path: ${{ runner.temp }}/release-${{ matrix.target }}/*
+          path: ${{ runner.temp }}/release-${{ matrix.arch }}/*
 
-  # ------------------------------------------------------------------ release
-  release:
-    name: publish GitHub Release
-    needs: [prepare, windows]
-    runs-on: ubuntu-24.04
+  finalize-release:
+    needs: [version, build-tauri]
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      VERSION: ${{ needs.version.outputs.version }}
+      TAG: v${{ needs.version.outputs.version }}
     steps:
-      - name: download the Windows bundles
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
         with:
-          pattern: windows-*
+          pattern: Tetherly-windows-*
           merge-multiple: true
           path: bundles
 
-      - name: create the draft release and upload (the version is already stripped)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: v${{ needs.prepare.outputs.version }}
-          VERSION: ${{ needs.prepare.outputs.version }}
+      - name: strip the version from the asset names
         run: |
-          set -e
-          ls -l bundles
+          cd bundles
+          for f in *; do
+            new=${f//_${VERSION}_/_}
+            [ "$f" = "$new" ] || mv "$f" "$new"
+          done
+          sha256sum * > SHA256SUMS.txt
+          ls -l
+
+      - name: updater manifest (when the builds were signed)
+        run: |
+          shopt -s nullglob
+          sigs=(bundles/*x64-setup.exe.sig)
+          if [ ${#sigs[@]} -eq 0 ]; then
+            echo "::warning::no updater signatures: latest.json is not published"
+            exit 0
+          fi
+          url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          x64=$(basename bundles/*x64-setup.exe)
+          jq -n --arg v "$VERSION" --arg sig "$(cat "${sigs[0]}")" --arg url "$url/$x64" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            '{version: $v, pub_date: $date, platforms: {"windows-x86_64": {signature: $sig, url: $url}}}' \
+            > bundles/latest.json
+          cat bundles/latest.json
+
+      - name: create the draft release and upload
+        run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Tetherly $VERSION" \
-              --notes "Windows x64 and x86 installers."
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Tetherly v${VERSION}" \
+              --notes "See the assets to download this version and install. The iPhone app inside is tetherly-ios $(jq -r .tag ios-pin.json)."
           fi
           gh release upload "$TAG" bundles/* --clobber
 
-      - name: publish and mark as latest (only after every upload)
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: v${{ needs.prepare.outputs.version }}
+      - name: publish the release and mark it as latest
         run: gh release edit "$TAG" --draft=false --latest
+
+      - name: move the 'latest' tag onto the released commit
+        run: |
+          git tag -f latest "${GITHUB_SHA}"
+          git push -f origin latest
