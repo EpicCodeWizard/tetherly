@@ -1,7 +1,8 @@
-//! Microphone setup (was `postinstall.ps1` / `postuninstall.ps1`): checks usbip-win2 (never
-//! downloaded here), then installs, through the same code `--tool microphone install` always ran
-//! (`install::run_elevated`), a copy of tetherly.exe in Program Files\continuitymicrophone for the
-//! SYSTEM scheduled tasks, the DirectShow filter (x64 and x86) and the scheduled tasks.
+//! Microphone setup (was `postinstall.ps1` / `postuninstall.ps1`): installs, through the same
+//! code `--tool microphone install` always ran (`install::run_elevated`), usbip-win2 when it is
+//! missing (the bundled installer, else the pinned download, hash and signature checked), a copy
+//! of tetherly.exe in Program Files\continuitymicrophone for the SYSTEM scheduled tasks, the
+//! DirectShow filter (x64 and x86) and the scheduled tasks. Both microphones are on by default.
 //! Uninstall restores Apple's relay priority, removes the tasks, the filter and the files.
 //! Apple Mobile Device Support is never removed.
 
@@ -18,7 +19,7 @@ use crate::{ids, relay, usbip};
 
 pub const CHECK_USBIP: Step = Step {
     id: "usbip",
-    title: "usbip-win2 (checked only, not bundled)",
+    title: "usbip-win2, the USB microphone's driver (installed with the rest when missing)",
     admin: false,
 };
 pub const INSTALL: Step = Step {
@@ -74,7 +75,7 @@ pub fn check_usbip() -> (bool, String) {
     let running = sys::service_state("usbip2_ude") == sys::ServiceState::Running;
     let digits: String = ver.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
     let ok = !ver.is_empty() && running && version_ge(&digits, USBIP_VERSION);
-    (ok, if ver.is_empty() { "usbip-win2 not installed".into() } else { format!("usbip-win2 {ver}") })
+    (ok, if ver.is_empty() { i18n::t("mic.backend.check.usbipMissing").into() } else { format!("usbip-win2 {ver}") })
 }
 
 /// usbip-win2's installer refuses older builds; below it only the DirectShow filter and a
@@ -88,21 +89,21 @@ pub fn check() -> SetupReport {
     let mut r = SetupReport::default();
     let f64 = dest64().join(ids::DS_DLL_NAME);
     let f86 = dest86().join(ids::DS_DLL_NAME);
-    r.push("ds_filter_x64", "DirectShow filter (x64)", f64.exists(), true, f64.display().to_string());
-    r.push("ds_filter_x86", "DirectShow filter (x86)", f86.exists(), false, f86.display().to_string());
+    r.push("ds_filter_x64", i18n::t("mic.backend.check.dsX64"), f64.exists(), true, f64.display().to_string());
+    r.push("ds_filter_x86", i18n::t("mic.backend.check.dsX86"), f86.exists(), false, f86.display().to_string());
     if !usbip_supported() {
         return r;
     }
     let (ok, d) = check_usbip();
-    r.push("usbip_win2", "usbip-win2", ok, true, d);
+    r.push("usbip_win2", i18n::t("mic.backend.check.usbip"), ok, true, d);
     let task = |n: &str| format!(r"\{TASK_FOLDER}\{n}");
     let attach = task(ATTACH_NAME);
-    r.push("attach_task", "Attach task", task_exists(&attach), true, attach.clone());
+    r.push("attach_task", i18n::t("mic.backend.check.attachTask"), task_exists(&attach), true, attach.clone());
     let setup = task(SETUP_NAME);
-    r.push("setup_task", "Set up task", task_exists(&setup), false, setup.clone());
-    r.push("relay_task", "Relay priority task", task_exists(relay::RELAY_TASK), false, relay::RELAY_TASK.to_string());
+    r.push("setup_task", i18n::t("mic.backend.check.setupTask"), task_exists(&setup), false, setup.clone());
+    r.push("relay_task", i18n::t("mic.backend.check.relayTask"), task_exists(relay::RELAY_TASK), false, relay::RELAY_TASK.to_string());
     let exe = installed_exe();
-    r.push("installed_exe", "tetherly.exe for the tasks", exe.exists(), true, exe.display().to_string());
+    r.push("installed_exe", i18n::t("mic.backend.check.installedExe"), exe.exists(), true, exe.display().to_string());
     r
 }
 
@@ -115,16 +116,34 @@ pub fn needs_admin() -> bool {
     !(check().items.iter().all(|i| i.ok) && (!usbip_supported() || installed_copy_current()))
 }
 
+/// Where to get usbip-win2 by hand, for when the install step could not.
+pub fn usbip_manual() -> String {
+    format!(
+        "Get usbip-win2 {USBIP_VERSION} from {} (SHA-256 {USBIP_SHA256}), install the main and client components (Microsoft-signed drivers usbip2_ude, usbip2_filter), then run Set up again",
+        usbip_url()
+    )
+}
+
 /// Fails with where to get usbip-win2 when it is missing.
 pub fn require_usbip(_o: &Opts, _log: &Log) -> Outcome {
     let (ok, d) = check_usbip();
     if ok {
         Outcome::AlreadyDone(d)
     } else {
-        Outcome::Failed(format!(
-            "usbip-win2 {USBIP_VERSION} is missing ({d}). Get it from {} (SHA-256 {USBIP_SHA256}); install the main and client components (Microsoft-signed drivers usbip2_ude, usbip2_filter), then run Set up again",
-            usbip_url()
-        ))
+        Outcome::Failed(format!("usbip-win2 {USBIP_VERSION} is missing ({d}). {}", usbip_manual()))
+    }
+}
+
+/// Read-only: whether the install step must add usbip-win2 (the bundled installer, else the
+/// pinned download; both checked by hash and signature).
+pub fn note_usbip(_o: &Opts, _log: &Log) -> Outcome {
+    let (ok, d) = check_usbip();
+    if ok {
+        Outcome::AlreadyDone(d)
+    } else if crate::install::bundled_usbip().is_some() {
+        Outcome::Skipped(format!("{d}: installing the bundled usbip-win2 {USBIP_VERSION}"))
+    } else {
+        Outcome::Skipped(format!("{d}: downloading usbip-win2 {USBIP_VERSION} and installing it"))
     }
 }
 
@@ -170,7 +189,8 @@ fn install_files(o: &Opts, log: &Log, ds_only: bool) -> Outcome {
         skip_apple_devices: true,
         keep_windows_effects: o.keep_windows_effects,
         ds_only,
-        require_usbip: true,
+        // the hardware microphone is on by default, so a missing driver is installed, not refused
+        require_usbip: false,
     };
     match run_install_code(&Cmd::Install(a), log) {
         Ok(()) => Outcome::Done("installed".into()),
@@ -178,23 +198,29 @@ fn install_files(o: &Opts, log: &Log, ds_only: bool) -> Outcome {
     }
 }
 
-/// The script's order: usbip-win2 first (stops when missing), then the elevated install.
+/// usbip-win2 (installed when missing), the exe copy, the filter and the tasks. When usbip-win2
+/// cannot be installed, the DirectShow microphone is still set up and the step reports why the
+/// hardware one is not.
 pub fn install(o: &Opts, log: &Log) -> Result<(), String> {
     if !usbip_supported() {
         log.line("usbip-win2 needs Windows 10 version 1903 or later: setting up the DirectShow microphone only. For other apps, install a virtual audio cable such as VB-CABLE.");
         let r = log.step(&INSTALL, || install_files(o, log, true));
         return if r.failed() { Err(r.message().into()) } else { Ok(()) };
     }
-    let u = log.step(&CHECK_USBIP, || require_usbip(o, log));
-    if u.failed() {
-        return Err(u.message().into());
-    }
+    log.step(&CHECK_USBIP, || note_usbip(o, log));
     let r = log.step(&INSTALL, || install_files_and_tasks(o, log));
     if r.failed() {
-        return Err(r.message().into());
+        let why = r.message().to_string();
+        log.line("setting up the DirectShow microphone on its own so the software microphone works");
+        let ds = install_files(o, log, true);
+        let manual = if check_usbip().0 { String::new() } else { format!(". {}", usbip_manual()) };
+        return Err(match ds {
+            Outcome::Failed(e) => format!("{why}{manual}. The DirectShow microphone failed too: {e}"),
+            _ => format!("the hardware microphone is not set up: {why}{manual}"),
+        });
     }
-    if !sys::service_exists("Apple Mobile Device Service") {
-        log.line("Apple Mobile Device Service is missing: install the Apple Devices app from the Microsoft Store (msstore id 9NP83LWLPZ9K)");
+    if !crate::install::amds_present() {
+        log.line("Apple's usbmux is not answering on 127.0.0.1:27015: install the Apple Devices app from the Microsoft Store (msstore id 9NP83LWLPZ9K), or connect the iPhone so it starts");
     }
     Ok(())
 }

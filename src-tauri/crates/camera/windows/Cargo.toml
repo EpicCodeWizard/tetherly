@@ -8,6 +8,7 @@ description = "camera (Windows side)"
 path = "src/lib.rs"
 
 [dependencies]
+i18n = { path = "../../i18n" }
 tetherly-windows = { path = "../../windows" }
 logging = { path = "../../logging" }
 camera-ios = { path = "../ios" }

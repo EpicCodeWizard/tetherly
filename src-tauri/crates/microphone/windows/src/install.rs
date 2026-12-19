@@ -51,6 +51,25 @@ fn usbip_url() -> String {
     )
 }
 
+pub fn usbip_installer_name() -> String {
+    format!("USBip-{USBIP_VERSION}-x64.exe")
+}
+
+/// The pinned usbip-win2 installer when it ships with the app: next to the exe, the installer's
+/// setup folder, then the source tree. Hash and signature are still checked before it runs.
+pub fn bundled_usbip() -> Option<PathBuf> {
+    let exe = exe_dir();
+    let rel = r"third_party\usbip-win2";
+    sys::find_in(
+        &[
+            exe.join(rel),
+            exe.join(r"setup\microphone").join(rel),
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(rel),
+        ],
+        &usbip_installer_name(),
+    )
+}
+
 fn step(t: &str) {
     crate::log_info!("\n== {t}");
 }
@@ -282,8 +301,17 @@ fn service_exists(name: &str) -> bool {
     sys::service_exists(name)
 }
 
-fn amds_present() -> bool {
-    crate::usbmux::CLIENT.probe() || service_exists("Apple Mobile Device Service")
+/// Apple's usbmux answers on 127.0.0.1:27015: the Apple Devices app (AppleMobileDeviceProcess,
+/// no Windows service of that name) or iTunes' Apple Mobile Device Service. The usbmux in use
+/// (csmuxd) and the iTunes-era service name count too.
+pub fn amds_present() -> bool {
+    let apple = std::net::SocketAddr::from((
+        std::net::Ipv4Addr::LOCALHOST,
+        usb::usbmux::APPLE_PORT,
+    ));
+    std::net::TcpStream::connect_timeout(&apple, std::time::Duration::from_millis(500)).is_ok()
+        || crate::usbmux::CLIENT.probe()
+        || service_exists("Apple Mobile Device Service")
 }
 
 pub fn version_ge(a: &str, b: &str) -> bool {
@@ -303,7 +331,7 @@ pub fn task_xml(description: &str, command: &str, arguments: &str) -> String {
 /// Queued instances, so back-to-back on/off requests run in order.
 pub fn relay_task_xml(exe: &str) -> String {
     task_xml_with(
-        "Raises Apple's USB relay (the usbmux listener) to HIGH priority while the ContinuityMicrophone receiver or Tetherly streams, and restores it after.",
+        "Raises Apple's USB relay (the usbmux listener) to HIGH priority while the Continuity Microphone receiver or Tetherly streams, and restores it after.",
         exe,
         &format!("{TOOL_ARGS} relay-boost $(Arg0)"),
         "Queue",
@@ -485,24 +513,39 @@ fn install(a: &InstallArgs) -> Result<(), String> {
             usbip_url()
         ));
     } else {
-        let tmp = std::env::temp_dir().join(format!("USBip-{USBIP_VERSION}-x64.exe"));
-        ok(&format!("downloading {}", usbip_url()));
-        let st = Command::new(sys::system32().join("curl.exe"))
-            .args(["-fsSL", "--proto", "=https", "-o"])
-            .arg(&tmp)
-            .arg(usbip_url())
-            .status()
-            .map_err(|e| format!("curl.exe: {e}"))?;
-        if !st.success() {
-            return Err("the download failed".into());
-        }
+        // CI may ship the pinned installer next to the exe; otherwise it is fetched here
+        let (tmp, downloaded) = match bundled_usbip() {
+            Some(p) => {
+                ok(&format!("using {}", p.display()));
+                (p, false)
+            }
+            None => {
+                let tmp = std::env::temp_dir().join(usbip_installer_name());
+                ok(&format!("downloading {}", usbip_url()));
+                let st = Command::new(sys::system32().join("curl.exe"))
+                    .args(["-fsSL", "--proto", "=https", "-o"])
+                    .arg(&tmp)
+                    .arg(usbip_url())
+                    .status()
+                    .map_err(|e| format!("curl.exe: {e}"))?;
+                if !st.success() {
+                    return Err(format!(
+                        "could not download usbip-win2 {USBIP_VERSION} from {} (is this PC online?)",
+                        usbip_url()
+                    ));
+                }
+                (tmp, true)
+            }
+        };
         // nobody may replace it between the checks and the launch
         let _pin = pin_file(&tmp)?;
         let hash = sha256_hex(&tmp)?;
         if hash != USBIP_SHA256 {
-            let _ = fs::remove_file(&tmp);
+            if downloaded {
+                let _ = fs::remove_file(&tmp);
+            }
             return Err(format!(
-                "the download's SHA-256 is {hash}, expected {USBIP_SHA256}"
+                "the usbip-win2 installer's SHA-256 is {hash}, expected {USBIP_SHA256}"
             ));
         }
         if let Err(e) = sys::signed_by(&tmp, USBIP_SIGNER) {
@@ -539,7 +582,9 @@ fn install(a: &InstallArgs) -> Result<(), String> {
             ));
         }
         drop(_pin);
-        let _ = fs::remove_file(&tmp);
+        if downloaded {
+            let _ = fs::remove_file(&tmp);
+        }
         ok("installed");
     }
     for d in ["usbip2_ude", "usbip2_filter"] {
@@ -599,7 +644,7 @@ fn install(a: &InstallArgs) -> Result<(), String> {
     register_task(
         ATTACH_NAME,
         &task_xml(
-            "Attaches the ContinuityMicrophone USB microphone (usbip-win2). Tetherly starts it when it starts the microphone.",
+            "Attaches the Continuity Microphone USB microphone (usbip-win2). Tetherly starts it when it starts the microphone.",
             &usbip_exe.to_string_lossy(),
             &attach_args,
         ),
@@ -614,7 +659,7 @@ fn install(a: &InstallArgs) -> Result<(), String> {
         register_task(
             SETUP_NAME,
             &task_xml(
-                "Turns Windows' capture effects off on the ContinuityMicrophone USB microphone.",
+                "Turns Windows' capture effects off on the Continuity Microphone USB microphone.",
                 &d64.join(EXE_NAME).to_string_lossy(),
                 &format!("{TOOL_ARGS} setup-usb-endpoints"),
             ),
@@ -637,7 +682,7 @@ fn install(a: &InstallArgs) -> Result<(), String> {
     ));
 
     step("Done");
-    ok("Open the ContinuityMicrophone app on the phone, then start the microphone in Tetherly.");
+    ok("Open the Continuity Microphone app on the phone, then start the microphone in Tetherly.");
     ok(
         "Apps then list \"<your phone's name> Microphone (Tether)\" (every app) and \"<your phone's name> Microphone (Tether fast)\" (DirectShow apps).",
     );

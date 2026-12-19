@@ -223,8 +223,8 @@ pub struct Cli {
     #[arg(long, help_heading = "Tuning")]
     pub no_boost: bool,
 
-    /// usbmuxd's port on 127.0.0.1 (tests only; default 27015)
-    #[arg(long, default_value_t = 27015)]
+    /// usbmuxd's port on 127.0.0.1 (tests only; 0, the default: the usbmux service in use)
+    #[arg(long, default_value_t = 0)]
     pub usbmux_port: u16,
 }
 
@@ -285,8 +285,8 @@ pub struct PhoneTestArgs {
     /// Tuning off in the receiver it starts
     #[arg(long)]
     pub no_boost: bool,
-    /// usbmuxd's port on 127.0.0.1 (tests only)
-    #[arg(long, default_value_t = 27015)]
+    /// usbmuxd's port on 127.0.0.1 (tests only; 0: the usbmux service in use)
+    #[arg(long, default_value_t = 0)]
     pub usbmux_port: u16,
 }
 
@@ -377,6 +377,10 @@ pub struct Options {
     pub pin_cpus: bool,
     pub amds_boost: bool,
     pub usbmux_port: u16,
+    /// Open the phone's channels only while an app records from a microphone.
+    pub on_demand: bool,
+    /// With `on_demand`: seconds the phone keeps streaming after the last app stops.
+    pub linger_s: f64,
 }
 
 impl Default for Options {
@@ -425,7 +429,9 @@ impl Default for Options {
             mmcss: true,
             pin_cpus: true,
             amds_boost: true,
-            usbmux_port: 27015,
+            usbmux_port: 0,
+            on_demand: false,
+            linger_s: 8.0,
         }
     }
 }
@@ -489,6 +495,8 @@ impl Options {
             pin_cpus: !c.no_pin && !c.no_boost,
             amds_boost: !c.no_amds_boost && !c.no_boost,
             usbmux_port: c.usbmux_port,
+            on_demand: false,
+            linger_s: 8.0,
         };
         if o.synthetic && o.name_override.is_empty() {
             o.name_override = "iPhone-Sim".into();

@@ -15,22 +15,24 @@ fn options(args: &[String]) -> Result<Options, String> {
     o.abort_on_foreign_sockets = false;
     // no MF virtual camera before Windows 11: run the DirectShow camera alone, quietly
     o.no_mf |= !crate::compat::mf_virtual_camera_present();
+    // the camera window's settings; on demand by default, so the phone streams only while read
+    crate::avsettings::camera().apply(&mut o);
     Ok(o)
 }
 
 impl Feature for Camera {
     fn spec(&self) -> Spec {
-        Spec::new("camera", "Camera and microphone", Kind::Toggle)
+        Spec::new("camera", i18n::t("settings.featureGroup.cameraMic"), Kind::Toggle)
             .realtime()
             .variant(
                 "camera",
-                "Continuity camera",
-                "Takes a few seconds to stop.",
+                i18n::t("settings.feature.camera.label"),
+                i18n::t("settings.feature.camera.note"),
             )
             .stop_timeout(Duration::from_secs(8))
             .exit_note(
                 api::EXIT_ALREADY_RUNNING,
-                "Already running elsewhere (camerafy.exe or another camera).",
+                i18n::t("settings.feature.camera.exitAlreadyRunning"),
             )
             .setup_actions()
     }

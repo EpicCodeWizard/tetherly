@@ -19,18 +19,19 @@ pub mod usbmux {
     use std::sync::atomic::{AtomicU16, Ordering};
     use usb::plist::Layout;
 
-    static PORT: AtomicU16 = AtomicU16::new(AMDS_PORT);
+    /// 0: the usbmux service in use (`usb::usbmux::port`, Apple's or csmuxd's).
+    static PORT: AtomicU16 = AtomicU16::new(0);
 
-    /// Only the test flag --usbmux-port moves the port, never the host.
+    /// Only the test flag --usbmux-port moves the port, never the host; 0 follows the PC's mode.
     pub fn set_port(p: u16) {
         PORT.store(p, Ordering::SeqCst);
     }
 
     pub fn port() -> u16 {
-        PORT.load(Ordering::SeqCst)
+        CLIENT.port()
     }
 
-    /// usbmuxd (AMDS or csmuxd) on 127.0.0.1:`port()`, requests named continuitymicrophone.
+    /// usbmux on 127.0.0.1:`port()`, requests named continuitymicrophone.
     pub const CLIENT: Client = Client {
         port: Port::Shared(&PORT),
         ident: Ident {
@@ -41,7 +42,7 @@ pub mod usbmux {
             layout: Layout::Compact,
         },
         app: "ContinuityMicrophone",
-        conn_refused_hint: "ConnRefused (nothing listening on that port on the phone: is the ContinuityMicrophone app open on the phone?)",
+        conn_refused_hint: "ConnRefused (nothing listening on that port on the phone: is the Continuity Microphone app open on the phone?)",
         daemon: "usbmuxd",
         not_listening: |port| format!("nothing is listening on 127.0.0.1:{port}. Start Apple Mobile Device Service (Apple Devices app or iTunes) or csmuxd.exe, connect the iPhone by cable and unlock it."),
         io_timeout: None,
@@ -56,6 +57,7 @@ pub mod usbmux {
 
 pub mod api;
 pub mod app;
+pub mod demand;
 pub mod ds_check;
 pub mod env_check;
 pub mod hwout;

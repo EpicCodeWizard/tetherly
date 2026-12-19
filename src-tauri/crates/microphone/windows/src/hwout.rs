@@ -36,6 +36,40 @@ use crate::publisher::Publisher;
 use crate::qpc::qpc;
 use crate::usbip;
 
+/// Where the hardware microphone is, for the microphone window. Only the receiver writes it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum HwState {
+    /// No receiver, or it does not make one (software microphone only).
+    #[default]
+    Off,
+    /// The USB/IP server listens and the attach task ran; usbip-win2 has not connected yet.
+    Attaching,
+    /// usbip-win2 imported the device (Windows then lists the endpoint), or a WASAPI output runs.
+    Attached,
+    /// Why there is none.
+    Failed(String),
+}
+
+/// usbip-win2 connects within about a second of the attach task; past this the attach failed.
+pub const ATTACH_TIMEOUT: Duration = Duration::from_secs(20);
+
+static HW_STATE: std::sync::Mutex<Option<(HwState, std::time::Instant)>> = std::sync::Mutex::new(None);
+
+pub fn set_hw_state(s: HwState) {
+    let mut g = HW_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if g.as_ref().map(|(c, _)| c) != Some(&s) {
+        *g = Some((s, std::time::Instant::now()));
+    }
+}
+
+/// The state and how long it has held.
+pub fn hw_state() -> (HwState, Duration) {
+    match &*HW_STATE.lock().unwrap_or_else(|e| e.into_inner()) {
+        Some((s, t)) => (s.clone(), t.elapsed()),
+        None => (HwState::Off, Duration::ZERO),
+    }
+}
+
 pub const PKEY_DEVICE_FRIENDLY_NAME: PROPERTYKEY = PROPERTYKEY {
     fmtid: GUID::from_u128(0xa45c254e_df1c_4efd_8020_67d146a850e0),
     pid: 14,
@@ -91,6 +125,8 @@ pub struct HwStats {
     pub buffer_frames: AtomicU32,
     pub device_rate: AtomicU32,
     pub stream_latency_ms: AtomicF64,
+    /// The USB microphone's streaming interface is on: an app records from it.
+    pub usb_streaming: std::sync::atomic::AtomicBool,
 }
 
 // playback sides; apps record from the matching capture side
@@ -276,7 +312,7 @@ pub fn choose_output(want: &str) -> Result<OutputEndpoint, String> {
     if let Some(e) = all.iter().find(|e| e.cable) {
         return Ok(e.clone());
     }
-    Err("neither the ContinuityMicrophone driver nor a virtual audio cable is installed, so there is no hw microphone (README: hw microphone), or pick an output with --hw-device".into())
+    Err("neither the Continuity Microphone driver nor a virtual audio cable is installed, so there is no hw microphone (README: hw microphone), or pick an output with --hw-device".into())
 }
 
 pub fn choose_hw_output(o: &Options, phone: &str, udid: &str) -> Result<OutputEndpoint, String> {
@@ -377,6 +413,9 @@ impl HwOutput {
             .map_err(|_| "CreateThread failed".to_string())?;
         match rx.recv_timeout(Duration::from_secs(10)) {
             Ok(Ok((info, port))) => {
+                if !ep.usbip {
+                    set_hw_state(HwState::Attached);
+                }
                 self.info = info;
                 self.usbip_port = port;
                 self.thread = Some(t);
@@ -401,11 +440,16 @@ impl HwOutput {
         self.stop.store(true, Ordering::SeqCst);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
+            set_hw_state(HwState::Off);
         }
     }
 
     pub fn running(&self) -> bool {
         self.thread.is_some()
+    }
+    /// The USB microphone (it reports when an app records); false for a WASAPI output.
+    pub fn is_usb(&self) -> bool {
+        self.ep.usbip
     }
     pub fn info(&self) -> &str {
         &self.info

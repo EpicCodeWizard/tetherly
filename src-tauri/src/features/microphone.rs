@@ -13,19 +13,22 @@ pub struct Microphone;
 
 impl Feature for Microphone {
     fn spec(&self) -> Spec {
-        Spec::new("microphone", "Camera and microphone", Kind::Toggle)
+        Spec::new("microphone", i18n::t("settings.featureGroup.cameraMic"), Kind::Toggle)
             .realtime()
-            .variant("microphone", "Continuity microphone", "")
+            .variant("microphone", i18n::t("settings.feature.microphone.label"), "")
             .stop_timeout(Duration::from_secs(8))
             .exit_note(
                 5,
-                "Already running elsewhere (continuitymicrophone.exe or another microphone).",
+                i18n::t("settings.feature.microphone.exitAlreadyRunning"),
             )
             .setup_actions()
     }
 
     fn run(&self, _variant: &str, ctx: Ctx, _commands: Receiver<CommandCall>) -> i32 {
-        api::run(Options::default(), ctx)
+        let mut o = Options::default();
+        // the microphone window's settings; on demand by default
+        crate::avsettings::microphone().apply(&mut o);
+        api::run(o, ctx)
     }
 
     /// `--tool microphone install|uninstall [..]` (elevated, from the setup scripts),

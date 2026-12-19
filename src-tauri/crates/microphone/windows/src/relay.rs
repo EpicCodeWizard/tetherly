@@ -1,5 +1,5 @@
-//! Apple's usbmux relay at HIGH priority without elevating the app: a SYSTEM task runs
-//! `relay-boost on|off`, acting only on the current 127.0.0.1:27015 listener. Never REALTIME.
+//! The usbmux relay (csmuxd) at HIGH priority without elevating the app: a SYSTEM task runs
+//! `relay-boost on|off`, acting only on the current listener on csmuxd's port. Never REALTIME.
 
 use std::path::PathBuf;
 
@@ -108,7 +108,7 @@ pub fn task_main(arg: &str) -> i32 {
     let saved = std::fs::read_to_string(&path)
         .ok()
         .and_then(|s| Saved::parse(&s));
-    let listener = usb::amds::amds_pid();
+    let listener = usb::amds::muxd_pid();
     let mut rc = 0;
     for step in plan(action, listener, saved) {
         match step {

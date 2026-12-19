@@ -29,6 +29,34 @@ pub fn hash_bytes(b: &[u8]) -> u64 {
     h ^ (h >> 33)
 }
 
+/// A BGRA device for window chrome drawn with Direct2D: the default hardware adapter, else WARP
+/// (the CPU). True when it is WARP.
+pub fn create_ui_device() -> Result<(ID3D11Device, bool), String> {
+    let mut last = String::new();
+    for (driver, warp) in [(D3D_DRIVER_TYPE_HARDWARE, false), (D3D_DRIVER_TYPE_WARP, true)] {
+        let mut d: Option<ID3D11Device> = None;
+        let r = unsafe {
+            D3D11CreateDevice(
+                None,
+                driver,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut d),
+                None,
+                None,
+            )
+        };
+        match (r, d) {
+            (Ok(()), Some(d)) => return Ok((d, warp)),
+            (Err(e), _) => last = hr_text(e.code()),
+            _ => last = "no device".into(),
+        }
+    }
+    Err(format!("D3D11CreateDevice for the window failed: {last}"))
+}
+
 /// factory, device, context, tearing supported, description, flush after each present.
 /// Needs Windows 10 1703 (ID3D11Device5 / ID3D11DeviceContext4: shared fences); the factory
 /// and adapter calls work from 1507.

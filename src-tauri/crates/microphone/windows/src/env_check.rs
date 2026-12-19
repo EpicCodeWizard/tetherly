@@ -97,12 +97,11 @@ pub fn check_environment(o: &Options, need_usbmuxd: bool) -> bool {
     if !need_usbmuxd {
         crate::log_info!("  [--]   usbmuxd not checked (not needed for this mode)");
     } else if usbmux::CLIENT.probe() {
-        crate::log_info!(
-            "  [ok]   usbmuxd listening on 127.0.0.1:27015 (Apple Mobile Device Service or csmuxd)"
-        );
+        crate::log_info!("  [ok]   csmuxd listening on 127.0.0.1:{}", usbmux::port());
     } else {
         crate::log_error!(
-            "nothing is listening on 127.0.0.1:27015. Install the Apple Devices app from the Microsoft Store (or iTunes), or start csmuxd.exe, then connect and unlock the iPhone."
+            "nothing is listening on 127.0.0.1:{}. Connect the iPhone by cable, accept the driver prompt and unlock it.",
+            usbmux::port()
         );
         ok = false;
     }

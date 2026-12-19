@@ -111,6 +111,10 @@ pub struct Options {
     pub latency_events: bool,
     /// Exit 3 on any socket but the AMDS loopback; a host running other features sets false.
     pub abort_on_foreign_sockets: bool,
+    /// Open the phone's channels only while an app reads a camera (`--on-demand`).
+    pub on_demand: bool,
+    /// With `on_demand`: seconds the phone keeps streaming after the last app leaves (`--linger`).
+    pub linger_s: f64,
 }
 
 impl Default for Options {
@@ -171,6 +175,8 @@ impl Default for Options {
             phone_profile: PhoneProfile::None,
             latency_events: true,
             abort_on_foreign_sockets: true,
+            on_demand: false,
+            linger_s: 8.0,
         }
     }
 }
@@ -337,6 +343,12 @@ pub struct Cli {
     /// Do not send the once-a-second latency event
     #[arg(long)]
     no_latency_events: bool,
+    /// Stream from the phone only while an app reads a camera
+    #[arg(long)]
+    on_demand: bool,
+    /// Seconds the phone keeps streaming after the last app leaves (with --on-demand, default 8)
+    #[arg(long, value_name = "S")]
+    linger: Option<f64>,
 }
 
 #[derive(Subcommand, Debug, Clone)]
@@ -506,6 +518,10 @@ pub fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Parsed, clap
     }
     if cli.no_latency_events {
         o.latency_events = false;
+    }
+    o.on_demand = cli.on_demand;
+    if let Some(s) = cli.linger {
+        o.linger_s = s.max(0.0);
     }
 
     // Order-sensitive flags, replayed by their position on the command line.

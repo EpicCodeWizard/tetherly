@@ -22,7 +22,9 @@ pub struct Region {
     base: AtomicPtr<u8>,
     pub ready: AtomicBool,
     pub registered: AtomicBool,
-    register_tried: AtomicBool, // mapper thread only
+    register_tried: AtomicBool,
+    /// Held while pinning the slots (mapper, run loop or management thread).
+    reg_lock: Mutex<()>,
     pub registered_bytes: AtomicUsize,
     events: [AtomicIsize; ipc::MAX_READERS as usize],
     pub any_reader: AtomicBool,
@@ -38,6 +40,7 @@ impl Region {
             ready: AtomicBool::new(false),
             registered: AtomicBool::new(false),
             register_tried: AtomicBool::new(false),
+            reg_lock: Mutex::new(()),
             registered_bytes: AtomicUsize::new(0),
             events: Default::default(),
             any_reader: AtomicBool::new(false),
@@ -75,13 +78,61 @@ impl Region {
         }
     }
 
-    /// After the publish: only readers still blocked (they missed the wake-ahead).
+    /// A reader that claimed a slot and beat within 2 s, read live: the management loop's
+    /// `any_reader` lags up to 100 ms, which a consumer opening the camera would wait out.
+    #[inline]
+    pub fn has_live_reader(&self) -> bool {
+        let Some(h) = self.hdr() else { return false };
+        let now = qpc::now();
+        let max = qpc::us_to_ticks(2e6) as u64;
+        h.readers.iter().any(|rd| {
+            rd.in_use.load(Ordering::Acquire) != 0
+                && now.wrapping_sub(rd.heartbeat_qpc.load(Ordering::Relaxed)) < max
+        })
+    }
+
+    /// Opens reader `i`'s wake event unless one is open; the handle, 0 if it does not exist yet.
+    fn open_event(&self, i: usize, kind: u32) -> isize {
+        let cur = self.events[i].load(Ordering::Relaxed);
+        if cur != 0 {
+            return cur;
+        }
+        // a DirectShow reader in the MF section has a Local\ event
+        let n = if self.is_mf && kind == ipc::KIND_DIRECTSHOW {
+            names::ds_shared_event(i as u32)
+        } else if self.is_mf {
+            names::mf_event(i as u32)
+        } else {
+            names::ds_event(i as u32)
+        };
+        let wn = wide(&n);
+        let Ok(e) = (unsafe { OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(wn.as_ptr())) }) else {
+            return 0;
+        };
+        // the mapper and the management loop may both open it: one handle stays
+        match self.events[i].compare_exchange(0, e.0 as isize, Ordering::AcqRel, Ordering::Acquire) {
+            Ok(_) => e.0 as isize,
+            Err(won) => {
+                unsafe {
+                    let _ = CloseHandle(e);
+                }
+                won
+            }
+        }
+    }
+
+    /// After the publish: only readers still blocked (they missed the wake-ahead). A reader that
+    /// joined since the management loop last ran gets its event opened here, so its first frame
+    /// is not left to its 50 ms wait timeout.
     #[inline]
     pub fn signal_sleepers(&self) {
         let Some(h) = self.hdr() else { return };
         for (i, r) in h.readers.iter().enumerate() {
             if r.in_use.load(Ordering::Relaxed) != 0 && r.sleeping.load(Ordering::SeqCst) != 0 {
-                let e = self.events[i].load(Ordering::Relaxed);
+                let mut e = self.events[i].load(Ordering::Relaxed);
+                if e == 0 {
+                    e = self.open_event(i, r.kind.load(Ordering::Relaxed));
+                }
                 if e != 0 {
                     unsafe {
                         let _ = SetEvent(HANDLE(e as *mut c_void));
@@ -290,25 +341,41 @@ impl Publisher {
         }
     }
 
-    /// Mapper thread, context current: pins the first `bytes` of each slot, once per region.
+    /// Context current: pins the first `bytes` of each slot, tried once per region; a later
+    /// frame larger than what was pinned pins again with its size. The mapper calls it per frame
+    /// (atomics only once done); `preregister` calls it ahead of the first frame.
     pub fn ensure_registered(&self, r: &Region, bytes: usize) {
-        if r.register_tried.load(Ordering::Relaxed) || r.base().is_null() {
+        let len = (bytes + ipc::PAGE as usize - 1) & !(ipc::PAGE as usize - 1);
+        let settled = |r: &Region| {
+            r.register_tried.load(Ordering::Acquire)
+                && (!r.registered.load(Ordering::Acquire) || len <= r.registered_bytes.load(Ordering::Relaxed))
+        };
+        if settled(r) || r.base().is_null() {
             return;
         }
-        r.register_tried.store(true, Ordering::Relaxed);
+        // the mapper waits here while another thread is pinning this region
+        let _g = r.reg_lock.lock().unwrap_or_else(|e| e.into_inner());
+        if settled(r) {
+            return;
+        }
+        let Some(dev) = self.dev.get() else { return };
         if !self.try_register.load(Ordering::Relaxed) {
+            r.register_tried.store(true, Ordering::Release);
             self.register_report.lock().unwrap().push_str(&format!(
                 "{}: host registration disabled (--no-host-register); staging path. ",
                 r.label
             ));
             return;
         }
-        let len = (bytes + ipc::PAGE as usize - 1) & !(ipc::PAGE as usize - 1);
         let t0 = qpc::now();
         let slots: Vec<*mut u8> = (0..ipc::SLOT_COUNT)
             .map(|i| unsafe { ipc::slot_payload(r.base(), i) })
             .collect();
-        let Some(dev) = self.dev.get() else { return };
+        if r.registered.load(Ordering::Acquire) {
+            // too small for this frame: the mapper is the only DMA writer and holds no slot now
+            r.registered.store(false, Ordering::Release);
+            unsafe { dev.unregister_host(&slots) };
+        }
         let res = dev.register_host(&slots, len);
         let ms = qpc::ticks_to_us((qpc::now() - t0) as i64) / 1000.0;
         let b = if res.ok() {
@@ -329,8 +396,26 @@ impl Publisher {
                 dev.error_text(res)
             )
         };
+        r.register_tried.store(true, Ordering::Release);
         self.register_report.lock().unwrap().push_str(&b);
         info!("  {b}");
+    }
+
+    /// Pins a region's slots for a `w` x `h` stream before its first frame (5 to 18 ms that would
+    /// otherwise delay that frame). The decoder's pitch is not known yet: rounded up to 1 KB,
+    /// which covers NVDEC's; a larger one pins again on the first frame.
+    pub fn preregister(&self, r: &Region, w: u32, h: u32) {
+        if w == 0 || h == 0 || r.base().is_null() {
+            return;
+        }
+        let Some(dev) = self.dev.get() else { return };
+        let pitch = (w as usize + 1023) & !1023;
+        let bytes = pitch * h as usize * 3 / 2;
+        if bytes > ipc::PAYLOAD_CAPACITY as usize {
+            return;
+        }
+        let _cur = dev.enter();
+        self.ensure_registered(r, bytes);
     }
 
     fn write_format(&self, r: &Region) {
@@ -406,6 +491,11 @@ impl Publisher {
                 let _ = SetEvent(fmt);
                 let _ = CloseHandle(fmt);
             }
+            // pinned before the mapper may write here, so the first frame is not held up by it
+            if self.have_format.load(Ordering::SeqCst) {
+                let f = *self.fmt.lock().unwrap();
+                self.preregister(&self.mf, f.w, f.h);
+            }
             self.mf.ready.store(true, Ordering::Release);
             self.write_features();
             info!(
@@ -443,23 +533,7 @@ impl Publisher {
                     {
                         any = true;
                     }
-                    if r.events[i].load(Ordering::Relaxed) == 0 {
-                        // a DirectShow reader in the MF section has a Local\ event
-                        let n =
-                            if r.is_mf && rd.kind.load(Ordering::Relaxed) == ipc::KIND_DIRECTSHOW {
-                                names::ds_shared_event(i as u32)
-                            } else if r.is_mf {
-                                names::mf_event(i as u32)
-                            } else {
-                                names::ds_event(i as u32)
-                            };
-                        let wn = wide(&n);
-                        if let Ok(e) =
-                            unsafe { OpenEventW(EVENT_MODIFY_STATE, false, PCWSTR(wn.as_ptr())) }
-                        {
-                            r.events[i].store(e.0 as isize, Ordering::Relaxed);
-                        }
-                    }
+                    r.open_event(i, rd.kind.load(Ordering::Relaxed));
                 }
                 r.any_reader.store(any, Ordering::Relaxed);
                 h.writer_heartbeat_qpc.store(now, Ordering::Relaxed);

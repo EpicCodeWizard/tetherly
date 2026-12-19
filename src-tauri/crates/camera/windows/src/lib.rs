@@ -8,6 +8,7 @@ extern crate camera_ios;
 pub mod api;
 pub mod app;
 pub mod decoder;
+pub mod demand;
 pub mod env_check;
 pub mod install;
 pub mod link;
@@ -15,6 +16,7 @@ pub mod mf_gpu;
 pub mod options;
 pub mod pipeline;
 pub mod publisher;
+pub mod recover;
 pub mod setup;
 pub mod telemetry;
 pub mod tuning;
@@ -30,7 +32,7 @@ pub mod usbmux {
     pub use usb::usbmux::*;
     use usb::plist::Layout;
 
-    /// AMDS on 127.0.0.1:27015 (`CAMERAFY_TEST_AMDS_PORT` for a loopback fake), requests named
+    /// usbmux on 127.0.0.1 (`CAMERAFY_TEST_AMDS_PORT` for a loopback fake), requests named
     /// camerafy, no socket timeouts.
     pub const CLIENT: Client = Client {
         port: Port::Env("CAMERAFY_TEST_AMDS_PORT"),
@@ -43,16 +45,18 @@ pub mod usbmux {
         },
         app: "camerafy",
         conn_refused_hint: "ConnRefused (nothing listening on that port on the phone: is the camerafy app running in the foreground?)",
-        daemon: "AMDS",
-        not_listening: |_| "Apple Mobile Device Service is not listening on 127.0.0.1:27015. Install the Apple Devices app from the Microsoft Store (or iTunes), connect the iPhone by cable and unlock it.".into(),
+        daemon: "csmuxd",
+        not_listening: |p| format!("csmuxd is not listening on 127.0.0.1:{p}. Connect the iPhone by cable, accept the driver prompt and unlock it."),
         io_timeout: None,
         max_frame: 16 << 20,
     };
 
-    /// What the USB-only check allows: TCP to the AMDS loopback port.
+    /// What the USB-only check allows: TCP to csmuxd's loopback port.
     pub fn net_policy() -> usb::net_guard::Policy {
         usb::net_guard::Policy::new(CLIENT.port())
     }
 }
 
 pub use camera_ipc as ipc;
+/// The decode device crate, for hosts and tests that hold it before the camera starts.
+pub use gpu;

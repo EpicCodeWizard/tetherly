@@ -1,13 +1,15 @@
 //! The camera command: open the camera's channels through the data link, create both cameras,
 //! stream until stopped. Which transport carries them is the link's business, not the camera's.
 
-use crate::env_check::{apple_usb_driver_hint, check_environment};
+use crate::demand::{self, Last};
+use crate::env_check::{apple_usb_driver_hint, check_environment, check_gpu};
 use crate::link::{self, LinkStream};
 use crate::lockdown;
 use crate::log::quit;
 use crate::net_guard;
 use crate::options::Options;
 use crate::pipeline::Pipeline;
+use crate::recover;
 use crate::sideband::{DeviceHello, Sideband};
 use crate::tuning::{Boosts, setup_process};
 use crate::usbmux;
@@ -38,11 +40,13 @@ impl ConnectError {
 
 type Connected = (LinkStream, DeviceHello, Vec<watch::Receiver<ChannelStatus>>);
 
-/// Sideband first (its Hello names the format), then video, as over the old ports.
-fn connect_phone(sb: &Sideband, waiting_logged: &mut bool) -> Result<Connected, ConnectError> {
+/// Sideband first (its Hello names the format), then video, as over the old ports. `hello_wait`
+/// bounds the wait for Hello (a reconnect); None waits until the phone's camera is on.
+fn connect_phone(sb: &Sideband, waiting_logged: &mut bool, hello_wait: Option<Duration>) -> Result<Connected, ConnectError> {
     let side = link::open(Priority::Interactive).map_err(ConnectError::Open)?;
     // the phone holds the channel until its camera is on, then sends Hello; the wait only
     // wakes to notice a stop
+    let t0 = qpc::now();
     loop {
         match side.wait_readable(Duration::from_millis(250)) {
             Ok(true) => break,
@@ -51,6 +55,11 @@ fn connect_phone(sb: &Sideband, waiting_logged: &mut bool) -> Result<Connected, 
         }
         if quit() {
             return Err(ConnectError::Quit);
+        }
+        if let Some(w) = hello_wait
+            && qpc::ticks_to_us((qpc::now() - t0) as i64) >= w.as_micros() as f64
+        {
+            return Err(ConnectError::Other(format!("the phone did not answer on the camera channel within {} s", w.as_secs())));
         }
         if !*waiting_logged {
             info!(
@@ -84,6 +93,41 @@ fn wait_link(events: &mut broadcast::Receiver<Event>) -> bool {
             Ok(Err(RecvError::Closed)) => return false,
         }
     }
+}
+
+/// The run loop's 100 ms tick, cut short when the stream ends or, while `reconnecting`, when the
+/// link changes; true for a link change.
+fn wait_tick(p: &Pipeline, events: &mut broadcast::Receiver<Event>, reconnecting: bool) -> bool {
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+    Link::global().runtime().block_on(async {
+        let mut tick = std::pin::pin!(tokio::time::sleep(Duration::from_millis(100)));
+        let mut woke = std::pin::pin!(p.wake.notified());
+        loop {
+            // kept across polls: a dropped recv would drop its wake-up
+            let mut r = std::pin::pin!(events.recv());
+            let ev = poll_fn(|cx| {
+                if tick.as_mut().poll(cx).is_ready() || woke.as_mut().poll(cx).is_ready() {
+                    return Poll::Ready(None);
+                }
+                if !reconnecting {
+                    return Poll::Pending;
+                }
+                r.as_mut().poll(cx).map(Some)
+            })
+            .await;
+            match ev {
+                None => return false,
+                Some(Ok(e)) if relevant(&e) => return true,
+                Some(Ok(_)) => {}
+                Some(Err(RecvError::Lagged(_))) => return true,
+                Some(Err(RecvError::Closed)) => {
+                    tick.as_mut().await;
+                    return false;
+                }
+            }
+        }
+    })
 }
 
 /// Without blocking: did the link change since the last look.
@@ -122,6 +166,20 @@ fn request_profile(o: &Options, h: &DeviceHello, sb: &Sideband) {
                 _ => "phone's own",
             }
         );
+    }
+}
+
+/// Kept for the next on-demand start, which creates the cameras before asking the phone.
+fn remember(o: &Options, name: &str, h: &DeviceHello) {
+    if o.on_demand && o.name_override.is_empty() && h.width != 0 && h.height != 0 {
+        Last {
+            name: name.to_string(),
+            w: h.width,
+            h: h.height,
+            fps_num: if h.fps_num != 0 { h.fps_num } else { 60 },
+            fps_den: if h.fps_den != 0 { h.fps_den } else { 1 },
+        }
+        .save();
     }
 }
 
@@ -200,6 +258,11 @@ pub fn run_camera(o: &Options) -> i32 {
             return 1;
         }
     };
+    if check_gpu(o).is_err() {
+        error!("environment check failed; see above");
+        p.stop();
+        return 1;
+    }
     info!("Arena: {}", p.arena_info);
     if !o.no_ds {
         info!("IPC: {}", p.publisher_info);
@@ -232,12 +295,24 @@ pub fn run_camera(o: &Options) -> i32 {
     let mut status: Vec<watch::Receiver<ChannelStatus>> = Vec::new();
     let mut events = Link::global().events();
     let mut waiting_logged = false;
+    // on demand with a known phone: the cameras come up now, the phone only when an app reads
+    let cached = if o.on_demand && !replay { Last::load() } else { None };
     if replay {
         name = o.name_override.clone();
+    } else if let Some(l) = &cached {
+        name = if o.name_override.is_empty() { l.name.clone() } else { o.name_override.clone() };
+        (w, h, fps_num, fps_den) = (l.w, l.h, l.fps_num, l.fps_den);
+        info!(
+            "on demand: cameras ready as \"{name}\" {w}x{h}; the phone streams only while an app reads them (linger {:.0} s)",
+            o.linger_s
+        );
+        if !o.no_ds {
+            p.publisher.preregister(p.publisher.ds(), w, h);
+        }
     } else {
         let mut last_err = String::new();
         let hello = loop {
-            match connect_phone(&sb, &mut waiting_logged) {
+            match connect_phone(&sb, &mut waiting_logged, None) {
                 Ok((v, hello, st)) => {
                     video = Some(v);
                     status = st;
@@ -285,6 +360,7 @@ pub fn run_camera(o: &Options) -> i32 {
         }
         request_profile(o, &hello, &sb);
         name = resolve_name(o, &hello);
+        remember(o, &name, &hello);
         p.set_hevc(hello.codec == "hevc");
         w = hello.width;
         h = hello.height;
@@ -300,6 +376,9 @@ pub fn run_camera(o: &Options) -> i32 {
             && let Err(e) = p.decoder.precreate(w, h)
         {
             warn!("{e}");
+        }
+        if !o.no_ds {
+            p.publisher.preregister(p.publisher.ds(), w, h);
         }
     }
     if replay {
@@ -317,8 +396,8 @@ pub fn run_camera(o: &Options) -> i32 {
             fps_num /= 1000;
             fps_den = 1;
         }
-    } else {
-        if let Err(e) = p.start_stream(video.take().unwrap()) {
+    } else if let Some(v) = video.take() {
+        if let Err(e) = p.start_stream(v) {
             error!("{e}");
             p.stop();
             return 1;
@@ -326,6 +405,13 @@ pub fn run_camera(o: &Options) -> i32 {
         sb.start(p.clone());
         link_changed(&mut events);
     }
+    // the receive side exists once the phone was reached; before that a connect starts it
+    let mut started = !replay && cached.is_none();
+    let mut idle = !replay && !started;
+    // while the phone is meant to stream, the link treats its path as carrying the camera, also
+    // between one channel ending and the next opening: no speed test cuts into a reopen
+    let mut hold = started.then(|| Link::global().hold_realtime(link::SERVICE));
+    let mut last_read = qpc::now();
     p.publisher.set_format(w, h, fps_num, fps_den);
 
     let mut mf = MfCamera::default();
@@ -369,10 +455,13 @@ pub fn run_camera(o: &Options) -> i32 {
     let mut phone_said_paused = false;
     let (mut seen_fc, mut fc_qpc, mut idrs_at_fc) = (0u64, 0u64, 0u64);
     let mut idr_requested = false;
+    let mut last_try = 0u64;
     let secs = |a: u64| qpc::ticks_to_us((qpc::now() - a) as i64) / 1e6;
     let mut exit_code = 0;
     while !quit() {
-        std::thread::sleep(Duration::from_millis(100));
+        if wait_tick(&p, &mut events, reconnecting) {
+            retry_now = true;
+        }
         if p.worker_panicked() {
             error!("a worker thread panicked; stopping");
             exit_code = 1;
@@ -425,7 +514,39 @@ pub fn run_camera(o: &Options) -> i32 {
             }
             continue;
         }
+        if o.on_demand {
+            let reading = demand::any_reader(&p.publisher);
+            if reading {
+                last_read = qpc::now();
+            }
+            let want = demand::wanted(reading, secs(last_read), o.linger_s);
+            if !want && !idle {
+                info!("no app is using the camera; the phone stops streaming until one opens it");
+                sb.stop();
+                p.drop_video();
+                hold = None;
+                idle = true;
+                reconnecting = false;
+                paused_since = 0;
+                phone_said_paused = false;
+                continue;
+            }
+            if idle {
+                if !want {
+                    continue;
+                }
+                info!("an app opened the camera; starting the phone's stream");
+                idle = false;
+                hold = Some(Link::global().hold_realtime(link::SERVICE));
+                // into the reconnect path below, without its "lost the stream" warning
+                reconnecting = true;
+                retry_now = true;
+                last_err.clear();
+                lost_qpc = qpc::now();
+            }
+        }
         // a paused phone keeps the video socket open but silent; not an error
+        let stalled;
         {
             let now = qpc::now();
             let st = p.assembler.stats();
@@ -473,6 +594,8 @@ pub fn run_camera(o: &Options) -> i32 {
                     }
                 } else {
                     info!("the phone app is back; the camera resumes with the next frame");
+                    // its first frame gets the same time as after a connect
+                    last_au_change = now;
                 }
             }
             if aus != last_au_count {
@@ -494,35 +617,59 @@ pub fn run_camera(o: &Options) -> i32 {
                     "camera paused on the phone (PiP closed, another app using the camera, or iOS throttling); the cameras hold the last frame until it resumes"
                 );
             }
+            // silent with no pause reported: the stream is gone whatever the channels say (the
+            // cameras would repeat the last frame for good)
+            let settling = fc_qpc != 0 && secs(fc_qpc) <= 3.0;
+            stalled = started && !reconnecting && recover::stalled(secs(last_au_change), said, settling);
         }
-        if p.source_ended() || !sb.connected() {
+        if reconnecting || stalled || p.source_ended() || !sb.connected() {
             if !reconnecting {
                 let moved = status.iter().any(|s| *s.borrow() == ChannelStatus::Moved);
                 if moved {
                     info!("the data link moved to another connection; reopening the camera channels");
+                } else if stalled {
+                    warn!(
+                        "no frame from the phone for {:.0} s; reopening the camera channels",
+                        secs(last_au_change)
+                    );
                 } else {
                     warn!("lost the phone's stream; cameras stay up, reconnecting when it returns");
                 }
                 reconnecting = true;
-                // the loss is the event: reopen once now, then once per link change
+                // the loss is the event: reopen once now, then on every link change and every
+                // few seconds until the phone streams again
                 retry_now = true;
                 last_err.clear();
                 lost_qpc = qpc::now();
             }
             if !retry_now {
-                retry_now = link_changed(&mut events);
+                retry_now = link_changed(&mut events) || recover::retry_due(secs(last_try));
             }
             if retry_now {
                 retry_now = false;
+                last_try = qpc::now();
                 sb.stop();
                 sb = Arc::new(Sideband::new());
-                match connect_phone(&sb, &mut waiting_logged).and_then(|(v, hello, st)| {
+                // after a stream ran, a phone that does not answer is tried again, not waited on
+                let hello_wait = started.then_some(recover::HELLO_WAIT);
+                match connect_phone(&sb, &mut waiting_logged, hello_wait).and_then(|(v, hello, st)| {
                     request_profile(o, &hello, &sb);
-                    p.reconnect(v, hello.codec == "hevc").map_err(ConnectError::Other)?;
+                    remember(o, if hello.device_name.is_empty() { &name } else { &hello.device_name }, &hello);
+                    let hevc = hello.codec == "hevc";
+                    if started {
+                        p.reconnect(v, hevc)
+                    } else {
+                        p.set_hevc(hevc);
+                        p.start_stream(v)
+                    }
+                    .map_err(ConnectError::Other)?;
                     Ok(st)
                 }) {
                     Ok(st) => {
                         status = st;
+                        started = true;
+                        // the wait for the first frame is not a pause
+                        last_au_change = qpc::now();
                         // what happened before this connect is no reason to reconnect later
                         link_changed(&mut events);
                         sb.start(p.clone());
@@ -543,6 +690,7 @@ pub fn run_camera(o: &Options) -> i32 {
     }
 
     info!("shutting down");
+    drop(hold);
     ds.remove();
     mf.remove();
     sb.stop();
@@ -557,7 +705,7 @@ pub fn run_camera(o: &Options) -> i32 {
         }
         if rec.violations.is_empty() {
             info!(
-                "PASS: no socket other than 127.0.0.1 -> 127.0.0.1:27015 (AMDS loopback) was ever held; no listeners, no UDP, no IPv6."
+                "PASS: no socket other than 127.0.0.1 -> csmuxd's loopback port was ever held; no listeners, no UDP, no IPv6."
             );
         } else {
             error!("FAIL: violations:");

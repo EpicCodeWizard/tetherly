@@ -23,7 +23,9 @@ impl Closer {
 
 pub struct Reader {
     half: ReadHalf<Channel>,
-    stop: Arc<watch::Sender<bool>>,
+    stop: watch::Receiver<bool>,
+    /// made once on the reading thread: no allocation per read on the audio path
+    waker: Option<(std::thread::ThreadId, Waker)>,
 }
 
 pub struct Writer {
@@ -38,7 +40,7 @@ pub fn split(ch: Channel) -> (Reader, Writer, Closer, watch::Receiver<ChannelSta
     let stop = Arc::new(watch::channel(false).0);
     let (r, w) = tokio::io::split(ch);
     (
-        Reader { half: r, stop: stop.clone() },
+        Reader { half: r, stop: stop.subscribe(), waker: None },
         Writer { half: w, stop: stop.clone() },
         Closer(stop),
         status,
@@ -47,15 +49,7 @@ pub fn split(ch: Channel) -> (Reader, Writer, Closer, watch::Receiver<ChannelSta
 
 impl Read for Reader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let mut stop = self.stop.subscribe();
-        let half = &mut self.half;
-        block_on(async move {
-            tokio::select! {
-                biased;
-                _ = stop.wait_for(|s| *s) => Ok(0),
-                r = half.read(buf) => r,
-            }
-        })
+        Ok(self.read_by_deadline(buf, None).expect("no deadline").unwrap_or(0))
     }
 }
 
@@ -63,9 +57,21 @@ impl Reader {
     /// A read that gives up at `deadline` (None): ingest conceals a late Opus frame then. A
     /// dropped read loses no bytes (the duplex read is cancel safe).
     pub fn read_until(&mut self, buf: &mut [u8], deadline: std::time::Instant) -> io::Result<Option<usize>> {
-        let mut stop = self.stop.subscribe();
+        match self.read_by_deadline(buf, Some(deadline)) {
+            None => Ok(None),
+            Some(r) => r.map(Some),
+        }
+    }
+
+    fn read_by_deadline(&mut self, buf: &mut [u8], deadline: Option<std::time::Instant>) -> Option<io::Result<usize>> {
+        let me = std::thread::current().id();
+        if self.waker.as_ref().is_none_or(|(id, _)| *id != me) {
+            self.waker = Some((me, thread_waker()));
+        }
+        let waker = &self.waker.as_ref().unwrap().1;
+        let stop = &mut self.stop;
         let half = &mut self.half;
-        block_on_until(
+        poll_until(
             async move {
                 tokio::select! {
                     biased;
@@ -73,9 +79,9 @@ impl Reader {
                     r = half.read(buf) => r,
                 }
             },
-            Some(deadline),
+            waker,
+            deadline,
         )
-        .transpose()
     }
 }
 
@@ -102,15 +108,26 @@ fn block_on<F: Future>(f: F) -> F::Output {
     block_on_until(f, None).expect("no deadline")
 }
 
-fn block_on_until<F: Future>(f: F, deadline: Option<std::time::Instant>) -> Option<F::Output> {
+fn thread_waker() -> Waker {
     struct Unpark(std::thread::Thread);
     impl Wake for Unpark {
         fn wake(self: Arc<Self>) {
             self.0.unpark();
         }
+        fn wake_by_ref(self: &Arc<Self>) {
+            self.0.unpark();
+        }
     }
-    let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
-    let mut cx = Context::from_waker(&waker);
+    Waker::from(Arc::new(Unpark(std::thread::current())))
+}
+
+fn block_on_until<F: Future>(f: F, deadline: Option<std::time::Instant>) -> Option<F::Output> {
+    poll_until(f, &thread_waker(), deadline)
+}
+
+/// `waker` must unpark the calling thread.
+fn poll_until<F: Future>(f: F, waker: &Waker, deadline: Option<std::time::Instant>) -> Option<F::Output> {
+    let mut cx = Context::from_waker(waker);
     let mut f = std::pin::pin!(f);
     loop {
         if let Poll::Ready(v) = f.as_mut().poll(&mut cx) {

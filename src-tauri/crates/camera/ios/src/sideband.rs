@@ -492,7 +492,7 @@ impl Sideband {
                     if !self.send_raw(&wire::clock_ping(seq, now_us())) {
                         break;
                     }
-                    std::thread::sleep(Duration::from_millis(15));
+                    self.nap(Duration::from_millis(15));
                 }
                 next_burst = qpc::now() + qpc::us_to_ticks(2e6) as u64;
             }
@@ -505,7 +505,19 @@ impl Sideband {
                 self.request_idr(1);
                 last_idr = now;
             }
-            std::thread::sleep(Duration::from_millis(10));
+            self.nap(Duration::from_millis(10));
+        }
+    }
+
+    /// Sleeps `d` on the ping thread; `stop` cuts it short, so a reconnect never waits it out.
+    fn nap(&self, d: Duration) {
+        let end = std::time::Instant::now() + d;
+        while !self.stop.load(SeqCst) {
+            let now = std::time::Instant::now();
+            if now >= end {
+                break;
+            }
+            std::thread::park_timeout(end - now);
         }
     }
 
@@ -515,6 +527,7 @@ impl Sideband {
             s.shutdown();
         }
         for t in self.threads.lock().unwrap().drain(..) {
+            t.thread().unpark();
             let _ = t.join();
         }
         *self.sock.lock().unwrap() = None;

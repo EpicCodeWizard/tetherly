@@ -8,6 +8,7 @@ description = "microphone (Windows side): DirectShow ring, USB/IP microphone, in
 path = "src/lib.rs"
 
 [dependencies]
+i18n = { path = "../../i18n" }
 tetherly-windows = { path = "../../windows" }
 logging = { path = "../../logging" }
 usb = { path = "../../usb" }

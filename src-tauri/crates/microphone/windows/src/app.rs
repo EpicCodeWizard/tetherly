@@ -301,11 +301,36 @@ fn log_format(prefix: &str, f: &StreamInfo) {
 
 pub fn run_microphone(o: &Options, stop_event: HANDLE) -> i32 {
     let synthetic = o.synthetic;
-    // the data link brings the phone in; nothing here needs usbmuxd
-    if !check_environment(o, false) {
-        crate::log_error!("environment check failed; see above");
-        return 1;
-    }
+    crate::sideband::set_opus_prefs(o.opus_bitrate, o.opus_frame_48k);
+    // on demand with a known phone: the microphones come up now, the phone only when an app records
+    let cached = if o.on_demand && !synthetic { crate::demand::Last::load() } else { None };
+    // the first open of the phone's channels runs while the local setup below does: its link round
+    // trips overlap the environment check, the process tuning and the shared ring
+    let mut early = if synthetic || cached.is_some() {
+        None
+    } else {
+        std::thread::Builder::new()
+            .name("microphone connect".into())
+            .spawn(|| {
+                let mut sb = Sideband::default();
+                let r = connect_phone(&mut sb);
+                (sb, r)
+            })
+            .ok()
+    };
+    // the data link brings the phone in; nothing here needs usbmuxd, so the check only logs and
+    // runs beside the rest (its first audio endpoint query can take tens of ms)
+    let env = {
+        let o = o.clone();
+        std::thread::spawn(move || {
+            let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
+            let ok = check_environment(&o, false);
+            if com {
+                unsafe { CoUninitialize() };
+            }
+            ok
+        })
+    };
     let process_tuning = tuning::acquire_process();
     crate::log_info!("Process: {}", process_tuning.summary);
     let mut boosts = tuning::Boosts::default();
@@ -325,7 +350,10 @@ pub fn run_microphone(o: &Options, stop_event: HANDLE) -> i32 {
     let hw_ring = Arc::<HwRing>::from(HwRing::boxed());
     let clock = Arc::new(ClockEstimate::default());
     let mut ingest = Ingest::new(o, publ.clone(), packets.clone(), clock.clone());
-    crate::sideband::set_opus_prefs(o.opus_bitrate, o.opus_frame_48k);
+    if !env.join().unwrap_or(false) {
+        crate::log_error!("environment check failed; see above");
+        return 1;
+    }
 
     let mut phone = String::new();
     let mut sb = Sideband::default();
@@ -352,11 +380,28 @@ pub fn run_microphone(o: &Options, stop_event: HANDLE) -> i32 {
             o.syn_jitter_ms,
             o.syn_drift_ppm
         );
+    } else if let Some(l) = &cached {
+        name = if o.name_override.is_empty() { l.name.clone() } else { o.name_override.clone() };
+        phone = if l.phone.is_empty() { phone_key() } else { l.phone.clone() };
+        crate::log_info!(
+            "on demand: microphones ready as \"{name}\"; the phone streams only while an app records (linger {:.0} s)",
+            o.linger_s
+        );
     } else {
         // not connected yet, or the phone's microphone is off: open again on each link change
         let mut last_status = String::new();
         let (audio, hello) = loop {
-            match connect_phone(&mut sb) {
+            let r = match early.take() {
+                Some(t) => match t.join() {
+                    Ok((s, r)) => {
+                        sb = s;
+                        r
+                    }
+                    Err(_) => Err(ConnectError::Hello("the connect thread failed".into())),
+                },
+                None => connect_phone(&mut sb),
+            };
+            match r {
                 Ok(c) => break c,
                 Err(err) => {
                     sb = Sideband::default();
@@ -401,6 +446,9 @@ pub fn run_microphone(o: &Options, stop_event: HANDLE) -> i32 {
         );
         name = resolve_name(o, &hello);
         phone = phone_key();
+        if o.on_demand && o.name_override.is_empty() {
+            crate::demand::Last { name: name.clone(), phone: phone.clone() }.save();
+        }
         audio_status = Some(audio.status_watch());
         if !ingest.start_channel(audio) {
             crate::log_error!("cannot start the receive thread");
@@ -428,9 +476,13 @@ pub fn run_microphone(o: &Options, stop_event: HANDLE) -> i32 {
         }
     }
     let mut hw = HwOutput::default();
+    crate::hwout::set_hw_state(crate::hwout::HwState::Off);
     if !o.no_hw {
         match choose_hw_output(o, &name, &phone) {
-            Err(why) => crate::log_warn!("hw microphone: {why}"),
+            Err(why) => {
+                crate::log_warn!("hw microphone: {why}");
+                crate::hwout::set_hw_state(crate::hwout::HwState::Failed(why));
+            }
             Ok(ep) => match hw.start(o, &ep, publ.clone(), hw_ring.clone()) {
                 Ok(()) => {
                     if ep.usbip {
@@ -448,7 +500,10 @@ pub fn run_microphone(o: &Options, stop_event: HANDLE) -> i32 {
                     }
                     ready.push(format!("hw=\"{}\"", ep.name));
                 }
-                Err(e) => crate::log_error!("hw microphone: {e}"),
+                Err(e) => {
+                    crate::log_error!("hw microphone: {e}");
+                    crate::hwout::set_hw_state(crate::hwout::HwState::Failed(e));
+                }
             },
         }
     }
@@ -476,6 +531,8 @@ pub fn run_microphone(o: &Options, stop_event: HANDLE) -> i32 {
     let mut reconnect_status = String::new();
     let mut policy_rate = 0u32;
     let mut last_fmt = StreamInfo::default();
+    let mut idle = cached.is_some();
+    let mut last_read = qpc();
     while !console::quit() {
         if console::PANICKED.load(Ordering::SeqCst) {
             crate::log_error!("a microphone thread failed; stopping");
@@ -539,6 +596,7 @@ pub fn run_microphone(o: &Options, stop_event: HANDLE) -> i32 {
         } else if paused_since == 0
             && np != 0
             && !reconnecting
+            && !idle
             && ticks_to_us((now - last_advance) as i64) > 1e6
         {
             paused_since = last_advance;
@@ -555,9 +613,49 @@ pub fn run_microphone(o: &Options, stop_event: HANDLE) -> i32 {
         }
         // moved to another transport, disconnected or app closed: the microphones stay up; open
         // again at once, then once per link change until it works
+        let mut kick = false;
+        if o.on_demand {
+            let reading = crate::demand::recording(
+                publ.live_readers(),
+                hw.running(),
+                hw.is_usb(),
+                hw.stats().usb_streaming.load(Ordering::SeqCst),
+            );
+            if reading {
+                last_read = qpc();
+            }
+            let want = reading || ticks_to_us((qpc() - last_read) as i64) / 1e6 < o.linger_s;
+            if !want && !idle {
+                crate::log_info!("no app is recording; the phone stops streaming until one does");
+                sb.stop();
+                ingest.stop();
+                sb = Sideband::default();
+                publ.set_streaming(false);
+                idle = true;
+                reconnecting = false;
+                paused_since = 0;
+                continue;
+            }
+            if idle {
+                if !want {
+                    // link events matter only once an app records
+                    if let Some(ev) = events.as_mut() {
+                        link_changed(ev);
+                    }
+                    continue;
+                }
+                crate::log_info!("an app started recording; starting the phone's stream");
+                idle = false;
+                // into the reconnect path below, without its "lost the stream" warning
+                reconnecting = true;
+                reconnect_status.clear();
+                lost_qpc = qpc();
+                kick = true;
+            }
+        }
         let changed = events.as_mut().is_some_and(link_changed);
         if ingest.ended() || !sb.connected() {
-            let mut attempt = changed;
+            let mut attempt = changed || kick;
             if !reconnecting {
                 let moved = audio_status.as_ref().is_some_and(|s| *s.borrow() == ChannelStatus::Moved);
                 crate::log_warn!(
@@ -576,8 +674,13 @@ pub fn run_microphone(o: &Options, stop_event: HANDLE) -> i32 {
                 ingest.stop();
                 sb = Sideband::default();
                 match connect_phone(&mut sb) {
-                    Ok((audio, _)) => {
+                    Ok((audio, hello)) => {
                         audio_status = Some(audio.status_watch());
+                        if o.on_demand && o.name_override.is_empty() {
+                            crate::demand::Last { name: resolve_name(o, &hello), phone: if phone.is_empty() { phone_key() } else { phone.clone() } }.save();
+                        }
+                        // the wait for the first packet is not a pause
+                        last_advance = qpc();
                         if ingest.start_channel(audio) {
                             sb.set_on_dead(wake.as_ref().map(Wake::notifier));
                             sb.start(clock.clone());
@@ -617,7 +720,7 @@ pub fn run_microphone(o: &Options, stop_event: HANDLE) -> i32 {
         }
         if rec.violations.is_empty() {
             crate::log_info!(
-                "PASS: no socket other than 127.0.0.1 -> 127.0.0.1:27015 (usbmuxd) was ever held; no listeners, no UDP, no IPv6."
+                "PASS: no socket other than 127.0.0.1 -> csmuxd's loopback port was ever held; no listeners, no UDP, no IPv6."
             );
         } else {
             crate::log_error!("FAIL: violations:");

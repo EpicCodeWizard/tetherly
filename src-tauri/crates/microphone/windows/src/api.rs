@@ -114,10 +114,14 @@ pub struct Options {
     pub pin_cpus: bool,
     /// --no-amds-boost (false)
     pub amds_boost: bool,
-    /// hidden --usbmux-port (tests; always 127.0.0.1)
+    /// hidden --usbmux-port (tests; always 127.0.0.1; 0: the usbmux service in use)
     pub usbmux_port: u16,
     /// Start the attach task (tests turn it off).
     pub usbip_attach: bool,
+    /// Stream from the phone only while an app records (the microphones stay up).
+    pub on_demand: bool,
+    /// With `on_demand`: seconds the phone keeps streaming after the last app stops.
+    pub linger_s: f64,
 }
 
 impl Default for Options {
@@ -191,6 +195,8 @@ impl Options {
             amds_boost: o.amds_boost,
             usbmux_port: o.usbmux_port,
             usbip_attach: o.usbip_attach,
+            on_demand: o.on_demand,
+            linger_s: o.linger_s,
         }
     }
 
@@ -234,6 +240,8 @@ impl Options {
             pin_cpus: self.pin_cpus,
             amds_boost: self.amds_boost,
             usbmux_port: self.usbmux_port,
+            on_demand: self.on_demand,
+            linger_s: self.linger_s,
             ..Default::default()
         };
         let mut o = o;
@@ -286,11 +294,18 @@ fn internal(opts: &Options, ctx: &Ctx) -> Result<options::Options, i32> {
 
 /// Runs the receiver until stopped and returns the exe's exit code; safe to call again.
 pub fn run(opts: Options, ctx: Ctx) -> i32 {
-    match internal(&opts, &ctx) {
+    let rc = match internal(&opts, &ctx) {
         Ok(o) => app::run_mode(&o, Mode::Receiver, Some(ctx)),
         Err(rc) => rc,
+    };
+    // a refused second run (exit 5) leaves the running one's state alone
+    if rc != EXIT_ALREADY_RUNNING {
+        crate::hwout::set_hw_state(crate::hwout::HwState::Off);
     }
+    rc
 }
+
+pub use crate::hwout::{ATTACH_TIMEOUT, HwState, hw_state};
 
 /// Runs one mode of the receiver code (the self test and bench pass theirs from tetherly-tests).
 pub fn one_shot(opts: Options, ctx: Ctx, mode: Mode) -> Result<(), String> {
@@ -347,7 +362,7 @@ pub struct PhoneDevice {
     pub refused: bool,
 }
 
-/// --list-devices, typed (usbmuxd on 127.0.0.1:`usbmux_port`, normally 27015).
+/// --list-devices, typed (usbmuxd on 127.0.0.1:`usbmux_port`; 0: the usbmux service in use).
 pub fn list_devices(usbmux_port: u16) -> Result<Vec<PhoneDevice>, String> {
     crate::usbmux::set_port(usbmux_port);
     let devs = crate::usbmux::CLIENT.list_devices()?;

@@ -147,9 +147,19 @@ impl Sideband {
     pub fn handshake(&mut self, s: TcpStream, timeout_ms: u64) -> Result<Hello, String> {
         let _ = s.set_read_timeout(Some(Duration::from_millis(timeout_ms)));
         let conn = Conn::socket(s.try_clone().map_err(|e| e.to_string())?)?;
-        let r = self.handshake_conn(conn, None);
+        let r = self.handshake_conn(conn);
         let _ = s.set_read_timeout(None);
         r
+    }
+
+    fn handshake_conn(&mut self, mut conn: Conn) -> Result<Hello, String> {
+        let close: Arc<dyn Fn() + Send + Sync> = Arc::from(std::mem::replace(&mut conn.close, Box::new(|| {})));
+        let mut buf = [0u8; wire::MAX_MESSAGE];
+        let r = read_message(&mut conn.reader, &mut buf);
+        self.close = Some(close);
+        self.reader = Some(conn.reader);
+        *self.shared.send.lock().unwrap() = Some(conn.writer);
+        parse_first(r, &buf)
     }
 
     /// The sideband channel from the data link; the phone sends Hello as soon as it is open.

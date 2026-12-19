@@ -21,6 +21,8 @@ pub struct Publisher {
     base: *mut u8,
     ring: *mut f32,
     events: [HANDLE; ipc::MAX_READERS as usize],
+    /// faults the ring's pages in beside the start (joined before the view is unmapped)
+    prefault: Option<std::thread::JoinHandle<()>>,
 }
 
 // one thread calls write(); the rest touches atomics only
@@ -64,6 +66,7 @@ impl Publisher {
             base,
             ring: unsafe { base.add(ipc::HEADER_BYTES) as *mut f32 },
             events: [HANDLE::default(); 8],
+            prefault: None,
         };
         // keep the reader slots of a section an app held open, so it re-attaches unnoticed
         if !existed || !unsafe { ipc::valid_region(base) } {
@@ -75,8 +78,18 @@ impl Publisher {
                 .store(ipc::HEADER_BYTES as u32, Ordering::Relaxed);
             h.ring_frames.store(ipc::RING_FRAMES, Ordering::Relaxed);
         }
-        // so the first packets never fault pages in
-        unsafe { std::ptr::write_bytes(p.ring as *mut u8, 0, ipc::RING_BYTES) };
+        // so the first packets never fault pages in: touched on another thread, because zeroing
+        // the 2 MB inline cost the start about 1.5 ms. Reads only, so a packet the receive thread
+        // writes meanwhile is never overwritten; a read maps the section's page for good.
+        let ring = p.ring as usize;
+        p.prefault = std::thread::Builder::new()
+            .name("microphone ring prefault".into())
+            .spawn(move || {
+                for off in (0..ipc::RING_BYTES).step_by(4096) {
+                    unsafe { std::ptr::read_volatile((ring + off) as *const u8) };
+                }
+            })
+            .ok();
         p.header()
             .writer_pid
             .store(unsafe { GetCurrentProcessId() }, Ordering::SeqCst);
@@ -100,6 +113,9 @@ impl Publisher {
     pub fn close(&mut self) {
         if self.base.is_null() {
             return;
+        }
+        if let Some(t) = self.prefault.take() {
+            let _ = t.join();
         }
         let h = self.header();
         h.streaming.store(0, Ordering::SeqCst);

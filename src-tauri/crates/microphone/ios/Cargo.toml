@@ -15,6 +15,7 @@ cc = "1"
 tetherly-windows = { path = "../../windows" }
 logging = { path = "../../logging" }
 datalink = { path = "../../datalink" }
+usb = { path = "../../usb" }
 tokio = { version = "1", features = ["io-util", "sync", "macros"] }
 clap = { version = "4", features = ["derive"] }
 socket2 = "0.6"

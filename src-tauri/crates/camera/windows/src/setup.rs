@@ -62,45 +62,45 @@ pub fn apple_support() -> Option<String> {
 pub fn check() -> SetupReport {
     let mut r = SetupReport::default();
     let b = windows_build();
-    r.push("pre:windows", "Windows 11 (MFCreateVirtualCamera)", b >= 22000, true, format!("build {b}"));
+    r.push("pre:windows", i18n::t("camera.backend.check.windows"), b >= 22000, true, i18n::tf("camera.backend.check.windowsBuild", &[("build", &b)]));
     let nv = gpu::report(gpu::Job::H264Decode, gpu::pref(), 0, false);
     r.push(
         "pre:gpu",
-        "GPU with an H.264 decoder",
+        i18n::t("camera.backend.check.gpu"),
         nv.is_ok(),
         true,
         match nv {
             Ok(g) => g.split(',').next().unwrap_or("").to_string(),
-            Err(e) => format!("{e}; install or update the GPU driver"),
+            Err(e) => i18n::tf("camera.backend.check.gpuMissing", &[("error", &e)]),
         },
     );
     let mf = exe_dir().join("camerafy_mf.dll");
     r.push(
         "pre:mf-dll",
-        "camerafy_mf.dll next to tetherly.exe",
+        i18n::t("camera.backend.check.mfDll"),
         mf.exists(),
         true,
-        if mf.exists() { mf.display().to_string() } else { "build it: cargo build --release".into() },
+        if mf.exists() { mf.display().to_string() } else { i18n::t("camera.backend.check.mfDllMissing").into() },
     );
     let (x64, x86) = ds_sources();
     r.push(
         "pre:ds-dll",
-        "camerafy_ds.dll built for x64 and x86",
+        i18n::t("camera.backend.check.dsDll"),
         x64 && x86,
         true,
-        if x64 && x86 { "found".to_string() } else { "build it: native\\ds_filter\\build.cmd".into() },
+        if x64 && x86 { i18n::t("camera.backend.check.found").to_string() } else { i18n::t("camera.backend.check.dsDllMissing").into() },
     );
     let (mf_ok, mf_path) = registered(MF_SOURCE_CLSID, KEY_WOW64_64KEY);
     let same = mf_ok && std::fs::read(&mf_path).ok() == std::fs::read(&mf).ok();
     r.push(
         "pre:mf-registered",
-        "Media Foundation camera source registered (this build)",
+        i18n::t("camera.backend.check.mfRegistered"),
         same,
         true,
         if !mf_ok {
-            "not registered: run Set up".to_string()
+            i18n::t("camera.backend.check.notRegistered").to_string()
         } else if !same {
-            "the registered camerafy_mf.dll is not this build's: run Set up".into()
+            i18n::t("camera.backend.check.otherBuild").into()
         } else {
             mf_path
         },
@@ -110,15 +110,15 @@ pub fn check() -> SetupReport {
         ("pre:ds86-registered", KEY_WOW64_32KEY, "x86"),
     ] {
         let (ok, p) = registered(DS_FILTER_CLSID, view);
-        r.push(id, format!("DirectShow filter registered ({arch})"), ok, true, if ok { p } else { "run Set up".into() });
+        r.push(id, i18n::tf("camera.backend.check.dsRegistered", &[("arch", &arch)]), ok, true, if ok { p } else { i18n::t("camera.backend.check.runSetup").into() });
     }
     let amds = apple_support();
     r.push(
         "pre:amds",
-        "Apple Mobile Device Support",
+        i18n::t("camera.backend.check.amds"),
         amds.is_some(),
         true,
-        amds.unwrap_or_else(|| "install the Apple Devices app from the Microsoft Store (not bundled)".into()),
+        amds.unwrap_or_else(|| i18n::t("camera.backend.check.amdsMissing").into()),
     );
     r
 }

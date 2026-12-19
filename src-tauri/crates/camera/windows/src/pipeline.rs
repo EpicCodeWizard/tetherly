@@ -63,6 +63,8 @@ pub struct Pipeline {
     write_pos: AtomicU64,
     replay: OnceLock<Replay>,
     panicked: AtomicBool,
+    /// Wakes the run loop at once when the stream ends (a move or a loss), not at its next tick.
+    pub wake: tokio::sync::Notify,
 }
 
 impl Pipeline {
@@ -127,6 +129,7 @@ impl Pipeline {
             write_pos: AtomicU64::new(0),
             replay: OnceLock::new(),
             panicked: AtomicBool::new(false),
+            wake: tokio::sync::Notify::new(),
         };
         tuning::mem_checkpoint("pipeline initialised");
         Ok(Arc::new(p))
@@ -391,6 +394,7 @@ impl Pipeline {
         }
         self.write_pos.store(w, SeqCst);
         self.source_ended.store(true, SeqCst);
+        self.wake.notify_one();
     }
 
     fn load_replay(&self) -> Result<Replay, String> {

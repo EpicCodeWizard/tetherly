@@ -28,7 +28,7 @@ use windows::core::w;
 
 use crate::console::{EV_HW, Ev, from_wide, hot_event};
 use crate::frame_types::HwTiming;
-use crate::hwout::{Ctx, Ready, jitter_config, pull_ring};
+use crate::hwout::{ATTACH_TIMEOUT, Ctx, HwState, Ready, hw_state, jitter_config, pull_ring, set_hw_state};
 use crate::ipc;
 use crate::jitter::JitterBuffer;
 use crate::pcm;
@@ -195,7 +195,7 @@ pub fn attach_task_installed() -> bool {
 /// Returns at once; the client connects within about a second.
 pub fn run_attach_task() -> Result<(), String> {
     match run_hidden(&schtasks(), &["/run", "/tn", ATTACH_TASK]) {
-        None => Err("could not start schtasks.exe".into()),
+        None => Err("could not start schtasks.exe to run the attach task".into()),
         Some(0) => Ok(()),
         Some(code) => Err(format!(
             "the attach task did not start (exit code {code}); run install"
@@ -235,10 +235,15 @@ pub fn usbip_exe() -> String {
 }
 
 /// usbip.exe runs only from Program Files and only with usbip-win2's signature (checked once
-/// per path per process).
+/// per path per process). schtasks.exe is Windows' own, from the system folder (admin-only
+/// writes); it never carries usbip-win2's signature, and checking it for one made every task
+/// query and run fail, so the USB microphone was never chosen.
 fn trusted(exe: &str) -> bool {
     use std::collections::HashMap;
     use std::sync::OnceLock;
+    if exe.eq_ignore_ascii_case(&schtasks()) {
+        return true;
+    }
     static SEEN: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
     let mut seen = SEEN.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
     *seen.entry(exe.to_string()).or_insert_with(|| {
@@ -836,10 +841,12 @@ pub(crate) fn server_loop(ctx: &Ctx, ready: Ready) {
     };
     ctx.stats.device_rate.store(RATE, Ordering::SeqCst);
     let _ = ready.send(Ok((info, port)));
-    if ctx.opt.usbip_attach
-        && let Err(e) = run_attach_task()
-    {
-        crate::log_warn!("USB microphone: {e}");
+    if ctx.opt.usbip_attach {
+        set_hw_state(HwState::Attaching);
+        if let Err(e) = run_attach_task() {
+            crate::log_warn!("USB microphone: {e}");
+            set_hw_state(HwState::Failed(i18n::tf("mic.backend.attachTaskFailed", &[("error", &e)])));
+        }
     }
     let _mm = crate::hot::raise_audio_thread(
         &ctx.opt,
@@ -854,6 +861,13 @@ pub(crate) fn server_loop(ctx: &Ctx, ready: Ready) {
             revents: Default::default(),
         }];
         if unsafe { WSAPoll(fds.as_mut_ptr(), 1, 200) } <= 0 {
+            if let (HwState::Attaching, held) = hw_state()
+                && held > ATTACH_TIMEOUT
+            {
+                let why = i18n::tf("mic.backend.attachTimeout", &[("port", &port), ("secs", &ATTACH_TIMEOUT.as_secs())]);
+                crate::log_warn!("USB microphone: {why}");
+                set_hw_state(HwState::Failed(why));
+            }
             continue;
         }
         let Ok((c, _)) = listener.accept() else {
@@ -905,6 +919,7 @@ fn session(ctx: &Ctx, c: TcpStream, dev: &mut Device) {
         return;
     }
     crate::log_info!("USB microphone: attached; Windows sees \"{}\"", ctx.ep.name);
+    set_hw_state(HwState::Attached);
     if ctx.opt.usbip_attach {
         std::thread::spawn(run_setup_task); // it waits for the endpoint itself
     }
@@ -958,6 +973,8 @@ fn session(ctx: &Ctx, c: TcpStream, dev: &mut Device) {
                             let ok = dev.control(&h[40..48], &out, &mut input);
                             if dev.streaming_alt() != before {
                                 restart.store(true, Ordering::SeqCst);
+                                // Windows opens the interface only while an app records
+                                ctx.stats.usb_streaming.store(dev.streaming_alt() != 0, Ordering::SeqCst);
                                 crate::log_verbose!(
                                     "USB microphone: streaming {}",
                                     if dev.streaming_alt() != 0 { "starts" } else { "stops" }
@@ -1013,11 +1030,16 @@ fn session(ctx: &Ctx, c: TcpStream, dev: &mut Device) {
         complete_loop(ctx, class, &pending, &sender, &alive, &restart, &gain);
 
         alive.store(false, Ordering::SeqCst);
+        ctx.stats.usb_streaming.store(false, Ordering::SeqCst);
         let _ = c.shutdown(Shutdown::Both);
         pending.cv.notify_all();
         let _ = reader.join();
     });
     crate::log_info!("USB microphone: detached");
+    // the attach task runs usbip with --once: nothing reconnects on its own
+    if !ctx.stop.load(Ordering::SeqCst) {
+        set_hw_state(HwState::Failed(i18n::t("mic.backend.detached").into()));
+    }
 }
 
 /// A transfer is filled when its last packet would have been captured, so queueing adds no delay.
@@ -1186,5 +1208,17 @@ fn complete_loop(
         unsafe {
             let _ = CloseHandle(t);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schtasks_is_trusted_without_usbip_signature() {
+        // a usbip-win2 signature check on schtasks.exe hid the attach task, so no USB microphone
+        assert!(trusted(&schtasks()));
+        assert!(run_hidden(&schtasks(), &["/query", "/tn", r"\NoSuchTetherlyTask"]).is_some());
     }
 }

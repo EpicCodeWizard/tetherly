@@ -7,7 +7,7 @@ pub use tetherly_windows::cpu::Role;
 pub use tetherly_windows::process::{have_lock_memory_privilege, set_gpu_priority};
 use tetherly_windows::process::{self, service_pid};
 use tetherly_windows::thread::{HotGuard, HotThread, Mmcss, THREAD_PRIORITY_TIME_CRITICAL};
-use usb::amds::{AMDS_BOOST, Boost, BoostRules, FRAME_SERVER_BOOST, amds_pid};
+use usb::amds::{AMDS_BOOST, Boost, BoostRules, FRAME_SERVER_BOOST, muxd_pid};
 use windows::Win32::System::Memory::{QUOTA_LIMITS_HARDWS_MAX_DISABLE, QUOTA_LIMITS_HARDWS_MIN_DISABLE};
 use windows::core::w;
 
@@ -123,7 +123,7 @@ pub fn power_advisory() -> String {
 /// With CAMERAFY_MEMTRACE set: private working set / commit at a startup checkpoint.
 pub use crate::log::mem_checkpoint;
 
-/// AMDS and the Frame Server at HIGH (and GPU HIGH) while the camera streams; a refusal is
+/// The usbmux service (csmuxd) and the Frame Server at HIGH (and GPU HIGH) while the camera streams; a refusal is
 /// reported once and the key kept.
 const BOOST: BoostRules = BoostRules {
     gpu: true,
@@ -143,7 +143,7 @@ impl Boosts {
     pub fn refresh(&mut self, amds: bool, frame_server: bool) -> Vec<String> {
         let mut out = Vec::new();
         if amds {
-            out.extend(self.amds.refresh(AMDS_BOOST, amds_pid(), "Apple Mobile Device Service", &BOOST));
+            out.extend(self.amds.refresh(AMDS_BOOST, muxd_pid(), "usbmux service (csmuxd)", &BOOST));
         }
         if frame_server {
             out.extend(self.fs.refresh(

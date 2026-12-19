@@ -10,8 +10,6 @@ pub struct EnvResult {
     pub ok: bool,
     pub os_build: u32,
     pub amds: bool,
-    pub hw_decode: bool,
-    pub gpu_report: String,
 }
 
 pub fn windows_build() -> u32 {
@@ -99,6 +97,21 @@ pub fn apple_usb_driver_hint() -> String {
     hint
 }
 
+/// The decoder caps, asked in the decode device the pipeline already holds: a context of its own
+/// cost 85 to 215 ms of every start. Err text was logged.
+pub fn check_gpu(o: &Options) -> Result<String, ()> {
+    match gpu::report(gpu::Job::H264Decode, gpu::pref(), o.gpu_ordinal, true) {
+        Ok(rep) => {
+            info!("  [ok]   GPU decode: {rep}");
+            Ok(rep)
+        }
+        Err(e) => {
+            error!("GPU decode: {e}");
+            Err(())
+        }
+    }
+}
+
 pub fn check_environment(o: &Options, need_amds: bool) -> EnvResult {
     let mut r = EnvResult {
         ok: true,
@@ -139,26 +152,17 @@ pub fn check_environment(o: &Options, need_amds: bool) -> EnvResult {
     }
     r.amds = usbmux::CLIENT.probe();
     if r.amds {
-        info!("  [ok]   Apple Mobile Device Service listening on 127.0.0.1:27015");
+        info!("  [ok]   csmuxd listening on 127.0.0.1:{}", usbmux::CLIENT.port());
     } else if need_amds {
         error!(
-            "Apple Mobile Device Service is not reachable on 127.0.0.1:27015. Install the Apple Devices app from the Microsoft Store (or iTunes), which bundles it, then connect and unlock the iPhone. (The Store version starts the service on demand when a device is attached.)"
+            "csmuxd is not reachable on 127.0.0.1:{}. Connect the iPhone by cable, accept the driver prompt and unlock it.",
+            usbmux::CLIENT.port()
         );
         r.ok = false;
     } else {
-        info!("  [--]   Apple Mobile Device Service not reachable (not needed for this mode)");
+        info!("  [--]   csmuxd not reachable (not needed for this mode)");
     }
-    match gpu::report(gpu::Job::H264Decode, gpu::pref(), o.gpu_ordinal, false) {
-        Ok(rep) => {
-            info!("  [ok]   GPU decode: {rep}");
-            r.hw_decode = true;
-            r.gpu_report = rep;
-        }
-        Err(e) => {
-            error!("GPU decode: {e}");
-            r.ok = false;
-        }
-    }
+    // the GPU line comes from `check_gpu` once the pipeline holds its device
     let mf = query_com_server(MF_SOURCE_CLSID, KEY_WOW64_64KEY);
     let ds64 = query_com_server(DS_FILTER_CLSID, KEY_WOW64_64KEY);
     let ds32 = query_com_server(DS_FILTER_CLSID, KEY_WOW64_32KEY);

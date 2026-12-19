@@ -1124,8 +1124,10 @@ impl Decoder {
         let (ds, mf) = (publ.ds(), publ.mf());
         let ds_ready = ds.ready.load(Ordering::Acquire);
         let mf_ready = mf.ready.load(Ordering::Acquire);
-        let mf_live = mf_ready && mf.any_reader.load(Relaxed);
-        let ds_live = ds_ready && (ds.any_reader.load(Relaxed) || !mf_live);
+        // the cached flags lag up to 100 ms; a reader that just joined is seen live
+        let mf_live = mf_ready && (mf.any_reader.load(Relaxed) || mf.has_live_reader());
+        let ds_live =
+            ds_ready && (!mf_live || ds.any_reader.load(Relaxed) || ds.has_live_reader());
         if ds_live {
             ds.wake_ahead();
         }

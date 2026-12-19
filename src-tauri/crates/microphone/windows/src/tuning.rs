@@ -2,7 +2,7 @@
 //! power mode are never changed. HIGH is the highest priority class ever used; never REALTIME.
 
 use tetherly_windows::process;
-use usb::amds::{AMDS_BOOST, Boost, BoostRules, TaskError, amds_pid};
+use usb::amds::{AMDS_BOOST, Boost, BoostRules, TaskError, muxd_pid};
 
 pub use tetherly_windows::process::active_scheme;
 
@@ -17,7 +17,7 @@ pub fn acquire_process() -> ProcessTuning {
     let (g1, high) = process::priority_class_guard();
     let (g2, thr) = process::throttling_guard();
     let (g3, _) =
-        process::keep_awake_guard("ContinuityMicrophone is streaming the iPhone's microphone", false);
+        process::keep_awake_guard("Continuity Microphone is streaming the iPhone's microphone", false);
     let mut summary = String::new();
     if high {
         summary += "HIGH priority class";
@@ -62,7 +62,7 @@ impl Boosts {
         if !amds {
             return Vec::new();
         }
-        self.amds.refresh(AMDS_BOOST, amds_pid(), "usbmuxd (127.0.0.1:27015)", &BOOST)
+        self.amds.refresh(AMDS_BOOST, muxd_pid(), "usbmux service (csmuxd)", &BOOST)
     }
 
     pub fn restore_all(&mut self) {
