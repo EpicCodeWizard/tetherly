@@ -23,12 +23,13 @@ if [ -z "${PIN[$name]:-}" ]; then echo "::error::no pin named $name"; exit 2; fi
 read -r url want <<<"${PIN[$name]}"
 
 mkdir -p "$(dirname "$dest")"
-if [ -f "$dest" ] && echo "$want  $dest" | sha256sum -c --status 2>/dev/null; then
+# hashed from stdin: with a backslash in the path, sha256sum prefixes its output with "\"
+if [ -f "$dest" ] && [ "$(sha256sum < "$dest" | cut -d' ' -f1)" = "$want" ]; then
   echo "cached: $dest"
   exit 0
 fi
 curl -fsSL --retry 5 --retry-delay 5 -o "$dest.part" "$url"
-got=$(sha256sum "$dest.part" | cut -d' ' -f1)
+got=$(sha256sum < "$dest.part" | cut -d' ' -f1)
 if [ "$got" != "$want" ]; then
   echo "::error::SHA-256 mismatch for $name ($url): expected $want, got $got"
   rm -f "$dest.part"

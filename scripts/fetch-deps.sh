@@ -14,7 +14,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 # sha256 <file>: macOS has shasum, not sha256sum
-sha256() { (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1") | cut -d' ' -f1; }
+sha256() { (sha256sum < "$1" 2>/dev/null || shasum -a 256 < "$1") | cut -d' ' -f1; }
 
 # skip <dest> <pin>: true when <dest> already holds this pin
 skip() { [ -f "$1/.fetched" ] && [ "$(cat "$1/.fetched")" = "$2" ]; }
