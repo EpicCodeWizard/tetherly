@@ -258,13 +258,15 @@ jobs:
           workspaces: src-tauri
           key: ${{ matrix.target }}
 
+      # pwsh, not bash: Git Bash's /usr/bin/link.exe would shadow the MSVC linker
       - name: workspace build (dist profile)
-        shell: bash
+        shell: pwsh
         working-directory: src-tauri
         run: |
-          export GPU_CPU_FFMPEG_DIR="$RUNNER_TEMP/deps/ffmpeg-${{ matrix.arch }}"
-          export GPU_CPU_JPEG_DIR="$RUNNER_TEMP/deps/jpeg-${{ matrix.arch }}"
-          cargo build --workspace --profile dist --locked --target "$TARGET"
+          $env:GPU_CPU_FFMPEG_DIR = "$env:RUNNER_TEMP\deps\ffmpeg-${{ matrix.arch }}"
+          $env:GPU_CPU_JPEG_DIR = "$env:RUNNER_TEMP\deps\jpeg-${{ matrix.arch }}"
+          cargo build --workspace --profile dist --locked --target $env:TARGET
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: stage the bundle inputs
         shell: bash
@@ -272,20 +274,21 @@ jobs:
 
       # installers plus updater artifacts when the signing key is set
       - name: tauri build (NSIS and MSI)
-        shell: bash
+        shell: pwsh
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          set -e
-          export GPU_CPU_FFMPEG_DIR="$RUNNER_TEMP/deps/ffmpeg-${{ matrix.arch }}"
-          export GPU_CPU_JPEG_DIR="$RUNNER_TEMP/deps/jpeg-${{ matrix.arch }}"
-          extra=()
-          if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
-            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set: no updater artifacts in this build"
-            extra=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
-          fi
-          pnpm tauri build --target "$TARGET" --config src-tauri/tauri.bundle.conf.json "${extra[@]}" -- --profile dist
+          $env:GPU_CPU_FFMPEG_DIR = "$env:RUNNER_TEMP\deps\ffmpeg-${{ matrix.arch }}"
+          $env:GPU_CPU_JPEG_DIR = "$env:RUNNER_TEMP\deps\jpeg-${{ matrix.arch }}"
+          $extra = @()
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
+            Write-Output "::warning::TAURI_SIGNING_PRIVATE_KEY is not set: no updater artifacts in this build"
+            Set-Content -Path "$env:RUNNER_TEMP\no-updater.json" -Value '{"bundle":{"createUpdaterArtifacts":false}}'
+            $extra = @("--config", "$env:RUNNER_TEMP\no-updater.json")
+          }
+          pnpm tauri build --target $env:TARGET --config src-tauri/tauri.bundle.conf.json @extra -- --profile dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: collect the release files
         shell: bash
