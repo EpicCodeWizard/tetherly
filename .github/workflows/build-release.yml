@@ -265,6 +265,9 @@ jobs:
         run: |
           $env:GPU_CPU_FFMPEG_DIR = "$env:RUNNER_TEMP\deps\ffmpeg-${{ matrix.arch }}"
           $env:GPU_CPU_JPEG_DIR = "$env:RUNNER_TEMP\deps\jpeg-${{ matrix.arch }}"
+          # tauri::generate_context! embeds ../dist, so the frontend comes first
+          pnpm build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --workspace --profile dist --locked --target $env:TARGET
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
