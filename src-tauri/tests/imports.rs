@@ -24,7 +24,7 @@ const DLLS: &[&str] = &[
     "combase.dll", "shell32.dll", "shlwapi.dll", "comctl32.dll", "dwmapi.dll", "ws2_32.dll", "bcrypt.dll",
     "bcryptprimitives.dll", "crypt32.dll", "ncrypt.dll", "secur32.dll", "wintrust.dll", "mssign32.dll",
     "avrt.dll", "iphlpapi.dll", "dnsapi.dll", "psapi.dll", "mfplat.dll", "setupapi.dll", "msi.dll",
-    "dxgi.dll", "d3d11.dll", "dbghelp.dll", "winmm.dll", "newdev.dll", "cfgmgr32.dll", "imm32.dll",
+    "dxgi.dll", "d3d11.dll", "d2d1.dll", "dcomp.dll", "dwrite.dll", "dbghelp.dll", "winmm.dll", "newdev.dll", "cfgmgr32.dll", "imm32.dll",
     "sfc.dll", "powrprof.dll",
     "api-ms-win-core-synch-l1-2-0.dll",
     "api-ms-win-core-winrt-l1-1-0.dll",

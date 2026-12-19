@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pair-qr"
+description = "Enables the pair_qr command without any pre-configured scope."
+commands.allow = ["pair_qr"]
+
+[[permission]]
+identifier = "deny-pair-qr"
+description = "Denies the pair_qr command without any pre-configured scope."
+commands.deny = ["pair_qr"]

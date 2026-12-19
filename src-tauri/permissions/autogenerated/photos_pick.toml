@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-photos-pick"
+description = "Enables the photos_pick command without any pre-configured scope."
+commands.allow = ["photos_pick"]
+
+[[permission]]
+identifier = "deny-photos-pick"
+description = "Denies the photos_pick command without any pre-configured scope."
+commands.deny = ["photos_pick"]

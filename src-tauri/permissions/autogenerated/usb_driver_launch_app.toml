@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-usb-driver-launch-app"
+description = "Enables the usb_driver_launch_app command without any pre-configured scope."
+commands.allow = ["usb_driver_launch_app"]
+
+[[permission]]
+identifier = "deny-usb-driver-launch-app"
+description = "Denies the usb_driver_launch_app command without any pre-configured scope."
+commands.deny = ["usb_driver_launch_app"]

@@ -68,8 +68,8 @@ mod tests {
         );
         for r in &rows {
             assert!(!r.label.is_empty() && !r.group.is_empty());
-            // nothing is up in tests: only the link gate may hold a row back
-            assert!(r.available || !r.link.allowed, "{}", r.id);
+            // availability is the build's and this Windows'; the link gate travels apart
+            assert!(r.available || r.unavailable.is_some(), "{}", r.id);
         }
     }
 

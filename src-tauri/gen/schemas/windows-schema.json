@@ -177,6 +177,78 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the admin_dismiss command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-admin-dismiss",
+          "markdownDescription": "Enables the admin_dismiss command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the admin_retry command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-admin-retry",
+          "markdownDescription": "Enables the admin_retry command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the admin_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-admin-status",
+          "markdownDescription": "Enables the admin_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the assistive_prompt command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-assistive-prompt",
+          "markdownDescription": "Enables the assistive_prompt command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the assistive_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-assistive-state",
+          "markdownDescription": "Enables the assistive_state command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the av_hw_retry command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-av-hw-retry",
+          "markdownDescription": "Enables the av_hw_retry command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the av_phone_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-av-phone-settings",
+          "markdownDescription": "Enables the av_phone_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the av_settings_get command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-av-settings-get",
+          "markdownDescription": "Enables the av_settings_get command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the av_settings_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-av-settings-set",
+          "markdownDescription": "Enables the av_settings_set command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the bt_pair_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-bt-pair-start",
+          "markdownDescription": "Enables the bt_pair_start command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cards_get command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cards-get",
+          "markdownDescription": "Enables the cards_get command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cards_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cards-set",
+          "markdownDescription": "Enables the cards_set command without any pre-configured scope."
+        },
+        {
           "description": "Enables the connectivity_check command without any pre-configured scope.",
           "type": "string",
           "const": "allow-connectivity-check",
@@ -225,6 +297,12 @@
           "markdownDescription": "Enables the datalink_connect command without any pre-configured scope."
         },
         {
+          "description": "Enables the datalink_probe command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-datalink-probe",
+          "markdownDescription": "Enables the datalink_probe command without any pre-configured scope."
+        },
+        {
           "description": "Enables the datalink_status command without any pre-configured scope.",
           "type": "string",
           "const": "allow-datalink-status",
@@ -255,6 +333,84 @@
           "markdownDescription": "Enables the network_current command without any pre-configured scope."
         },
         {
+          "description": "Enables the open_apple_id_page command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-apple-id-page",
+          "markdownDescription": "Enables the open_apple_id_page command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pair_app_done command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pair-app-done",
+          "markdownDescription": "Enables the pair_app_done command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pair_app_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pair-app-status",
+          "markdownDescription": "Enables the pair_app_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pair_bluetooth_now command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pair-bluetooth-now",
+          "markdownDescription": "Enables the pair_bluetooth_now command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pair_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pair-cancel",
+          "markdownDescription": "Enables the pair_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pair_grants command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pair-grants",
+          "markdownDescription": "Enables the pair_grants command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pair_qr command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pair-qr",
+          "markdownDescription": "Enables the pair_qr command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pair_remove_iphone command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pair-remove-iphone",
+          "markdownDescription": "Enables the pair_remove_iphone command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pair_repair_go command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pair-repair-go",
+          "markdownDescription": "Enables the pair_repair_go command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pair_skip command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pair-skip",
+          "markdownDescription": "Enables the pair_skip command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pair_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pair-start",
+          "markdownDescription": "Enables the pair_start command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pair_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pair-status",
+          "markdownDescription": "Enables the pair_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the pair_wired command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-pair-wired",
+          "markdownDescription": "Enables the pair_wired command without any pre-configured scope."
+        },
+        {
           "description": "Enables the phone_audio_set command without any pre-configured scope.",
           "type": "string",
           "const": "allow-phone-audio-set",
@@ -265,6 +421,66 @@
           "type": "string",
           "const": "allow-phone-audio-settings",
           "markdownDescription": "Enables the phone_audio_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the phone_call_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-phone-call-state",
+          "markdownDescription": "Enables the phone_call_state command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the phone_favorites command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-phone-favorites",
+          "markdownDescription": "Enables the phone_favorites command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the phone_identity command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-phone-identity",
+          "markdownDescription": "Enables the phone_identity command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the phone_lookup command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-phone-lookup",
+          "markdownDescription": "Enables the phone_lookup command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the phone_recents command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-phone-recents",
+          "markdownDescription": "Enables the phone_recents command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the phone_refresh command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-phone-refresh",
+          "markdownDescription": "Enables the phone_refresh command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the phone_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-phone-start",
+          "markdownDescription": "Enables the phone_start command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the phone_take_prefill command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-phone-take-prefill",
+          "markdownDescription": "Enables the phone_take_prefill command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the phonelink_open_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-phonelink-open-settings",
+          "markdownDescription": "Enables the phonelink_open_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the phonelink_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-phonelink-status",
+          "markdownDescription": "Enables the phonelink_status command without any pre-configured scope."
         },
         {
           "description": "Enables the photos_albums command without any pre-configured scope.",
@@ -279,16 +495,76 @@
           "markdownDescription": "Enables the photos_cancel command without any pre-configured scope."
         },
         {
+          "description": "Enables the photos_create_album command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-photos-create-album",
+          "markdownDescription": "Enables the photos_create_album command without any pre-configured scope."
+        },
+        {
           "description": "Enables the photos_download command without any pre-configured scope.",
           "type": "string",
           "const": "allow-photos-download",
           "markdownDescription": "Enables the photos_download command without any pre-configured scope."
         },
         {
+          "description": "Enables the photos_favorite command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-photos-favorite",
+          "markdownDescription": "Enables the photos_favorite command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the photos_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-photos-file",
+          "markdownDescription": "Enables the photos_file command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the photos_info command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-photos-info",
+          "markdownDescription": "Enables the photos_info command without any pre-configured scope."
+        },
+        {
           "description": "Enables the photos_list command without any pre-configured scope.",
           "type": "string",
           "const": "allow-photos-list",
           "markdownDescription": "Enables the photos_list command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the photos_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-photos-open",
+          "markdownDescription": "Enables the photos_open command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the photos_page_leave command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-photos-page-leave",
+          "markdownDescription": "Enables the photos_page_leave command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the photos_page_prefetch command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-photos-page-prefetch",
+          "markdownDescription": "Enables the photos_page_prefetch command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the photos_page_thumb command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-photos-page-thumb",
+          "markdownDescription": "Enables the photos_page_thumb command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the photos_pick command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-photos-pick",
+          "markdownDescription": "Enables the photos_pick command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the photos_reveal command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-photos-reveal",
+          "markdownDescription": "Enables the photos_reveal command without any pre-configured scope."
         },
         {
           "description": "Enables the photos_thumb command without any pre-configured scope.",
@@ -357,18 +633,6 @@
           "markdownDescription": "Enables the reconnect command without any pre-configured scope."
         },
         {
-          "description": "Enables the remote_control_wired_check command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-remote-control-wired-check",
-          "markdownDescription": "Enables the remote_control_wired_check command without any pre-configured scope."
-        },
-        {
-          "description": "Enables the remote_control_wired_mount_ddi command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-remote-control-wired-mount-ddi",
-          "markdownDescription": "Enables the remote_control_wired_mount_ddi command without any pre-configured scope."
-        },
-        {
           "description": "Enables the run_action command without any pre-configured scope.",
           "type": "string",
           "const": "allow-run-action",
@@ -427,6 +691,12 @@
           "type": "string",
           "const": "allow-sideload-devices-list",
           "markdownDescription": "Enables the sideload_devices_list command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the sideload_devices_watch command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-sideload-devices-watch",
+          "markdownDescription": "Enables the sideload_devices_watch command without any pre-configured scope."
         },
         {
           "description": "Enables the sideload_install_app command without any pre-configured scope.",
@@ -489,6 +759,24 @@
           "markdownDescription": "Enables the transport_set_default command without any pre-configured scope."
         },
         {
+          "description": "Enables the tray_close_menu command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-tray-close-menu",
+          "markdownDescription": "Enables the tray_close_menu command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the tray_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-tray-open",
+          "markdownDescription": "Enables the tray_open command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the tray_quit command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-tray-quit",
+          "markdownDescription": "Enables the tray_quit command without any pre-configured scope."
+        },
+        {
           "description": "Enables the ui_ready command without any pre-configured scope.",
           "type": "string",
           "const": "allow-ui-ready",
@@ -505,6 +793,132 @@
           "type": "string",
           "const": "allow-update-install",
           "markdownDescription": "Enables the update_install command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the usb_driver_continue command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-usb-driver-continue",
+          "markdownDescription": "Enables the usb_driver_continue command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the usb_driver_install_app command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-usb-driver-install-app",
+          "markdownDescription": "Enables the usb_driver_install_app command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the usb_driver_launch_app command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-usb-driver-launch-app",
+          "markdownDescription": "Enables the usb_driver_launch_app command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the usb_driver_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-usb-driver-status",
+          "markdownDescription": "Enables the usb_driver_status command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the usb_driver_use_apple command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-usb-driver-use-apple",
+          "markdownDescription": "Enables the usb_driver_use_apple command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the window_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-window-close",
+          "markdownDescription": "Enables the window_close command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the window_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-window-open",
+          "markdownDescription": "Enables the window_open command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the window_system_menu command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-window-system-menu",
+          "markdownDescription": "Enables the window_system_menu command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the windows_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-windows-open",
+          "markdownDescription": "Enables the windows_open command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the admin_dismiss command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-admin-dismiss",
+          "markdownDescription": "Denies the admin_dismiss command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the admin_retry command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-admin-retry",
+          "markdownDescription": "Denies the admin_retry command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the admin_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-admin-status",
+          "markdownDescription": "Denies the admin_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the assistive_prompt command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-assistive-prompt",
+          "markdownDescription": "Denies the assistive_prompt command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the assistive_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-assistive-state",
+          "markdownDescription": "Denies the assistive_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the av_hw_retry command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-av-hw-retry",
+          "markdownDescription": "Denies the av_hw_retry command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the av_phone_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-av-phone-settings",
+          "markdownDescription": "Denies the av_phone_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the av_settings_get command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-av-settings-get",
+          "markdownDescription": "Denies the av_settings_get command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the av_settings_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-av-settings-set",
+          "markdownDescription": "Denies the av_settings_set command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the bt_pair_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-bt-pair-start",
+          "markdownDescription": "Denies the bt_pair_start command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cards_get command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cards-get",
+          "markdownDescription": "Denies the cards_get command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cards_set command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cards-set",
+          "markdownDescription": "Denies the cards_set command without any pre-configured scope."
         },
         {
           "description": "Denies the connectivity_check command without any pre-configured scope.",
@@ -555,6 +969,12 @@
           "markdownDescription": "Denies the datalink_connect command without any pre-configured scope."
         },
         {
+          "description": "Denies the datalink_probe command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-datalink-probe",
+          "markdownDescription": "Denies the datalink_probe command without any pre-configured scope."
+        },
+        {
           "description": "Denies the datalink_status command without any pre-configured scope.",
           "type": "string",
           "const": "deny-datalink-status",
@@ -585,6 +1005,84 @@
           "markdownDescription": "Denies the network_current command without any pre-configured scope."
         },
         {
+          "description": "Denies the open_apple_id_page command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-apple-id-page",
+          "markdownDescription": "Denies the open_apple_id_page command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pair_app_done command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pair-app-done",
+          "markdownDescription": "Denies the pair_app_done command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pair_app_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pair-app-status",
+          "markdownDescription": "Denies the pair_app_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pair_bluetooth_now command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pair-bluetooth-now",
+          "markdownDescription": "Denies the pair_bluetooth_now command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pair_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pair-cancel",
+          "markdownDescription": "Denies the pair_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pair_grants command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pair-grants",
+          "markdownDescription": "Denies the pair_grants command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pair_qr command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pair-qr",
+          "markdownDescription": "Denies the pair_qr command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pair_remove_iphone command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pair-remove-iphone",
+          "markdownDescription": "Denies the pair_remove_iphone command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pair_repair_go command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pair-repair-go",
+          "markdownDescription": "Denies the pair_repair_go command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pair_skip command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pair-skip",
+          "markdownDescription": "Denies the pair_skip command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pair_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pair-start",
+          "markdownDescription": "Denies the pair_start command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pair_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pair-status",
+          "markdownDescription": "Denies the pair_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the pair_wired command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-pair-wired",
+          "markdownDescription": "Denies the pair_wired command without any pre-configured scope."
+        },
+        {
           "description": "Denies the phone_audio_set command without any pre-configured scope.",
           "type": "string",
           "const": "deny-phone-audio-set",
@@ -595,6 +1093,66 @@
           "type": "string",
           "const": "deny-phone-audio-settings",
           "markdownDescription": "Denies the phone_audio_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the phone_call_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-phone-call-state",
+          "markdownDescription": "Denies the phone_call_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the phone_favorites command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-phone-favorites",
+          "markdownDescription": "Denies the phone_favorites command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the phone_identity command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-phone-identity",
+          "markdownDescription": "Denies the phone_identity command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the phone_lookup command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-phone-lookup",
+          "markdownDescription": "Denies the phone_lookup command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the phone_recents command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-phone-recents",
+          "markdownDescription": "Denies the phone_recents command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the phone_refresh command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-phone-refresh",
+          "markdownDescription": "Denies the phone_refresh command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the phone_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-phone-start",
+          "markdownDescription": "Denies the phone_start command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the phone_take_prefill command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-phone-take-prefill",
+          "markdownDescription": "Denies the phone_take_prefill command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the phonelink_open_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-phonelink-open-settings",
+          "markdownDescription": "Denies the phonelink_open_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the phonelink_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-phonelink-status",
+          "markdownDescription": "Denies the phonelink_status command without any pre-configured scope."
         },
         {
           "description": "Denies the photos_albums command without any pre-configured scope.",
@@ -609,16 +1167,76 @@
           "markdownDescription": "Denies the photos_cancel command without any pre-configured scope."
         },
         {
+          "description": "Denies the photos_create_album command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-photos-create-album",
+          "markdownDescription": "Denies the photos_create_album command without any pre-configured scope."
+        },
+        {
           "description": "Denies the photos_download command without any pre-configured scope.",
           "type": "string",
           "const": "deny-photos-download",
           "markdownDescription": "Denies the photos_download command without any pre-configured scope."
         },
         {
+          "description": "Denies the photos_favorite command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-photos-favorite",
+          "markdownDescription": "Denies the photos_favorite command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the photos_file command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-photos-file",
+          "markdownDescription": "Denies the photos_file command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the photos_info command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-photos-info",
+          "markdownDescription": "Denies the photos_info command without any pre-configured scope."
+        },
+        {
           "description": "Denies the photos_list command without any pre-configured scope.",
           "type": "string",
           "const": "deny-photos-list",
           "markdownDescription": "Denies the photos_list command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the photos_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-photos-open",
+          "markdownDescription": "Denies the photos_open command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the photos_page_leave command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-photos-page-leave",
+          "markdownDescription": "Denies the photos_page_leave command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the photos_page_prefetch command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-photos-page-prefetch",
+          "markdownDescription": "Denies the photos_page_prefetch command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the photos_page_thumb command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-photos-page-thumb",
+          "markdownDescription": "Denies the photos_page_thumb command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the photos_pick command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-photos-pick",
+          "markdownDescription": "Denies the photos_pick command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the photos_reveal command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-photos-reveal",
+          "markdownDescription": "Denies the photos_reveal command without any pre-configured scope."
         },
         {
           "description": "Denies the photos_thumb command without any pre-configured scope.",
@@ -687,18 +1305,6 @@
           "markdownDescription": "Denies the reconnect command without any pre-configured scope."
         },
         {
-          "description": "Denies the remote_control_wired_check command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-remote-control-wired-check",
-          "markdownDescription": "Denies the remote_control_wired_check command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the remote_control_wired_mount_ddi command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-remote-control-wired-mount-ddi",
-          "markdownDescription": "Denies the remote_control_wired_mount_ddi command without any pre-configured scope."
-        },
-        {
           "description": "Denies the run_action command without any pre-configured scope.",
           "type": "string",
           "const": "deny-run-action",
@@ -757,6 +1363,12 @@
           "type": "string",
           "const": "deny-sideload-devices-list",
           "markdownDescription": "Denies the sideload_devices_list command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the sideload_devices_watch command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-sideload-devices-watch",
+          "markdownDescription": "Denies the sideload_devices_watch command without any pre-configured scope."
         },
         {
           "description": "Denies the sideload_install_app command without any pre-configured scope.",
@@ -819,6 +1431,24 @@
           "markdownDescription": "Denies the transport_set_default command without any pre-configured scope."
         },
         {
+          "description": "Denies the tray_close_menu command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-tray-close-menu",
+          "markdownDescription": "Denies the tray_close_menu command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the tray_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-tray-open",
+          "markdownDescription": "Denies the tray_open command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the tray_quit command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-tray-quit",
+          "markdownDescription": "Denies the tray_quit command without any pre-configured scope."
+        },
+        {
           "description": "Denies the ui_ready command without any pre-configured scope.",
           "type": "string",
           "const": "deny-ui-ready",
@@ -835,6 +1465,60 @@
           "type": "string",
           "const": "deny-update-install",
           "markdownDescription": "Denies the update_install command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the usb_driver_continue command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-usb-driver-continue",
+          "markdownDescription": "Denies the usb_driver_continue command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the usb_driver_install_app command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-usb-driver-install-app",
+          "markdownDescription": "Denies the usb_driver_install_app command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the usb_driver_launch_app command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-usb-driver-launch-app",
+          "markdownDescription": "Denies the usb_driver_launch_app command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the usb_driver_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-usb-driver-status",
+          "markdownDescription": "Denies the usb_driver_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the usb_driver_use_apple command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-usb-driver-use-apple",
+          "markdownDescription": "Denies the usb_driver_use_apple command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the window_close command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-window-close",
+          "markdownDescription": "Denies the window_close command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the window_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-window-open",
+          "markdownDescription": "Denies the window_open command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the window_system_menu command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-window-system-menu",
+          "markdownDescription": "Denies the window_system_menu command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the windows_open command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-windows-open",
+          "markdownDescription": "Denies the windows_open command without any pre-configured scope."
         },
         {
           "description": "This permission set configures if your\napplication can enable or disable auto\nstarting the application on boot.\n\n#### Granted Permissions\n\nIt allows all to check, enable and\ndisable the automatic start on boot.\n\n\n#### This default permission set includes:\n\n- `allow-enable`\n- `allow-disable`\n- `allow-is-enabled`",

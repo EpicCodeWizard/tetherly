@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pair-app-done"
+description = "Enables the pair_app_done command without any pre-configured scope."
+commands.allow = ["pair_app_done"]
+
+[[permission]]
+identifier = "deny-pair-app-done"
+description = "Denies the pair_app_done command without any pre-configured scope."
+commands.deny = ["pair_app_done"]

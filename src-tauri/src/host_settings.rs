@@ -70,15 +70,15 @@ fn set_field(s: &mut Settings, id: &str, value: &str) -> Result<(), String> {
 pub fn form(s: &Settings) -> Vec<SettingField> {
     vec![SettingField {
         id: "hw_accel".into(),
-        label: "Hardware acceleration".into(),
+        label: i18n::t("settings.hwAccel.label").into(),
         kind: "select".into(),
         value: s.pref().key().into(),
         options: vec![
-            ("auto".into(), "Auto".into()),
-            ("gpu".into(), "GPU".into()),
-            ("cpu".into(), "CPU".into()),
+            ("auto".into(), i18n::t("settings.hwAccel.auto").into()),
+            ("gpu".into(), i18n::t("settings.hwAccel.gpu").into()),
+            ("cpu".into(), i18n::t("settings.hwAccel.cpu").into()),
         ],
-        note: "Auto: the GPU, the CPU when no GPU can. GPU or CPU: only that. Features pick it up when they start.".into(),
+        note: i18n::t("settings.hwAccel.note").into(),
     }]
 }
 

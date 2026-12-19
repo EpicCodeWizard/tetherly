@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-tray-close-menu"
+description = "Enables the tray_close_menu command without any pre-configured scope."
+commands.allow = ["tray_close_menu"]
+
+[[permission]]
+identifier = "deny-tray-close-menu"
+description = "Denies the tray_close_menu command without any pre-configured scope."
+commands.deny = ["tray_close_menu"]

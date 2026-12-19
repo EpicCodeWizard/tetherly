@@ -297,10 +297,9 @@ fn variants_are_mutually_exclusive() {
     assert_eq!(h.state("both"), State::Stopped);
     assert!(h.log_has("notif-only", "dummy notif-only run 1"));
     assert_eq!(h.host.start("both").unwrap_err(), "stop notif-only first");
-    assert_eq!(
-        h.host.start("notif-only").unwrap_err(),
-        "notif-only is already running"
-    );
+    // starting the row that runs is a no-op, not an error
+    assert_eq!(h.host.start("notif-only").unwrap().state, State::Running);
+    assert!(!h.log_has("notif-only", "dummy notif-only run 2"));
     assert!(
         h.host
             .send_command("media-only", "echo", Some("x"))

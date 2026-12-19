@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-phone-take-prefill"
+description = "Enables the phone_take_prefill command without any pre-configured scope."
+commands.allow = ["phone_take_prefill"]
+
+[[permission]]
+identifier = "deny-phone-take-prefill"
+description = "Denies the phone_take_prefill command without any pre-configured scope."
+commands.deny = ["phone_take_prefill"]

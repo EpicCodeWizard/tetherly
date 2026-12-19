@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-phone-call-state"
+description = "Enables the phone_call_state command without any pre-configured scope."
+commands.allow = ["phone_call_state"]
+
+[[permission]]
+identifier = "deny-phone-call-state"
+description = "Denies the phone_call_state command without any pre-configured scope."
+commands.deny = ["phone_call_state"]

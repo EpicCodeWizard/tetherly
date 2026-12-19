@@ -71,26 +71,28 @@ fn descendants(root: u32) -> Vec<(u32, String)> {
     out
 }
 
-/// A process default CPU set steers every thread of another process without affinity's hard,
-/// inherited limit. This process keeps none: it would also cover feature threads with no role.
-/// Returns how many were placed now.
+/// Each WebView2 process gets ABOVE_NORMAL priority, so scrolling and input stay smooth when the
+/// PC is busy: one step over other apps, below the HIGH of the audio/video pipelines, never
+/// REALTIME. A process default CPU set (when the plan has WebView CPUs) steers every thread of
+/// another process without affinity's hard, inherited limit; this process keeps none, it would
+/// also cover feature threads with no role. Returns how many were handled now.
 pub fn place_webview(already: &mut Vec<u32>) -> usize {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_SET_LIMITED_INFORMATION, SetProcessDefaultCpuSets,
+        ABOVE_NORMAL_PRIORITY_CLASS, OpenProcess, PROCESS_SET_INFORMATION,
+        PROCESS_SET_LIMITED_INFORMATION, SetPriorityClass, SetProcessDefaultCpuSets,
     };
     let ids = cpu::plan().cpus(Role::WebView);
-    if ids.is_empty() {
-        return 0;
-    }
     let mut n = 0;
     for (pid, name) in descendants(std::process::id()) {
         if !name.eq_ignore_ascii_case("msedgewebview2.exe") || already.contains(&pid) {
             continue;
         }
         unsafe {
-            if let Ok(h) = OpenProcess(PROCESS_SET_LIMITED_INFORMATION, false, pid) {
-                if SetProcessDefaultCpuSets(h, Some(ids)).as_bool() {
+            if let Ok(h) = OpenProcess(PROCESS_SET_INFORMATION | PROCESS_SET_LIMITED_INFORMATION, false, pid) {
+                let prio = SetPriorityClass(h, ABOVE_NORMAL_PRIORITY_CLASS).is_ok();
+                let cpus = !ids.is_empty() && SetProcessDefaultCpuSets(h, Some(ids)).as_bool();
+                if prio || cpus {
                     n += 1;
                 }
                 let _ = CloseHandle(h);
@@ -103,9 +105,6 @@ pub fn place_webview(already: &mut Vec<u32>) -> usize {
 
 /// For the life of the app: WebView2 processes come and go as the window closes and reopens.
 pub fn spawn_webview_placer() {
-    if cpu::plan().cpus(Role::WebView).is_empty() {
-        return;
-    }
     let _ = std::thread::Builder::new()
         .name("webview-placer".into())
         .spawn(|| {

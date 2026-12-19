@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pair-status"
+description = "Enables the pair_status command without any pre-configured scope."
+commands.allow = ["pair_status"]
+
+[[permission]]
+identifier = "deny-pair-status"
+description = "Denies the pair_status command without any pre-configured scope."
+commands.deny = ["pair_status"]

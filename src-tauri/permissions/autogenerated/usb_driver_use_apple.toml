@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-usb-driver-use-apple"
+description = "Enables the usb_driver_use_apple command without any pre-configured scope."
+commands.allow = ["usb_driver_use_apple"]
+
+[[permission]]
+identifier = "deny-usb-driver-use-apple"
+description = "Denies the usb_driver_use_apple command without any pre-configured scope."
+commands.deny = ["usb_driver_use_apple"]

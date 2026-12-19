@@ -14,7 +14,6 @@ name = "tetherly"
 path = "src/main.rs"
 
 [build-dependencies]
-ipa-stamp = { path = "crates/ipa-stamp" }
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
@@ -27,6 +26,7 @@ clipboard-windows = { path = "crates/clipboard/windows" }
 files-windows = { path = "crates/files/windows" }
 camera-windows = { path = "crates/camera/windows" }
 screen-mirror-windows = { path = "crates/screen-mirror/windows" }
+mirror-window = { path = "crates/mirror-window" }
 airplay-windows = { path = "crates/airplay/windows" }
 microphone-windows = { path = "crates/microphone/windows" }
 remote-control-windows = { path = "crates/remote-control/windows" }
@@ -42,12 +42,22 @@ sideload = { path = "crates/sideload" }
 tokio = { version = "1", default-features = false, features = ["sync", "rt-multi-thread", "time", "io-util"] }
 tokio-util = "0.7"
 logging = { path = "crates/logging" }
-tauri = { version = "2", default-features = false, features = ["wry", "common-controls-v6"] }
+# User-facing text, from app/src/i18n/en.json.
+i18n = { path = "crates/i18n" }
+tauri = { version = "2", default-features = false, features = ["wry", "common-controls-v6", "tray-icon"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Updates from GitHub Releases, signature-checked against the key in tauri.conf.json.
 tauri-plugin-updater = "2"
 tauri-plugin-autostart = "2"
+# The WebView2 types wry already uses: the camera and microphone windows grant their own capture.
+webview2-com = "0.39"
+# onboarding: the pairing QR code (rendered as SVG by hand) and its one-time token
+qrcode = { version = "0.14", default-features = false }
+rand = "0.8"
+# the elevated helper's request MACs (HMAC-SHA256, constant-time verify)
+hmac = "0.12"
+sha2 = "0.10"
 
 [features]
 # custom-protocol by default so any cargo build serves the embedded page, not the dev server URL.
@@ -66,16 +76,25 @@ features = [
   "Win32_Graphics_Direct3D11",
   "Win32_Graphics_Dxgi",
   "Win32_Graphics_Dxgi_Common",
+  "Win32_Graphics_Gdi",
+  "Win32_Globalization",
   "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_Console",
   "Win32_System_Diagnostics_Debug",
   "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_IO",
   "Win32_System_LibraryLoader",
   "Win32_System_Kernel",
+  "Win32_System_Pipes",
+  "Win32_System_Registry",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
   "Win32_UI_HiDpi",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
 ]
 
 [workspace]
@@ -90,7 +109,10 @@ members = [
     "crates/sideload",
     "crates/ipa-stamp",
     "crates/bluetooth",
+    # Dev diagnostic CLI (iPhone Bluetooth profile survey); never a dependency of the app.
+    "crates/bt-survey",
     "crates/logging",
+    "crates/i18n",
     "crates/tests",
     "crates/image-utils",
     "crates/h264-config",
@@ -115,6 +137,7 @@ members = [
     "crates/camera/windows/mf_source",
     "crates/screen-mirror/ios",
     "crates/screen-mirror/windows",
+    "crates/mirror-window",
     "crates/airplay/windows",
     "crates/microphone/ios",
     "crates/microphone/windows",
@@ -141,18 +164,28 @@ windows-core = "0.62"
 opt-level = 3
 lto = "fat"
 codegen-units = 1
-debug = 1
+# no debuginfo in shipped builds (dist inherits it); test builds (fast) keep line tables
+debug = false
 panic = "unwind"
 
 # No opt-level "z" overrides: every crate builds at 3, latency first.
 
 # The Tauri app's optimized build (`pnpm tauri build -- --profile dist`).
+# test builds: optimized but quick to rebuild (incremental, cached on D:); release and dist keep fat LTO
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+debug = 1
+
 [profile.dist]
 inherits = "release"
 codegen-units = 1
 lto = "fat"
 strip = true
 opt-level = 3
+debug = false
 panic = "unwind"
 
 # Impactor v2.7.2 (https://github.com/claration/Impactor, MIT; plume_core, omnisette and

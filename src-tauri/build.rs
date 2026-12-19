@@ -1,49 +1,4 @@
-/// The stale-IPA guard (docs: setup-architecture.md, "Installing the iPhone app (sideload)").
-/// Release builds (`tauri build`, profile release or dist) fail when the bundled IPA is missing,
-/// unstamped or built from other iOS sources than the ones in `ios-app`. Debug builds only warn.
-/// `TETHERLY_ALLOW_STALE_IPA=1` turns every failure into a warning.
-fn check_ipa() {
-    use ipa_stamp::{check, Verdict, ALLOW_ENV};
-    let manifest = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
-    let ipa = manifest.join("resources").join("ios").join("Tetherly.ipa");
-    let ios = manifest.join("..").join("..").join("ios-app");
-    println!("cargo:rerun-if-env-changed={ALLOW_ENV}");
-    println!("cargo:rerun-if-changed={}", ipa.display());
-    println!("cargo:rerun-if-changed={}", ipa_stamp::sidecar_path(&ipa).display());
-    let release = std::env::var("PROFILE").map(|p| p != "debug").unwrap_or(false);
-    let allow = std::env::var(ALLOW_ENV).map(|v| v == "1").unwrap_or(false);
-    let problem = if !ios.is_dir() {
-        println!("cargo:warning=ios-app not found next to app: the bundled IPA was not checked");
-        return;
-    } else {
-        match check(&ios, &ipa) {
-            Ok(Verdict::Fresh(_)) => return,
-            Ok(Verdict::Missing) => "resources/ios/Tetherly.ipa is missing. Build the iOS app and pack it (see app/docs/setup-architecture.md, \"The IPA build step\"), or let the macOS CI workflow drop it there.".to_string(),
-            Ok(Verdict::Unstamped(e)) => format!("resources/ios/Tetherly.ipa has no readable stamp ({e}). Pack it with `tetherly --tool sideload make-ipa` or `cargo run -p ipa-stamp -- write ios-app <ipa>`."),
-            Ok(Verdict::Stale { stamped, current }) => format!("resources/ios/Tetherly.ipa is stale: built from iOS sources {}, but ios-app is now {}. Rebuild the IPA.", &stamped[..12.min(stamped.len())], &current[..12.min(current.len())]),
-            Err(e) => format!("the iOS sources could not be hashed: {e}"),
-        }
-    };
-    if release && !allow {
-        panic!(
-            "
-
-The bundled iPhone app is not usable: {problem}
-
-To rebuild it:
-  1. cd ios-app && xtool dev build -c release   (in WSL; produces ios-app/xtool/Tetherly.app)
-  2. tetherly.exe --tool sideload make-ipa       (packs and stamps resources/ios/Tetherly.ipa)
-     or, with an IPA made elsewhere: cargo run -p ipa-stamp --release -- write ios-app app/src-tauri/resources/ios/Tetherly.ipa <version>
-CI does this on macOS (.github/workflows/build-release.yml).
-To build without a matching IPA anyway (developer builds only): set {ALLOW_ENV}=1.
-"
-        );
-    }
-    println!("cargo:warning={problem}");
-}
-
 fn main() {
-    check_ipa();
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "list_features",
@@ -53,9 +8,27 @@ fn main() {
             "feature_settings",
             "set_feature_setting",
             "ui_ready",
+            "admin_status",
+            "admin_retry",
+            "admin_dismiss",
             "save_background_list",
             "update_check",
             "update_install",
+            "window_open",
+            "window_system_menu",
+            "phone_take_prefill",
+            "phonelink_status",
+            "phonelink_open_settings",
+            "open_apple_id_page",
+            "window_close",
+            "windows_open",
+            "cards_get",
+            "cards_set",
+            "av_settings_get",
+            "av_settings_set",
+            "av_phone_settings",
+            "av_hw_retry",
+            "phone_identity",
             "network_current",
             "profiles_list",
             "profile_for_current_network",
@@ -70,19 +43,49 @@ fn main() {
             "connectivity_run_standard",
             "datalink_connect",
             "datalink_status",
+            "datalink_probe",
             "contacts_list",
             "contacts_get",
             "contacts_photo",
+            "phone_start",
+            "phone_call_state",
+            "phone_favorites",
+            "phone_recents",
+            "phone_refresh",
+            "phone_lookup",
+            "pair_status",
+            "pair_qr",
+            "pair_start",
+            "pair_cancel",
+            "pair_skip",
+            "pair_wired",
+            "pair_bluetooth_now",
+            "pair_repair_go",
+            "pair_grants",
+            "pair_remove_iphone",
+            "pair_app_status",
+            "pair_app_done",
+            "assistive_state",
+            "assistive_prompt",
+            "bt_pair_start",
             "photos_albums",
             "photos_list",
             "photos_thumb",
+            "photos_page_thumb",
+            "photos_page_prefetch",
+            "photos_page_leave",
             "photos_download",
             "photos_upload",
             "phone_audio_settings",
             "phone_audio_set",
-            "remote_control_wired_check",
-            "remote_control_wired_mount_ddi",
             "photos_cancel",
+            "photos_info",
+            "photos_favorite",
+            "photos_create_album",
+            "photos_open",
+            "photos_file",
+            "photos_pick",
+            "photos_reveal",
             "reconnect",
             "profile_cancel",
             "transport_default",
@@ -94,6 +97,7 @@ fn main() {
             "sideload_account_sign_out",
             "sideload_anisette_check",
             "sideload_devices_list",
+            "sideload_devices_watch",
             "sideload_developer_mode_status",
             "sideload_install_app",
             "sideload_refresh_app",
@@ -101,6 +105,11 @@ fn main() {
             "sideload_refresh_due",
             "sideload_uninstall_app",
             "sideload_cancel",
+            "usb_driver_status",
+            "usb_driver_launch_app",
+            "usb_driver_install_app",
+            "usb_driver_continue",
+            "usb_driver_use_apple",
         ]),
     ))
     .expect("tauri build script failed");

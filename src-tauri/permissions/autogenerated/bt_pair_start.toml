@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bt-pair-start"
+description = "Enables the bt_pair_start command without any pre-configured scope."
+commands.allow = ["bt_pair_start"]
+
+[[permission]]
+identifier = "deny-bt-pair-start"
+description = "Denies the bt_pair_start command without any pre-configured scope."
+commands.deny = ["bt_pair_start"]

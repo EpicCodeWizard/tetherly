@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-windows-open"
+description = "Enables the windows_open command without any pre-configured scope."
+commands.allow = ["windows_open"]
+
+[[permission]]
+identifier = "deny-windows-open"
+description = "Denies the windows_open command without any pre-configured scope."
+commands.deny = ["windows_open"]

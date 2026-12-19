@@ -33,52 +33,53 @@ enum Check {
 /// One thing a feature needs that is newer than the start build.
 #[derive(Clone, Copy)]
 pub struct Need {
-    pub what: &'static str,
+    /// The text, from en.json for the needs shown in the UI.
+    pub what: fn() -> &'static str,
     /// As Microsoft Learn (or the installer) states it.
-    pub min: &'static str,
+    pub min: fn() -> &'static str,
     check: Check,
 }
 
-const fn need(what: &'static str, min: &'static str, check: Check) -> Need {
+const fn need(what: fn() -> &'static str, min: fn() -> &'static str, check: Check) -> Need {
     Need { what, min, check }
 }
 
 const GATT_SESSION: Need = need(
-    "Bluetooth LE GATT sessions",
-    "Windows 10 version 1703 (build 15063)",
+    || i18n::t("errors.compat.what.gattSession"),
+    || i18n::t("errors.compat.min.win1703"),
     Check::Type("Windows.Devices.Bluetooth.GenericAttributeProfile.GattSession"),
 );
 /// `GattSession.FromDeviceIdAsync(BluetoothLEDevice.BluetoothDeviceId)` from 1709; on 1703
 /// `bluetooth::devices::maintained_session` takes a service's `GattDeviceService.Session`.
 const GATT_SESSION_OPEN: Need = need(
-    "a way to open a GATT session (BluetoothDeviceId or GattDeviceService.Session)",
-    "Windows 10 version 1703 (build 15063)",
+    || i18n::t("errors.compat.what.gattSessionOpen"),
+    || i18n::t("errors.compat.min.win1703"),
     Check::Any(&[
         Check::Property("Windows.Devices.Bluetooth.BluetoothLEDevice", "BluetoothDeviceId"),
         Check::Property("Windows.Devices.Bluetooth.GenericAttributeProfile.GattDeviceService", "Session"),
     ]),
 );
 const GATT_SERVER: Need = need(
-    "a Bluetooth LE GATT server",
-    "Windows 10 version 1703 (build 15063)",
+    || i18n::t("errors.compat.what.gattServer"),
+    || i18n::t("errors.compat.min.win1703"),
     Check::Type("Windows.Devices.Bluetooth.GenericAttributeProfile.GattServiceProvider"),
 );
 const A2DP_SINK: Need = need(
-    "Bluetooth audio playback connections",
-    "Windows 10 version 2004 (build 19041)",
+    || i18n::t("errors.compat.what.a2dpSink"),
+    || i18n::t("errors.compat.min.win2004"),
     Check::Type("Windows.Media.Audio.AudioPlaybackConnection"),
 );
 /// Optional for the camera: without it only the DirectShow camera runs.
 const MF_VCAM: Need = need(
-    "the Media Foundation virtual camera (MFCreateVirtualCamera)",
-    "Windows 11 (build 22000)",
+    || i18n::t("errors.compat.what.mfVirtualCamera"),
+    || i18n::t("errors.compat.min.win11"),
     Check::Export("mfsensorgroup.dll", "MFCreateVirtualCamera"),
 );
 /// Optional for the microphone: usbip-win2 0.9.8.0's setup.iss has `MinVersion=10.0.18362`.
 /// Below it the microphone uses a virtual cable and the DirectShow filter.
 const USBIP: Need = need(
-    "the USB microphone driver (usbip-win2)",
-    "Windows 10 version 1903 (build 18362)",
+    || i18n::t("errors.compat.what.usbip"),
+    || i18n::t("errors.compat.min.win1903"),
     Check::Build(18362),
 );
 
@@ -102,10 +103,10 @@ pub fn mf_virtual_camera_present() -> bool {
 pub fn row_notice(row: &str) -> Option<&'static str> {
     match row {
         "camera" if !mf_virtual_camera_present() => Some(
-            "Only \"Webcam (Tether fast)\" runs on this Windows. Browsers, Teams, Zoom and OBS see it; apps that use Media Foundation only (the Camera app, Store apps, Windows Hello) won't.",
+            i18n::t("errors.compat.cameraFallback"),
         ),
         "microphone" if !satisfied(USBIP.check) => Some(
-            "The USB microphone needs Windows 10 version 1903 or later. Here the microphone goes to a virtual audio cable (install one such as VB-CABLE, then record from CABLE Output) and to the DirectShow microphone.",
+            i18n::t("errors.compat.micFallback"),
         ),
         _ => None,
     }
@@ -159,8 +160,8 @@ pub fn os_version() -> (u32, u32, u32) {
 
 pub fn os_name() -> String {
     let (maj, min, build) = os_version();
-    let name = if build >= 22000 { "Windows 11" } else if maj == 10 { "Windows 10" } else { "Windows" };
-    format!("{name} ({maj}.{min}, build {build})")
+    let name = if build >= 22000 { i18n::t("errors.compat.windows11") } else if maj == 10 { i18n::t("errors.compat.windows10") } else { i18n::t("errors.compat.windows") };
+    i18n::tf("errors.compat.osName", &[("name", &name), ("major", &maj), ("minor", &min), ("build", &build)])
 }
 
 fn satisfied(c: Check) -> bool {
@@ -188,8 +189,8 @@ pub fn unavailable_reason(feature: &str, row: &str) -> Option<String> {
     let r = if missing.is_empty() {
         None
     } else {
-        let list: Vec<String> = missing.iter().map(|n| format!("{} ({} or later)", n.what, n.min)).collect();
-        Some(format!("Needs {}. This PC runs {}.", list.join(" and "), os_name()))
+        let list: Vec<String> = missing.iter().map(|n| i18n::tf("errors.compat.orLater", &[("what", &(n.what)()), ("min", &(n.min)())])).collect();
+        Some(i18n::tf("errors.compat.needs", &[("list", &list.join(i18n::t("errors.compat.and"))), ("os", &os_name())]))
     };
     cache.lock().unwrap_or_else(|e| e.into_inner()).insert(key, r.clone());
     r
@@ -199,13 +200,13 @@ pub fn unavailable_reason(feature: &str, row: &str) -> Option<String> {
 const EXTRAS: &[Need] = &[
     MF_VCAM,
     USBIP,
-    need("precise timers (CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)", "Windows 10 version 1803 (build 17134)", Check::Build(17134)),
-    need("race-free mirrored ring buffers (MapViewOfFile3)", "Windows 10 version 1803 (build 17134)", Check::Export("kernelbase.dll", "MapViewOfFile3")),
-    need("per-monitor DPI v2 (SetProcessDpiAwarenessContext)", "Windows 10 version 1703 (build 15063)", Check::Export("user32.dll", "SetProcessDpiAwarenessContext")),
-    need("driver removal through DiUninstallDriverW", "Windows 10 version 1703 (build 15063)", Check::Export("newdev.dll", "DiUninstallDriverW")),
-    need("EcoQoS thread power throttling", "Windows 11 (build 22000)", Check::Build(22000)),
-    need("Bluetooth LE preferred connection parameters", "Windows 11 (build 22000)", Check::Type("Windows.Devices.Bluetooth.BluetoothLEPreferredConnectionParameters")),
-    need("excluding windows from capture (WDA_EXCLUDEFROMCAPTURE)", "Windows 10 version 2004 (build 19041)", Check::Build(19041)),
+    need(|| "precise timers (CREATE_WAITABLE_TIMER_HIGH_RESOLUTION)", || "Windows 10 version 1803 (build 17134)", Check::Build(17134)),
+    need(|| "race-free mirrored ring buffers (MapViewOfFile3)", || "Windows 10 version 1803 (build 17134)", Check::Export("kernelbase.dll", "MapViewOfFile3")),
+    need(|| "per-monitor DPI v2 (SetProcessDpiAwarenessContext)", || "Windows 10 version 1703 (build 15063)", Check::Export("user32.dll", "SetProcessDpiAwarenessContext")),
+    need(|| "driver removal through DiUninstallDriverW", || "Windows 10 version 1703 (build 15063)", Check::Export("newdev.dll", "DiUninstallDriverW")),
+    need(|| "EcoQoS thread power throttling", || "Windows 11 (build 22000)", Check::Build(22000)),
+    need(|| "Bluetooth LE preferred connection parameters", || "Windows 11 (build 22000)", Check::Type("Windows.Devices.Bluetooth.BluetoothLEPreferredConnectionParameters")),
+    need(|| "excluding windows from capture (WDA_EXCLUDEFROMCAPTURE)", || "Windows 10 version 2004 (build 19041)", Check::Build(19041)),
 ];
 
 /// The vendor-neutral GPU part: every DXGI hardware adapter, a real D3D11 device on it and its
@@ -344,7 +345,7 @@ pub fn report(rows: &[ReportRow], with_gpu: bool) -> String {
     }
     let _ = writeln!(out, "\nOptional extras");
     for n in EXTRAS {
-        let _ = writeln!(out, "  {}: {}", n.what, if satisfied(n.check) { "yes".to_string() } else { format!("no (needs {})", n.min) });
+        let _ = writeln!(out, "  {}: {}", (n.what)(), if satisfied(n.check) { "yes".to_string() } else { format!("no (needs {})", (n.min)()) });
     }
     if with_gpu {
         gpu_report(&mut out);
@@ -382,7 +383,7 @@ mod tests {
             assert!(!needs(id).is_empty(), "{id}");
         }
         for n in ["notifications", "remote-control", "bluetooth-speaker"].iter().flat_map(|id| needs(id)).chain(EXTRAS) {
-            assert!(n.min.starts_with("Windows 1"), "{}: {}", n.what, n.min);
+            assert!((n.min)().starts_with("Windows 1"), "{}: {}", (n.what)(), (n.min)());
         }
         assert!(os_version().2 >= START_BUILD, "this test machine runs an older build than the exe supports");
         let r = report(&[("clipboard".into(), "clipboard".into(), "Clipboard sync".into())], false);

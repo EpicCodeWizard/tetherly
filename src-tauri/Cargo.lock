@@ -112,6 +112,7 @@ dependencies = [
  "fdk-aac",
  "fdk-aac-sys",
  "gpu",
+ "i18n",
  "plist",
  "screen-mirror-windows",
  "serde",
@@ -787,6 +788,7 @@ dependencies = [
  "clap",
  "crossbeam-channel",
  "ctrlc",
+ "i18n",
  "logging",
  "serde",
  "serde_json",
@@ -833,6 +835,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bf88ba1141d185c399bee5288d850d63b8369520c1eafc32a0430b5b6c287bf4"
 dependencies = [
  "tinyvec",
+]
+
+[[package]]
+name = "bt-survey"
+version = "0.1.0"
+dependencies = [
+ "bluetooth",
+ "ctrlc",
+ "serde",
+ "serde_json",
+ "windows",
+ "windows-collections",
+ "windows-core",
+ "windows-future",
 ]
 
 [[package]]
@@ -980,6 +996,7 @@ dependencies = [
  "datalink",
  "gpu",
  "h264-config",
+ "i18n",
  "logging",
  "tetherly-windows",
  "tokio",
@@ -1415,6 +1432,7 @@ dependencies = [
  "base64 0.22.1",
  "contacts-ios",
  "datalink",
+ "i18n",
  "serde",
  "serde_json",
  "tempfile",
@@ -3519,6 +3537,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "i18n"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "iana-time-zone"
 version = "0.1.65"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4503,6 +4528,7 @@ dependencies = [
  "socket2 0.6.5",
  "tetherly-windows",
  "tokio",
+ "usb",
  "windows",
 ]
 
@@ -4512,6 +4538,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "datalink",
+ "i18n",
  "libloading 0.8.9",
  "logging",
  "microphone-ios",
@@ -4602,6 +4629,18 @@ dependencies = [
  "log",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "mirror-window"
+version = "0.1.0"
+dependencies = [
+ "gpu",
+ "i18n",
+ "screen-mirror-windows",
+ "windows",
+ "windows-core",
+ "windows-numerics",
 ]
 
 [[package]]
@@ -4809,6 +4848,7 @@ version = "0.1.0"
 dependencies = [
  "bluetooth",
  "clap",
+ "i18n",
  "image",
  "logging",
  "media-ios",
@@ -5707,6 +5747,7 @@ version = "0.1.0"
 dependencies = [
  "bluetooth",
  "clap",
+ "i18n",
  "logging",
  "phone-ios",
  "serde",
@@ -5733,6 +5774,7 @@ name = "photos-windows"
 version = "0.1.0"
 dependencies = [
  "datalink",
+ "i18n",
  "photos-ios",
  "serde",
  "serde_json",
@@ -5740,6 +5782,7 @@ dependencies = [
  "tetherly-windows",
  "tokio",
  "tokio-util",
+ "windows",
 ]
 
 [[package]]
@@ -6637,10 +6680,7 @@ dependencies = [
  "anyhow",
  "bluetooth",
  "clap",
- "flate2",
- "idevice",
  "logging",
- "plist",
  "proptest",
  "serde",
  "serde_json",
@@ -6648,11 +6688,8 @@ dependencies = [
  "tetherly-windows",
  "thiserror 2.0.21",
  "tokio",
- "tokio-util",
  "toml 1.2.1+spec-1.1.0",
  "tracing",
- "usb",
- "uuid",
  "windows",
  "windows-core",
 ]
@@ -7146,6 +7183,7 @@ version = "0.1.0"
 dependencies = [
  "gpu",
  "h264-config",
+ "i18n",
  "logging",
  "screen-mirror-ios",
  "serde",
@@ -8458,17 +8496,22 @@ dependencies = [
  "datalink",
  "files-windows",
  "gpu",
- "ipa-stamp",
+ "hmac 0.12.1",
+ "i18n",
  "linkprobe",
  "logging",
  "microphone-windows",
+ "mirror-window",
  "notifications-windows",
  "phone-windows",
  "photos-windows",
+ "qrcode",
+ "rand 0.8.8",
  "remote-control-windows",
  "screen-mirror-windows",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "sideload",
  "tauri",
  "tauri-build",
@@ -8479,6 +8522,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "usb",
+ "webview2-com",
  "windows",
 ]
 

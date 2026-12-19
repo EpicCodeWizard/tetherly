@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-usb-driver-continue"
+description = "Enables the usb_driver_continue command without any pre-configured scope."
+commands.allow = ["usb_driver_continue"]
+
+[[permission]]
+identifier = "deny-usb-driver-continue"
+description = "Denies the usb_driver_continue command without any pre-configured scope."
+commands.deny = ["usb_driver_continue"]

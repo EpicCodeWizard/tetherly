@@ -1,6 +1,10 @@
 #[cfg(not(windows))]
 compile_error!("Tetherly targets Windows only");
 
+pub mod assistive;
+pub mod avsettings;
+pub mod btpair;
+pub mod btsession;
 pub mod compat;
 pub mod feature;
 pub mod features;
@@ -10,6 +14,7 @@ pub mod instance;
 pub mod latency;
 pub mod connectivity;
 pub mod datalinkcmds;
+pub mod elevhelper;
 pub mod featuregate;
 pub mod linkprobe_tool;
 pub mod linkprofiles;
@@ -17,7 +22,18 @@ pub mod sideloadcmds;
 pub mod setup_batch;
 pub mod pipe;
 pub mod tuning;
+pub mod telurl;
+pub mod tray;
+#[cfg(windows)]
+pub mod traymenu_win;
+pub mod phonelink;
+pub mod uiwin;
+pub mod mirrorwin;
+pub mod phonewin;
+pub mod pairflow;
+pub mod speakerpolicy;
 pub mod win;
+pub mod wired;
 
 use std::fs::File;
 use std::io::Write;
@@ -27,7 +43,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
 use tauri::{
-    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Manager, RunEvent, State, WindowEvent,
 };
 
 use crate::host::{ActionResult, Event, Host, Options, Row, Status};
@@ -57,11 +73,20 @@ impl tetherly_windows::Host for FileHost {
     fn ready(&self, _detail: &str) {}
 }
 
+/// From `main` before any thread starts: no inherited flag may force WebView2 onto the CPU.
+pub fn sanitize_webview_env() {
+    uiwin::sanitize_webview_env();
+}
+
 /// Runs `--tool <feature> <args>` and returns its exit code; None when the app should start.
 /// No console: the lines go to `--tool-log`, or to inherited std handles (the child mount's pipe).
 pub fn tool_mode() -> Option<i32> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let at = args.iter().position(|a| a == TOOL_ARG)?;
+    // the session's elevated helper: nothing else set up in this process (see `elevhelper`)
+    if at == 0 && args.get(1).map(String::as_str) == Some(elevhelper::VERB) {
+        return Some(elevhelper::server::run(&args[2..]));
+    }
     win::install_crash_handler();
     linkprobe::ensure_crypto();
     win::pin_com_mta();
@@ -231,7 +256,7 @@ async fn update_install(app: AppHandle, host: State<'_, Host>) -> Result<String,
         .await
         .map_err(|e| e.to_string())?
     else {
-        return Ok("Already up to date.".into());
+        return Ok(i18n::t("settings.update.upToDate").into());
     };
     let version = update.version.clone();
     let bytes = update
@@ -242,13 +267,14 @@ async fn update_install(app: AppHandle, host: State<'_, Host>) -> Result<String,
     let host = host.inner().clone();
     blocking(move || {
         host.stop_all();
+        wired::on_exit(&host);
         Ok(())
     })
     .await?;
     tuning::release_gpu_warm();
     SHUTDOWN_DONE.store(true, Ordering::SeqCst);
     update.install(bytes).map_err(|e| e.to_string())?;
-    Ok(format!("Installing {version}."))
+    Ok(i18n::tf("settings.update.installing", &[("version", &version)]))
 }
 
 #[tauri::command]
@@ -259,27 +285,60 @@ async fn save_background_list(host: State<'_, Host>) -> Result<String, String> {
             .rows()
             .into_iter()
             .filter(|r| r.status.state == host::State::Running)
+            // the cards own their rows
+            .filter(|r| !uiwin::card_row(&r.id))
             .map(|r| r.id)
             .collect();
         let path = instance::background_list_path();
         instance::save_background_list(&path, &rows)
             .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
         Ok(if rows.is_empty() {
-            format!("Nothing runs: saved an empty list to {}", path.display())
+            i18n::tf("settings.background.savedEmpty", &[("path", &path.display())])
         } else {
-            format!("Saved {} to {}", rows.join(", "), path.display())
+            i18n::tf("settings.background.saved", &[("rows", &rows.join(", ")), ("path", &path.display())])
         })
     })
     .await
+}
+
+/// What the startup admin step left undone (`setup_batch::AdminState`).
+#[tauri::command]
+fn admin_status() -> setup_batch::AdminState {
+    setup_batch::admin_status()
+}
+
+/// Retry and Retry admin: the batch again for what is missing (one UAC prompt).
+#[tauri::command]
+async fn admin_retry(app: AppHandle, host: State<'_, Host>) -> Result<setup_batch::AdminState, String> {
+    let host = host.inner().clone();
+    blocking(move || Ok(setup_batch::admin_retry(&app, &host))).await
+}
+
+/// Continue anyway: closes the modal.
+#[tauri::command]
+fn admin_dismiss(app: AppHandle) -> setup_batch::AdminState {
+    setup_batch::admin_dismiss(&app)
 }
 
 /// Called by the page after its first render; the window starts hidden so no blank frame shows.
 #[tauri::command]
 fn ui_ready(window: tauri::WebviewWindow) {
     show_main(&window);
+    if window.label() == uiwin::MAIN {
+        let app = window.app_handle().clone();
+        // after the main window's own start, off its critical path
+        let _ = std::thread::Builder::new().name("phone-prewarm".into()).spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            uiwin::prewarm_phone(&app);
+        });
+    }
 }
 
 fn show_main(window: &tauri::WebviewWindow) {
+    // the main window waits for the startup admin prompt
+    if !uiwin::may_show(window.label()) {
+        return;
+    }
     if !window.is_visible().unwrap_or(false) {
         let _ = window.show();
     }
@@ -287,28 +346,21 @@ fn show_main(window: &tauri::WebviewWindow) {
     let _ = window.set_focus();
 }
 
+/// Opens or brings up the main window from any thread (the tray).
+pub fn open_main(app: &AppHandle) {
+    let h = app.clone();
+    let _ = app.run_on_main_thread(move || create_or_show_main(&h));
+}
+
+/// Close in the tray menu: stops every feature, then exits.
+pub fn quit(app: &AppHandle) {
+    begin_shutdown(app);
+}
+
 /// Must run on the main thread.
 fn create_or_show_main(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        show_main(&w);
-        return;
-    }
-    let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-        .title("Tetherly")
-        .inner_size(720.0, 820.0)
-        .visible(false)
-        .build();
-    match built {
-        Ok(window) => {
-            // in case the page never loads and calls `ui_ready`
-            let _ = std::thread::Builder::new()
-                .name("show-fallback".into())
-                .spawn(move || {
-                    std::thread::sleep(std::time::Duration::from_secs(3));
-                    show_main(&window);
-                });
-        }
-        Err(e) => eprintln!("cannot create the window: {e}"),
+    if let Err(e) = uiwin::open_on_main(app, uiwin::MAIN) {
+        eprintln!("cannot create the window: {e}");
     }
 }
 
@@ -328,7 +380,10 @@ fn begin_shutdown(app: &AppHandle) {
         .name("shutdown".into())
         .spawn(move || {
             datalinkcmds::shutdown();
+            bluetooth::authguard::stop();
             app.state::<Host>().stop_all();
+            // a wired screen mirror gives the phone back to Apple's driver while the helper runs
+            wired::on_exit(app.state::<Host>().inner());
             tuning::release_gpu_warm();
             SHUTDOWN_DONE.store(true, Ordering::SeqCst);
             app.exit(0);
@@ -370,6 +425,8 @@ pub fn run() {
         instance::Claim::Secondary => {
             let r = if flags.quit {
                 instance::signal_quit()
+            } else if let Some(n) = telurl::from_args(&args) {
+                telurl::write_request(&n) && instance::signal_dial()
             } else {
                 instance::signal_show()
             };
@@ -380,7 +437,18 @@ pub fn run() {
         std::process::exit(1);
     }
     BACKGROUND.store(flags.background, Ordering::SeqCst);
+    // admin steps go to the session's elevated helper (one prompt), else prompt per step
+    tetherly_windows::elevate::set_broker(elevhelper::client::broker);
     win::set_dpi_awareness();
+    // Tetherly's own app identity for its windows: without one, Windows matches the running exe to
+    // a Start-menu shortcut that points at it, and the only ones are the iPhone media shortcuts
+    // (Music, Spotify), so the taskbar showed the Music icon. Same id as the notifications.
+    #[cfg(windows)]
+    unsafe {
+        let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(&windows::core::HSTRING::from(
+            notifications_windows::AUMID,
+        ));
+    }
     win::install_crash_handler();
     win::pin_com_mta();
     // built here first so every thread sees the same plan
@@ -406,6 +474,9 @@ pub fn run() {
     let background = flags.background;
     let start_rows = if background {
         instance::load_background_list(&instance::background_list_path())
+            .into_iter()
+            .filter(|r| !uiwin::card_row(r))
+            .collect()
     } else {
         Vec::new()
     };
@@ -418,10 +489,19 @@ pub fn run() {
             Some(vec!["--background"]),
         ))
         .setup(move |app| {
+            tray::setup(app.handle());
             let handle = app.handle().clone();
             let sink = Arc::new(move |ev: Event| {
+                mirrorwin::observe(&ev);
+                pairflow::observe(&ev);
+                btsession::observe(&ev);
+                assistive::observe(&ev);
                 let _ = match ev {
                     Event::State { id, state } => {
+                        uiwin::on_state(&handle, &id, &state);
+                        if let Some(h) = handle.try_state::<Host>() {
+                            wired::on_state(h.inner(), &id, &state);
+                        }
                         handle.emit("feature-state", StatePayload { id, state })
                     }
                     other => {
@@ -429,6 +509,21 @@ pub fn run() {
                         batch_items(other, &mut items);
                         if items.is_empty() {
                             return;
+                        }
+                        for i in items.iter().filter(|i| i.id == "device-status" && i.kind == "status") {
+                            uiwin::on_status(&handle, &i.json);
+                        }
+                        phonewin::on_batch(&handle, &items);
+                        // a notification's body was clicked on the PC
+                        for i in items.iter().filter(|i| i.kind == "open") {
+                            let h = handle.clone();
+                            let phone = i.json.contains("\"phone\"");
+                            let _ = std::thread::Builder::new().name("notif-open".into()).spawn(move || {
+                                let r = if phone { uiwin::open(&h, uiwin::PHONE) } else { mirrorwin::open_remote(&h) };
+                                if let Err(e) = r {
+                                    eprintln!("notification open: {e}");
+                                }
+                            });
                         }
                         handle.emit("feature-batch", items)
                     }
@@ -440,12 +535,40 @@ pub fn run() {
             featuregate::start(app.handle());
             features::contacts::start(app.handle());
             features::photos::start(app.handle());
+            phonewin::start(app.handle());
+            uiwin::watch_live_name(app.handle());
+            pairflow::start(app.handle());
+            assistive::start(app.handle());
+            // the Bluetooth request: on its own while the Bluetooth link is down
+            btpair::start(app.handle());
             connectivity::start(app.handle());
+            // the phone's classic authentication requests are answered by Tetherly, not Windows
+            bluetooth::authguard::set_target(uiwin::phone_bt_address);
+            bluetooth::authguard::set_le_bond_check(pairflow::phone_le_bond);
+            bluetooth::authguard::set_on_accepted(|| bluetooth::retry::kick(bluetooth::retry::Source::Event, "classic pairing accepted"));
+            let _ = std::thread::Builder::new().name("bt-auth-guard".into()).spawn(bluetooth::authguard::start);
+            // this PC's Bluetooth radio: switched on now and whenever it goes off (rate limited);
+            // after connectivity::start so its log reaches connectivity.log
+            #[cfg(windows)]
+            bluetooth::adapter::start_keeper();
+            // the phone's driver: Apple's by default, libusb0 only for wired screen mirroring (or
+            // the own driver chosen for this PC)
+            wired::start(app.handle(), &host);
+            // the window is created now (its page loads) but shows once the admin step is over
+            uiwin::hold_main(app.handle());
             if !background {
                 create_or_show_main(app.handle());
             }
             // one UAC prompt for whatever setup still needs admin; also starts the saved rows
             setup_batch::spawn_startup(app.handle().clone(), host.clone(), start_rows);
+            // the cards that are on (all by default) start in the background, then follow the gates
+            uiwin::spawn_apply(&host);
+            // tel: and callto: links open the Phone window with the number on the keypad
+            telurl::spawn_register();
+            phonelink::start(app.handle());
+            if let Some(n) = telurl::from_args(&std::env::args().skip(1).collect::<Vec<_>>()) {
+                telurl::deliver(app.handle(), n);
+            }
             let handle = app.handle().clone();
             instance::spawn_listener(signals, move |req| {
                 let h = handle.clone();
@@ -455,19 +578,27 @@ pub fn run() {
                         let _ = h.run_on_main_thread(move || create_or_show_main(&h2));
                     }
                     instance::Request::Quit => begin_shutdown(&h),
+                    instance::Request::Dial => telurl::on_signal(&h),
                 }
             });
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let WindowEvent::Destroyed = event {
+                uiwin::destroyed(window.app_handle(), window.label());
+            }
+            if let WindowEvent::ThemeChanged(theme) = event {
+                uiwin::theme_changed(window.app_handle(), window.label(), *theme);
+            }
             if let WindowEvent::CloseRequested { api, .. } = event
-                && !BACKGROUND.load(Ordering::SeqCst)
-                && !SHUTDOWN_DONE.load(Ordering::SeqCst)
-                && !window.state::<Host>().live().is_empty()
+                && !SHUTTING_DOWN.load(Ordering::SeqCst)
+                && uiwin::hide_phone_on_close(window.app_handle(), window.label())
             {
                 api.prevent_close();
-                begin_shutdown(window.app_handle());
+                return;
             }
+            // closing the main window keeps Tetherly in the tray: the window and its WebView2 go,
+            // the features keep running (Close in the tray menu exits)
         })
         .invoke_handler(tauri::generate_handler![
             list_features,
@@ -477,9 +608,27 @@ pub fn run() {
             feature_settings,
             set_feature_setting,
             ui_ready,
+            admin_status,
+            admin_retry,
+            admin_dismiss,
             save_background_list,
             update_check,
             update_install,
+            uiwin::window_open,
+            uiwin::window_system_menu,
+            telurl::phone_take_prefill,
+            phonelink::phonelink_status,
+            phonelink::phonelink_open_settings,
+            win::open_apple_id_page,
+            uiwin::window_close,
+            uiwin::windows_open,
+            uiwin::cards_get,
+            uiwin::cards_set,
+            avsettings::av_settings_get,
+            avsettings::av_settings_set,
+            avsettings::av_phone_settings,
+            avsettings::av_hw_retry,
+            uiwin::phone_identity,
             linkprofiles::network_current,
             linkprofiles::profiles_list,
             linkprofiles::profile_for_current_network,
@@ -494,20 +643,49 @@ pub fn run() {
             connectivity::connectivity_run_standard,
             datalinkcmds::datalink_connect,
             datalinkcmds::datalink_status,
+            datalinkcmds::datalink_probe,
             featuregate::feature_gates,
             features::contacts::contacts_list,
             features::contacts::contacts_get,
             features::contacts::contacts_photo,
+            phonewin::phone_start,
+            phonewin::phone_call_state,
+            phonewin::phone_favorites,
+            phonewin::phone_recents,
+            phonewin::phone_refresh,
+            phonewin::phone_lookup,
+            pairflow::pair_status,
+            pairflow::pair_qr,
+            pairflow::pair_start,
+            pairflow::pair_cancel,
+            pairflow::pair_skip,
+            pairflow::pair_wired,
+            pairflow::pair_bluetooth_now,
+            pairflow::pair_repair_go,
+            pairflow::pair_grants,
+            pairflow::pair_remove_iphone,
+            pairflow::pair_app_status,
+            pairflow::pair_app_done,
+            assistive::assistive_state,
+            assistive::assistive_prompt,
             features::photos::photos_albums,
             features::photos::photos_list,
             features::photos::photos_thumb,
+            features::photos::photos_page_thumb,
+            features::photos::photos_page_prefetch,
+            features::photos::photos_page_leave,
             features::photos::photos_download,
             features::photos::photos_upload,
             features::photos::photos_cancel,
+            features::photos::photos_info,
+            features::photos::photos_favorite,
+            features::photos::photos_create_album,
+            features::photos::photos_open,
+            features::photos::photos_file,
+            features::photos::photos_pick,
+            features::photos::photos_reveal,
             features::phone_audio::phone_audio_settings,
             features::phone_audio::phone_audio_set,
-            features::remote_control::remote_control_wired_check,
-            features::remote_control::remote_control_wired_mount_ddi,
             linkprofiles::reconnect,
             linkprofiles::profile_cancel,
             linkprofiles::transport_default,
@@ -519,21 +697,27 @@ pub fn run() {
             sideloadcmds::sideload_account_sign_out,
             sideloadcmds::sideload_anisette_check,
             sideloadcmds::sideload_devices_list,
+            sideloadcmds::sideload_devices_watch,
             sideloadcmds::sideload_developer_mode_status,
             sideloadcmds::sideload_install_app,
             sideloadcmds::sideload_refresh_app,
             sideloadcmds::sideload_refresh_status,
             sideloadcmds::sideload_refresh_due,
             sideloadcmds::sideload_uninstall_app,
-            sideloadcmds::sideload_cancel
+            sideloadcmds::sideload_cancel,
+            wired::usb_driver_status,
+            wired::usb_driver_launch_app,
+            wired::usb_driver_install_app,
+            wired::usb_driver_continue,
+            wired::usb_driver_use_apple
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| match event {
-            // background mode: the last window closing frees only the window and WebView2
+            // the last window closing frees only the window and WebView2: Tetherly stays in the tray
             RunEvent::ExitRequested {
                 code: None, api, ..
-            } if BACKGROUND.load(Ordering::SeqCst) && !SHUTTING_DOWN.load(Ordering::SeqCst) => {
+            } if !SHUTTING_DOWN.load(Ordering::SeqCst) => {
                 api.prevent_exit();
             }
             RunEvent::ExitRequested { api, .. }
@@ -545,7 +729,9 @@ pub fn run() {
             }
             // last resort when the exit did not come through the window
             RunEvent::Exit if !SHUTDOWN_DONE.load(Ordering::SeqCst) => {
+                bluetooth::authguard::stop();
                 app.state::<Host>().stop_all();
+                wired::on_exit(app.state::<Host>().inner());
                 tuning::release_gpu_warm();
             }
             _ => {}

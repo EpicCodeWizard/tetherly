@@ -181,8 +181,8 @@ impl Spec {
 
     /// Set up (`--tool <feature> setup`), then Uninstall (`--tool <feature> uninstall`).
     pub fn setup_actions(self) -> Self {
-        self.tool("setup", "Set up", "setup")
-            .tool("uninstall", "Uninstall", "uninstall")
+        self.tool("setup", i18n::t("settings.action.setUp"), "setup")
+            .tool("uninstall", i18n::t("settings.action.uninstall"), "uninstall")
     }
 
     pub fn command(
@@ -235,6 +235,10 @@ pub trait Feature: Send + Sync + 'static {
     fn before_start(&self, _row: &str) -> Option<&'static str> {
         None
     }
+
+    /// Row `row`'s start failed after [`Feature::before_start`] ran (its step, a required row or
+    /// the spawn); no state event follows for the row.
+    fn start_failed(&self, _row: &str) {}
 
     /// `tetherly.exe --tool <feature> <args>`: setup steps that need their own (elevated) process.
     fn tool(&self, _args: &[String], _ctx: Ctx) -> Option<i32> {

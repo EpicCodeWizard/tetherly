@@ -188,6 +188,8 @@ struct Inner {
     pipe: Arc<Pipe>,
     /// Lock order: pump, then slots.
     pump: Mutex<Pump>,
+    /// Features whose Set up or Uninstall step runs now; the cards leave them alone.
+    tools: Mutex<std::collections::HashSet<&'static str>>,
 }
 
 struct Pump {
@@ -216,6 +218,7 @@ pub struct Row {
     /// Why the feature cannot run on this Windows (the API it needs is missing), if so.
     pub unavailable: Option<String>,
     /// The data link gate (`featuregate`): what the feature needs and whether it is up now.
+    /// Changes arrive as `features://gate`.
     pub link: crate::featuregate::Gate,
     /// Actions show on the feature's first row only; commands on every row.
     pub actions: Vec<crate::feature::ActionSpec>,
@@ -288,6 +291,7 @@ impl Host {
                     latency,
                     dropped_reported: 0,
                 }),
+                tools: Mutex::default(),
             }),
         };
         let weak = Arc::downgrade(&host.inner);
@@ -474,12 +478,22 @@ impl Host {
     /// Built in, and every API this row needs exists on this Windows.
     fn usable(e: &Entry, row: &str) -> Result<(), String> {
         if !e.feature.available() {
-            return Err("not available in this build".into());
+            return Err(i18n::t("errors.host.notInBuild").into());
         }
         match crate::compat::unavailable_reason(e.spec.id, row) {
             Some(why) => Err(why),
             None => Ok(()),
         }
+    }
+
+    /// Built in and usable on this Windows; false for an unknown row.
+    pub fn usable_row(&self, row: &str) -> bool {
+        self.entry_by_row(row).is_ok_and(|e| Self::usable(e, row).is_ok())
+    }
+
+    /// A Set up or Uninstall step of this feature is running.
+    pub fn tool_busy(&self, feature: &str) -> bool {
+        self.inner.tools.lock().unwrap_or_else(|e| e.into_inner()).contains(feature)
     }
 
     pub fn rows(&self) -> Vec<Row> {
@@ -501,8 +515,12 @@ impl Host {
                         Some(n) => format!("{n} {}", v.note).trim_end().to_string(),
                         None => v.note.to_string(),
                     },
-                    available: Self::usable(e, v.id).is_ok() && gate.allowed,
-                    unavailable: crate::compat::unavailable_reason(e.spec.id, v.id).or_else(|| gate.reason.clone()),
+                    // what this build and this Windows allow, which never changes while the app
+                    // runs; the link gate changes all the time and travels on its own (`link`,
+                    // then `features://gate`), so a list fetched once never holds a stale "not
+                    // connected"
+                    available: Self::usable(e, v.id).is_ok(),
+                    unavailable: crate::compat::unavailable_reason(e.spec.id, v.id),
                     link: gate.clone(),
                     actions: if i == 0 {
                         e.spec.actions.clone()
@@ -516,6 +534,14 @@ impl Host {
             }
         }
         out
+    }
+
+    /// Whether this row (not just its feature: `live` lists feature ids) runs or is starting.
+    pub fn row_live(&self, row: &str) -> bool {
+        let Ok(e) = self.entry_by_row(row) else { return false };
+        let slots = self.slots();
+        let s = &slots[e.spec.id];
+        s.row.as_deref() == Some(row) && (s.run.is_some() || s.state().live())
     }
 
     /// Status of a row. Rows of a feature whose other variant runs show Stopped.
@@ -537,32 +563,48 @@ impl Host {
         })
     }
 
-    /// Returns once the feature's thread runs; Running follows with its `ready`.
+    /// Returns once the feature's thread runs; Running follows with its `ready`. Starting the row
+    /// that already runs (and was not asked to stop) is a no-op that returns its status.
     pub fn start(&self, row: &str) -> Result<Status, String> {
         let e = self.entry_by_row(row)?;
         let label = Self::row_label(&e.spec, row);
         if e.spec.kind != Kind::Toggle {
-            return Err(format!("{label} has nothing to start"));
+            return Err(i18n::tf("errors.host.nothingToStart", &[("label", &label)]));
         }
-        Self::usable(e, row).map_err(|why| format!("{label}: {why}"))?;
+        if self.runs_row(e, row) {
+            return self.status(row);
+        }
+        Self::usable(e, row).map_err(|why| i18n::tf("errors.host.labeled", &[("label", &label), ("reason", &why)]))?;
         self.check_free(e, row, &label)?;
         // before `before_start`: screen mirror's driver switch drops usbmux, and wired with it
         if let Some(why) = crate::featuregate::check(e.spec.id).reason {
-            return Err(format!("{label}: {why}"));
+            return Err(i18n::tf("errors.host.labeled", &[("label", &label), ("reason", &why)]));
         }
-        if let Some(verb) = e.feature.before_start(row) {
-            // the tool can report a failure after it did what was needed; trust the state
-            if let Err(err) = self.run_tool(e.spec.id, verb)
-                && e.feature.before_start(row).is_some()
-            {
-                return Err(format!("{label}: {err}"));
+        let r = (|| {
+            if let Some(verb) = e.feature.before_start(row) {
+                // the tool can report a failure after it did what was needed; trust the state
+                if let Err(err) = self.run_tool(e.spec.id, verb)
+                    && e.feature.before_start(row).is_some()
+                {
+                    return Err(i18n::tf("errors.host.labeled", &[("label", &label), ("reason", &err)]));
+                }
             }
+            for dep in &e.spec.requires {
+                self.ensure_running(dep)?;
+            }
+            self.spawn(e, row, &label)
+        })();
+        if r.is_err() {
+            e.feature.start_failed(row);
         }
-        for dep in &e.spec.requires {
-            self.ensure_running(dep)?;
-        }
-        self.spawn(e, row, &label)?;
+        r?;
         self.status(row)
+    }
+
+    fn runs_row(&self, e: &Entry, row: &str) -> bool {
+        let slots = self.slots();
+        let s = &slots[e.spec.id];
+        s.row.as_deref() == Some(row) && s.run.as_ref().is_some_and(|r| !r.stop_requested)
     }
 
     fn check_free(&self, e: &Entry, row: &str, label: &str) -> Result<(), String> {
@@ -570,9 +612,9 @@ impl Host {
         let s = &slots[e.spec.id];
         if s.run.is_some() {
             return Err(match s.row.as_deref() {
-                Some(r) if r == row => format!("{label} is already running"),
-                Some(r) => format!("stop {} first", Self::row_label(&e.spec, r)),
-                None => format!("{label} is already running"),
+                Some(r) if r == row => i18n::tf("errors.host.alreadyRunning", &[("label", &label)]),
+                Some(r) => i18n::tf("errors.host.stopFirst", &[("label", &Self::row_label(&e.spec, r))]),
+                None => i18n::tf("errors.host.alreadyRunning", &[("label", &label)]),
             });
         }
         Ok(())
@@ -594,7 +636,7 @@ impl Host {
             let mut slots = self.slots();
             let s = slots.get_mut(id).expect("slot");
             if s.run.is_some() {
-                return Err(format!("{label} is already running"));
+                return Err(i18n::tf("errors.host.alreadyRunning", &[("label", &label)]));
             }
             s.generation = generation;
             s.state = Some(State::Starting);
@@ -657,7 +699,7 @@ impl Host {
                 drop(slots);
                 self.inner.changed.notify_all();
                 self.emit_state(row, State::Stopped);
-                Err(format!("cannot start {label}: {err}"))
+                Err(i18n::tf("errors.host.cannotStart", &[("label", &label), ("error", &err)]))
             }
         }
     }
@@ -715,13 +757,13 @@ impl Host {
         let label = Self::row_label(&e.spec, row);
         let live = self.slots()[e.spec.id].run.is_some();
         if !live {
-            Self::usable(e, row).map_err(|why| format!("{label}: {why}"))?;
+            Self::usable(e, row).map_err(|why| i18n::tf("errors.host.labeled", &[("label", &label), ("reason", &why)]))?;
             if let Some(why) = crate::featuregate::check(e.spec.id).reason {
-                return Err(format!("{label}: {why}"));
+                return Err(i18n::tf("errors.host.labeled", &[("label", &label), ("reason", &why)]));
             }
             self.check_free(e, row, &label)?;
             self.spawn(e, row, &label)
-                .map_err(|err| format!("{label}: {err}"))?;
+                .map_err(|err| i18n::tf("errors.host.labeled", &[("label", &label), ("reason", &err)]))?;
         }
         let deadline = Instant::now() + self.inner.opts.require_timeout;
         let mut slots = self.slots();
@@ -734,7 +776,7 @@ impl Host {
                     if now >= deadline {
                         drop(slots);
                         let _ = self.stop_feature(e);
-                        return Err(format!("{label} did not get ready"));
+                        return Err(i18n::tf("errors.host.notReady", &[("label", &label)]));
                     }
                     slots = self
                         .inner
@@ -746,9 +788,9 @@ impl Host {
                 other => {
                     let last = s.log.back().map(|l| l.line.clone());
                     return Err(match (other, last) {
-                        (State::Exited { note: Some(n), .. }, _) => format!("{label}: {n}"),
-                        (_, Some(l)) => format!("{label} did not start: {l}"),
-                        _ => format!("{label} did not start"),
+                        (State::Exited { note: Some(n), .. }, _) => i18n::tf("errors.host.labeled", &[("label", &label), ("reason", &n)]),
+                        (_, Some(l)) => i18n::tf("errors.host.didNotStartWith", &[("label", &label), ("line", &l)]),
+                        _ => i18n::tf("errors.host.didNotStart", &[("label", &label)]),
                     });
                 }
             }
@@ -812,12 +854,17 @@ impl Host {
 
     /// Stops what nothing running requires first, in parallel, then what they required.
     pub fn stop_all(&self) {
+        self.stop_where(|_| true);
+    }
+
+    /// [`Host::stop_all`] for the running features whose id `pick` accepts.
+    pub fn stop_where(&self, pick: impl Fn(&str) -> bool) {
         let mut left: Vec<&Entry> = {
             let slots = self.slots();
             self.inner
                 .entries
                 .iter()
-                .filter(|e| slots[e.spec.id].run.is_some())
+                .filter(|e| slots[e.spec.id].run.is_some() && pick(e.spec.id))
                 .collect()
         };
         while !left.is_empty() {
@@ -864,7 +911,7 @@ impl Host {
             .ok_or_else(|| format!("unknown command: {id}"))?;
         let input = match (spec.input, input.map(str::trim)) {
             (Some(_), Some(v)) if !v.is_empty() => Some(v.to_string()),
-            (Some(_), _) => return Err("enter a value first".into()),
+            (Some(_), _) => return Err(i18n::t("errors.host.enterValue").into()),
             (None, _) => None,
         };
         let slots = self.slots();
@@ -873,7 +920,7 @@ impl Host {
             .run
             .as_ref()
             .filter(|r| !r.stop_requested && s.row.as_deref() == Some(row))
-            .ok_or_else(|| format!("{label} is not running"))?;
+            .ok_or_else(|| i18n::tf("errors.host.notRunning", &[("label", &label)]))?;
         let shown = match &input {
             Some(v) => format!("{id} {v}"),
             None => id.to_string(),
@@ -883,7 +930,7 @@ impl Host {
                 id: id.to_string(),
                 input,
             })
-            .map_err(|_| format!("{label} no longer takes commands"))?;
+            .map_err(|_| i18n::tf("errors.host.noCommands", &[("label", &label)]))?;
         Ok(shown)
     }
 
@@ -909,7 +956,7 @@ impl Host {
             .ok_or_else(|| format!("unknown action: {action_id}"))?;
         let input = match (action.input, input.map(str::trim)) {
             (Some(_), Some(v)) if !v.is_empty() => Some(v.to_string()),
-            (Some(_), _) => return Err("enter a value first".into()),
+            (Some(_), _) => return Err(i18n::t("errors.host.enterValue").into()),
             (None, _) => None,
         };
         match &action.kind {
@@ -946,6 +993,8 @@ impl Host {
                 })
             }
             ActionKind::Tool { verb } => {
+                // marked before the stop, so nothing restarts the feature under its tool
+                let _busy = ToolBusy::new(&self.inner.tools, e.spec.id);
                 self.stop_feature(e)?;
                 for dep in &e.spec.requires {
                     if let Some(d) = self.inner.entries.iter().find(|x| x.spec.id == *dep) {
@@ -983,6 +1032,10 @@ impl Host {
         if !self.inner.opts.elevate {
             return Err("elevated steps are off in this host".into());
         }
+        use tetherly_windows::elevate::{can_elevate, is_elevated, uac_enabled};
+        if !can_elevate(uac_enabled(), is_elevated()) {
+            return Err(NO_ADMIN_MESSAGE.into());
+        }
         if let Some(d) = log.parent() {
             let _ = std::fs::create_dir_all(d);
         }
@@ -1001,8 +1054,8 @@ impl Host {
         match self.run_tool_logged(feature, verb)? {
             (0, _) => Ok(()),
             (c, text) => Err(match text.lines().last() {
-                Some(l) => format!("{verb} failed (exit {c}): {l}"),
-                None => format!("{verb} failed (exit {c})"),
+                Some(l) => i18n::tf("errors.host.toolFailedWith", &[("verb", &verb), ("code", &c), ("line", &l)]),
+                None => i18n::tf("errors.host.toolFailed", &[("verb", &verb), ("code", &c)]),
             }),
         }
     }
@@ -1016,7 +1069,27 @@ impl Host {
     }
 }
 
+struct ToolBusy<'a> {
+    set: &'a Mutex<std::collections::HashSet<&'static str>>,
+    id: &'static str,
+}
+
+impl<'a> ToolBusy<'a> {
+    fn new(set: &'a Mutex<std::collections::HashSet<&'static str>>, id: &'static str) -> Self {
+        set.lock().unwrap_or_else(|e| e.into_inner()).insert(id);
+        ToolBusy { set, id }
+    }
+}
+
+impl Drop for ToolBusy<'_> {
+    fn drop(&mut self) {
+        self.set.lock().unwrap_or_else(|e| e.into_inner()).remove(self.id);
+    }
+}
+
 pub const DECLINED_MESSAGE: &str = "the administrator prompt was declined";
+/// UAC is off and Tetherly is not elevated: "runas" cannot give it administrator rights.
+pub const NO_ADMIN_MESSAGE: &str = "administrator rights are not available (UAC is off and Tetherly is not running as administrator)";
 
 /// Where the elevated tool writes its lines: `%LOCALAPPDATA%\Tetherly\logs\tool-<feature>-<verb>.log`.
 pub fn tool_log_path(feature: &str, verb: &str) -> PathBuf {
