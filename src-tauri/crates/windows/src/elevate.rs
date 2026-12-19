@@ -147,7 +147,9 @@ pub fn run_elevated(exe: &Path, args: &[String]) -> Result<u32, String> {
         }
         return Err(format!("cannot start {} elevated: {e}", exe.display()));
     }
-    if info.hProcess.is_invalid() {
+    // a copy: SHELLEXECUTEINFOW is packed on x86, so no reference to its fields
+    let process = info.hProcess;
+    if process.is_invalid() {
         return Err("the elevated process handle is missing".into());
     }
     // SAFETY: hProcess is ours (SEE_MASK_NOCLOSEPROCESS) and closed once below.
@@ -199,7 +201,9 @@ pub fn start_elevated(exe: &Path, args: &[String]) -> Result<Option<windows::Win
         }
         return Err(format!("cannot start {} elevated: {e}", exe.display()));
     }
-    if info.hProcess.is_invalid() {
+    // a copy: SHELLEXECUTEINFOW is packed on x86, so no reference to its fields
+    let process = info.hProcess;
+    if process.is_invalid() {
         return Err("the elevated process handle is missing".into());
     }
     Ok(Some(info.hProcess))
