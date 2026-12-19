@@ -7,7 +7,7 @@ description = "microphone (phone side): sideband, clock sync, the audio stream a
 [lib]
 path = "src/lib.rs"
 
-# libopus is compiled into the exe from ios-app/Sources/COpus (build.rs): no DLL, no CMake
+# libopus is compiled into the exe from opus/ (scripts/fetch-deps.sh, build.rs): no DLL, no CMake
 [build-dependencies]
 cc = "1"
 

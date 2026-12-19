@@ -1,5 +1,5 @@
-// libopus, C from the phone's own copy (ios-app/Sources/COpus), so both ends run the same codec
-// version. Built into tetherly.exe; MICROPHONE_OPUS_DIR overrides the directory.
+// libopus 1.6.1, fetched into opus/ by scripts/fetch-deps.sh; the iPhone app builds the same
+// codec version. Built into tetherly.exe; MICROPHONE_OPUS_DIR overrides the directory.
 use std::path::PathBuf;
 
 fn main() {
@@ -7,9 +7,9 @@ fn main() {
     let here = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let dir = std::env::var_os("MICROPHONE_OPUS_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| here.join("../../../../../ios-app/Sources/COpus"));
+        .unwrap_or_else(|| here.join("opus"));
     if !dir.join("include/opus.h").exists() {
-        panic!("{} has no libopus: the ios-app tree must sit next to app", dir.display());
+        panic!("{} has no libopus: run scripts/fetch-deps.sh", dir.display());
     }
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut files = Vec::new();
