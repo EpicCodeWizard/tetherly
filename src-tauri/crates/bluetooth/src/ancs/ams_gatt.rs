@@ -163,8 +163,11 @@ impl AmsTransport for WinAmsTransport {
     }
 
     fn set_low_latency(&self, on: bool) -> Result<Option<ConnParams>, GattError> {
-        if on {
-            let req = FastLink::request(&self.device).map_err(|e| match e {
+        if on && !link::stable_needed_now(&self.device) {
+            // the phone's own timeout is long enough: asking would only cut it
+        } else if on {
+            // the stable preset: a request outside Apple's rules makes iOS renegotiate the link
+            let req = FastLink::request_stable(&self.device).map_err(|e| match e {
                 FastLinkError::Unavailable(e) => GattError::Other(format!(
                     "ThroughputOptimized unavailable (Windows 11 only): {e}"
                 )),
@@ -242,6 +245,11 @@ pub fn spawn_attach(hub: &Arc<dyn AmsLink>, device: BluetoothLEDevice, session: 
             match read_phone_name(&device) {
                 Some((name, source)) => {
                     tracing::info!(source, "phone name: {name}");
+                    if source == LIVE_SOURCE {
+                        if let Some(f) = NAME_LISTENER.get() {
+                            f(name.clone());
+                        }
+                    }
                     hub.set_phone_name(Some(name));
                 }
                 None => {
@@ -264,8 +272,19 @@ pub fn spawn_attach(hub: &Arc<dyn AmsLink>, device: BluetoothLEDevice, session: 
         });
 }
 
+/// Who hears the phone's name read live over GAP (the app's identity, for its status bar).
+static NAME_LISTENER: std::sync::OnceLock<Box<dyn Fn(String) + Send + Sync>> = std::sync::OnceLock::new();
+
+/// Called with the phone's GAP Device Name each time it is read live (never Windows' record
+/// name). Set once, by the app.
+pub fn on_live_name(f: impl Fn(String) + Send + Sync + 'static) {
+    let _ = NAME_LISTENER.set(Box::new(f));
+}
+
 const GAP_SERVICE: u128 = 0x00001800_0000_1000_8000_00805F9B34FB;
 const GAP_DEVICE_NAME: u128 = 0x00002A00_0000_1000_8000_00805F9B34FB;
+
+const LIVE_SOURCE: &str = "GAP Device Name (read from phone)";
 
 /// GAP Device Name read live (Windows may restrict GAP), else Windows' name for it.
 fn read_phone_name(device: &BluetoothLEDevice) -> Option<(String, &'static str)> {
@@ -307,7 +326,7 @@ fn read_phone_name(device: &BluetoothLEDevice) -> Option<(String, &'static str)>
         clean(String::from_utf8_lossy(&bytes).into_owned())
     })();
     if let Some(n) = live {
-        return Some((n, "GAP Device Name (read from phone)"));
+        return Some((n, LIVE_SOURCE));
     }
     device
         .Name()

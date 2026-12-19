@@ -122,7 +122,9 @@ impl LocalTime {
 pub struct NativeStatus {
     /// Windows' name for the paired record.
     pub device: Option<String>,
-    /// GAP Device Name, the phone's own name (Windows may refuse GAP reads).
+    /// GAP Device Name, the phone's own name: iOS answers with the user-assigned name (Settings >
+    /// General > About > Name) even where `UIDevice.name` is a generic "iPhone", and Windows lets
+    /// a bonded central read it (checked on Windows 11 26300 with an iPhone 14 Plus).
     pub device_name: Option<String>,
     pub battery_level: Option<u8>,
     pub power: Option<PowerState>,

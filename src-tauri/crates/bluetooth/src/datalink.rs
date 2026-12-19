@@ -1,20 +1,17 @@
-//! The data link's Bluetooth carrier: the coordination service (`8B1F5A00-...`, see
-//! [`crate::coord`]) with a second characteristic pair that carries the `datalink` byte stream.
-//! Same rules as the coordination pair: write with response PC to phone, notify phone to PC, both
-//! encryption required so the existing bond protects them. The two pairs are independent streams
-//! on one GATT link, so a probe over the coordination pair can run beside the data link.
+//! The data link's Bluetooth carrier: the data pair of the PC's link service
+//! ([`crate::link_gatt`], `...5A33` notify to the phone, `...5A34` written by the phone), both
+//! encryption required so the bond setup made protects them. Independent of the coordination
+//! pair, so a probe can run beside the data link.
 
-use crate::coord::{self, Central};
+use crate::coord::Central;
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// Write with response, encryption required: PC to phone.
-pub const DATA_PC_TO_PHONE_UUID: &str = "8B1F5A03-6C2D-4E37-9A41-7D5E0C3B2F10";
-/// Notify, encryption required: phone to PC.
-pub const DATA_PHONE_TO_PC_UUID: &str = "8B1F5A04-6C2D-4E37-9A41-7D5E0C3B2F10";
+pub use crate::link_gatt::{DATA_TO_PC_UUID, DATA_TO_PHONE_UUID};
 
-/// Opens the data pair on the paired phone (found as in [`coord::connect`]). Blocking: call from a
-/// blocking pool thread. The receiver ends when the returned [`Central`] is dropped.
-pub fn connect(name_hint: &str, scan: Duration) -> Result<(Central, mpsc::Receiver<Vec<u8>>), String> {
-    coord::connect_pair(name_hint, scan, DATA_PC_TO_PHONE_UUID, DATA_PHONE_TO_PC_UUID)
+/// Takes the phone's data carrier (its app opens one once connected). Blocking: call from a
+/// blocking pool thread. The receiver ends when the returned [`Central`] is dropped or the phone
+/// ends the carrier. Never pairs: the one pairing is setup's; `_notes` is kept for callers.
+pub fn connect(_name_hint: &str, wait: Duration, _notes: &crate::bond::Notes) -> Result<(Central, mpsc::Receiver<Vec<u8>>), String> {
+    crate::link_gatt::connect(crate::link_gatt::Pair::Data, wait)
 }

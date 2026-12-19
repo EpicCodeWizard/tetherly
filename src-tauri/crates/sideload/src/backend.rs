@@ -1,5 +1,7 @@
 //! The real [`Backend`]: Impactor's `plume_core` and `plume_utils` for Apple and signing,
-//! `idevice` for the phone (usbmux through Apple Mobile Device Service). The pair record is read
+//! `idevice` for the phone, always through Apple's usbmux (Apple Mobile Device Service on
+//! 127.0.0.1:27015), never Tetherly's csmuxd or its libusb0 driver: the app moves the phone back
+//! to Apple's driver before a sideload call (`wired::sideload_prepare`). The pair record is read
 //! and used inside idevice only; nothing here reads, prints or copies it.
 
 use crate::bundleid::{self, BundleIdMode};
@@ -30,8 +32,33 @@ pub fn err_text<E: std::fmt::Display + std::fmt::Debug>(e: E) -> String {
     format!("{e} ({e:?})")
 }
 
+/// Where every sideload call talks to the phone: Apple's usbmux, whatever the cable's route
+/// ([`usb::usbmux::endpoint`]) says.
+pub fn endpoint() -> std::net::SocketAddr {
+    usb::usbmux::apple_endpoint()
+}
+
+/// [`endpoint`] for idevice.
+pub fn muxd_addr() -> UsbmuxdAddr {
+    UsbmuxdAddr::TcpSocket(endpoint())
+}
+
+/// A usbmux client on [`endpoint`] for the lockdownd probes.
+pub fn probe_client() -> usb::usbmux::aio::UsbmuxClient {
+    usb::usbmux::aio::UsbmuxClient::new(
+        Some(endpoint()),
+        usb::usbmux::aio::ident("Tetherly", usb::usbmux::KeyOrder::TypeFirst, usb::plist::Layout::Compact),
+        std::time::Duration::from_secs(5),
+    )
+}
+
+/// A usbmux connection to Apple's usbmux.
+pub async fn muxd() -> Result<UsbmuxdConnection, idevice::IdeviceError> {
+    muxd_addr().connect(0).await
+}
+
 pub async fn provider_for(udid: &str) -> Result<UsbmuxdProvider, String> {
-    let mut c = UsbmuxdConnection::default().await.map_err(err_text)?;
+    let mut c = muxd().await.map_err(err_text)?;
     let dev = c
         .get_devices()
         .await
@@ -39,7 +66,7 @@ pub async fn provider_for(udid: &str) -> Result<UsbmuxdProvider, String> {
         .into_iter()
         .find(|d| d.udid == udid && matches!(d.connection_type, Connection::Usb))
         .ok_or("Device is not connected via USB")?;
-    Ok(dev.to_provider(UsbmuxdAddr::default(), LABEL))
+    Ok(dev.to_provider(muxd_addr(), LABEL))
 }
 
 #[derive(Default)]
@@ -101,11 +128,7 @@ impl Backend for RealBackend {
 
     async fn device_status(&mut self, d: &DeviceRef) -> Result<DeviceStatus, String> {
         // trust and lock first, from lockdownd's unpaired answers (no pair record involved)
-        let c = usb::usbmux::aio::UsbmuxClient::new(
-            None,
-            usb::usbmux::aio::ident("Tetherly", usb::usbmux::KeyOrder::TypeFirst, usb::plist::Layout::Compact),
-            std::time::Duration::from_secs(5),
-        );
+        let c = probe_client();
         match linkprobe::probe::phone_state(&c, i64::from(d.device_id)).await {
             linkprobe::probe::CableState::Locked => return Err("PasswordProtected: the iPhone is locked".into()),
             linkprobe::probe::CableState::NotTrusted => return Err("UserDeniedPairing: the iPhone does not trust this PC".into()),

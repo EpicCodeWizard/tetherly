@@ -101,12 +101,18 @@ pub fn pair_device<F>(di: &DeviceInformation, decide: F) -> Result<()>
 where
     F: Fn(PairingPrompt) -> PairingDecision + Send + 'static,
 {
+    // pairing happens once, in setup; never from the speaker
+    if crate::bond::may_pair().is_err() {
+        return Err(Error::PairingFailed("pairing only happens in setup".into()));
+    }
     let custom = di
         .Pairing()
         .ctx("DeviceInformation::Pairing")?
         .Custom()
         .ctx("DeviceInformationPairing::Custom")?;
     let name = di.Name().map(|h| h.to_string()).unwrap_or_default();
+    // this pairing's own handler answers, not the auth guard
+    let _aside = crate::authguard::step_aside();
 
     let handler = TypedEventHandler::<
         DeviceInformationCustomPairing,

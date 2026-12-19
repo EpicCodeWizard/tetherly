@@ -99,6 +99,21 @@ impl PlaybackConnection for WinrtConnection {
     }
 
     fn open(&self) -> std::result::Result<(), OpenError> {
+        // no backoff: the caller's own pace retries, the auth guard answers any pairing request
+        self.open_now()
+    }
+
+    fn close(&self) -> std::result::Result<(), ConnError> {
+        self.conn.Close().map_err(|e| ConnError(raw("Close", e)))
+    }
+
+    fn state(&self) -> ConnState {
+        read_state(&self.conn)
+    }
+}
+
+impl WinrtConnection {
+    fn open_now(&self) -> std::result::Result<(), OpenError> {
         let op = self
             .conn
             .OpenAsync()
@@ -153,11 +168,4 @@ impl PlaybackConnection for WinrtConnection {
         }
     }
 
-    fn close(&self) -> std::result::Result<(), ConnError> {
-        self.conn.Close().map_err(|e| ConnError(raw("Close", e)))
-    }
-
-    fn state(&self) -> ConnState {
-        read_state(&self.conn)
-    }
 }

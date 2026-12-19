@@ -93,6 +93,8 @@ impl BleServer {
         ack_tx: UnboundedSender<Ack>,
         hot_thread: fn(bool) -> Option<HotGuard>,
     ) -> Result<Self> {
+        // HID advertises only after setup's one pairing (or inside its run)
+        crate::gate::check().map_err(BleHidError::Gatt)?;
         let (cmd_tx, cmd_rx) = std_mpsc::channel::<BleCommand>();
         let (ready_tx, ready_rx) = std_mpsc::channel::<Result<()>>();
 

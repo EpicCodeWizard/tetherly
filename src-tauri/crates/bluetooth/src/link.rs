@@ -51,6 +51,11 @@ impl Renewal {
         Renewal { max_interval_ms, window_start: None, used: 0 }
     }
 
+    /// Only the budget: the caller decides when a request is due.
+    pub fn budget_only() -> Self {
+        Renewal::new(f64::NEG_INFINITY)
+    }
+
     /// True when `p` is slower than the preset and the budget allows one more request now.
     pub fn should_renew(&mut self, p: &ConnParams, now: std::time::Instant) -> bool {
         if p.interval_ms <= self.max_interval_ms + 0.01 {
@@ -66,6 +71,29 @@ impl Renewal {
         self.used += 1;
         true
     }
+}
+
+/// Pure: the stable preset is worth asking for only to lift a supervision timeout shorter than
+/// its own (iOS's 720 ms). A link already at the preset's timeout or longer (iOS often runs 9600
+/// ms) is left alone: asking would cut the timeout (a 4000 ms request on a 9600 ms link) and make
+/// iOS renegotiate for nothing. Unknown parameters (no link yet) ask nothing; the change event
+/// that follows the link coming up decides.
+pub fn stable_needed(current: Option<ConnParams>, preset_timeout_ms: u32) -> bool {
+    current.is_some_and(|p| p.timeout_ms > 0 && p.timeout_ms < preset_timeout_ms)
+}
+
+/// Apple's Accessory Design Guidelines for a peripheral's parameter request (raw HCI units:
+/// interval 1.25 ms, timeout 10 ms). iOS refuses or renegotiates anything else, and a PC that
+/// keeps asking for refused values churns the link (ThroughputOptimized's 7.5 ms minimum breaks
+/// the first rule).
+pub fn apple_compliant(min: u16, max: u16, latency: u16, timeout: u16) -> bool {
+    let (min_ms, max_ms, to_ms) = (min as f64 * 1.25, max as f64 * 1.25, timeout as f64 * 10.0);
+    min_ms >= 15.0
+        && min_ms + 15.0 <= max_ms
+        && max_ms <= 2000.0
+        && latency <= 30
+        && (2000.0..=6000.0).contains(&to_ms)
+        && max_ms * (latency as f64 + 1.0) * 3.0 < to_ms
 }
 
 #[cfg(windows)]
@@ -127,6 +155,45 @@ mod win {
         super::Renewal::new(fast_preset_max_ms())
     }
 
+    /// The first WinRT preset iOS accepts as asked (Balanced, then PowerOptimized), with its
+    /// name. For links that must stay up for hours: a 2 to 6 s supervision timeout instead of
+    /// iOS's own 720 ms, and no request iOS would renegotiate.
+    pub fn stable_preset() -> Option<(&'static str, BluetoothLEPreferredConnectionParameters)> {
+        let ok = |p: &BluetoothLEPreferredConnectionParameters| -> bool {
+            matches!(
+                (p.MinConnectionInterval(), p.MaxConnectionInterval(), p.ConnectionLatency(), p.LinkTimeout()),
+                (Ok(a), Ok(b), Ok(l), Ok(t)) if super::apple_compliant(a, b, l, t)
+            )
+        };
+        [("balanced", BluetoothLEPreferredConnectionParameters::Balanced()), ("power optimized", BluetoothLEPreferredConnectionParameters::PowerOptimized())]
+            .into_iter()
+            .find_map(|(n, p)| p.ok().filter(ok).map(|p| (n, p)))
+    }
+
+    /// `"balanced: 30 to 50 ms, latency 0, timeout 5000 ms"`, or why none is used.
+    pub fn stable_preset_text() -> String {
+        match stable_preset() {
+            Some((n, p)) => format!(
+                "{n}: {} to {} ms, latency {}, timeout {} ms",
+                p.MinConnectionInterval().unwrap_or(0) as f64 * 1.25,
+                p.MaxConnectionInterval().unwrap_or(0) as f64 * 1.25,
+                p.ConnectionLatency().unwrap_or(0),
+                p.LinkTimeout().unwrap_or(0) as u32 * 10
+            ),
+            None => "no preset within Apple's rules: none requested".into(),
+        }
+    }
+
+    /// The stable preset's supervision timeout in ms; 0 when no preset is used.
+    pub fn stable_timeout_ms() -> u32 {
+        stable_preset().and_then(|(_, p)| p.LinkTimeout().ok()).map(|t| t as u32 * 10).unwrap_or(0)
+    }
+
+    /// [`super::stable_needed`] for this link now.
+    pub fn stable_needed_now(device: &BluetoothLEDevice) -> bool {
+        super::stable_needed(current(device), stable_timeout_ms())
+    }
+
     /// Fast connection parameters held for as long as this lives.
     pub struct FastLink {
         req: BluetoothLEPreferredConnectionParametersRequest,
@@ -143,11 +210,28 @@ mod win {
     }
 
     impl FastLink {
+        /// The stable preset ([`stable_preset`]) held instead of the fast one; `Refused(-1)` when
+        /// no preset is within Apple's rules.
+        pub fn request_stable(device: &BluetoothLEDevice) -> Result<Self, FastLinkError> {
+            let (_, params) = stable_preset().ok_or(FastLinkError::Refused(-1))?;
+            Self::request_with(device, &params)
+        }
+
+        pub fn renew_stable(device: &BluetoothLEDevice, slot: &mut Option<FastLink>) -> Result<(), FastLinkError> {
+            let fresh = FastLink::request_stable(device)?;
+            drop(slot.replace(fresh));
+            Ok(())
+        }
+
         pub fn request(device: &BluetoothLEDevice) -> Result<Self, FastLinkError> {
             let params = BluetoothLEPreferredConnectionParameters::ThroughputOptimized()
                 .map_err(FastLinkError::Unavailable)?;
+            Self::request_with(device, &params)
+        }
+
+        fn request_with(device: &BluetoothLEDevice, params: &BluetoothLEPreferredConnectionParameters) -> Result<Self, FastLinkError> {
             let req = device
-                .RequestPreferredConnectionParameters(&params)
+                .RequestPreferredConnectionParameters(params)
                 .map_err(FastLinkError::Request)?;
             let status = req.Status().map_err(FastLinkError::StatusUnreadable)?;
             if status != BluetoothLEPreferredConnectionParametersRequestStatus::Success {
@@ -213,6 +297,32 @@ mod tests {
         assert_eq!(ConnParams::from_raw(3200, 0, 0).interval_us(), 4_000_000);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn stable_preset_is_within_apple_rules() {
+        // reads the WinRT presets only; no radio
+        println!("stable preset: {}", super::stable_preset_text());
+        if let Some((_, p)) = super::stable_preset() {
+            assert!(apple_compliant(p.MinConnectionInterval().unwrap(), p.MaxConnectionInterval().unwrap(), p.ConnectionLatency().unwrap(), p.LinkTimeout().unwrap()));
+        }
+    }
+
+    #[test]
+    fn apple_rules() {
+        // ThroughputOptimized-like 7.5 to 15 ms: under the 15 ms floor
+        assert!(!apple_compliant(6, 12, 0, 200));
+        // 15 to 30 ms, 2 s: within
+        assert!(apple_compliant(12, 24, 0, 200));
+        // min + 15 ms > max
+        assert!(!apple_compliant(24, 30, 0, 500));
+        // iOS's own 720 ms timeout is under the 2 s floor
+        assert!(!apple_compliant(24, 40, 0, 72));
+        // 30 to 50 ms, 5 s: within
+        assert!(apple_compliant(24, 40, 0, 500));
+        // timeout too short for the latency
+        assert!(!apple_compliant(24, 40, 30, 200));
+    }
+
     #[test]
     fn renewal_only_on_a_slow_interval_and_bounded() {
         use std::time::{Duration, Instant};
@@ -227,5 +337,23 @@ mod tests {
         }
         assert!(!r.should_renew(&slow, t0 + Duration::from_secs(1)), "budget spent");
         assert!(r.should_renew(&slow, t0 + Renewal::WINDOW), "a new window");
+    }
+}
+
+#[cfg(test)]
+mod stable_tests {
+    use super::*;
+
+    #[test]
+    fn the_stable_preset_only_lifts_a_short_timeout() {
+        // iOS's own 720 ms: lift it
+        assert!(stable_needed(Some(ConnParams::from_raw(24, 0, 72)), 4000));
+        // iOS already at 9600 ms (the session of 17 Dec): asking 4000 would cut it
+        assert!(!stable_needed(Some(ConnParams::from_raw(48, 0, 960)), 4000));
+        assert!(!stable_needed(Some(ConnParams::from_raw(48, 0, 400)), 4000));
+        // no link yet, or no preset
+        assert!(!stable_needed(None, 4000));
+        assert!(!stable_needed(Some(ConnParams::from_raw(0, 0, 0)), 4000));
+        assert!(!stable_needed(Some(ConnParams::from_raw(24, 0, 72)), 0));
     }
 }

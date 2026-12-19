@@ -492,10 +492,14 @@ mod tests {
         let ids = ["com.epiccodewizard.clipbridge.dev", "com.epiccodewizard.clipbridge.dev.share"];
         let r = s.push_with(Op::Install, req, move || Mock::new(&ids), progress::silent(), CancellationToken::new()).await;
         assert_eq!(r.outcome, Outcome::Ok, "{r:?}");
-        let st = s.refresh_status(Some("u1"));
+        // the mock's profiles run out on 2026-11-20: read the records the day after the install
+        let (cfg, _) = SideloadConfig::load(&s.paths.config);
+        let at = chrono::DateTime::parse_from_rfc3339("2026-11-14T12:00:00Z").unwrap().with_timezone(&Utc);
+        let recs = records::load(&s.paths.installs());
+        let st = records::statuses(&recs, Some("u1"), at, &cfg.refresh);
         assert_eq!(st.len(), 1);
         assert_eq!(st[0].state, RefreshState::Ok);
-        assert!(s.refresh_due().is_empty());
+        assert!(records::due(&recs, at, &cfg.refresh).is_empty());
         assert!(s.refresh_status(Some("other")).is_empty());
         let log = std::fs::read_to_string(dir.join("sideload.log")).unwrap();
         assert!(log.contains("[install] cert: started") && log.contains("finished: ok"));

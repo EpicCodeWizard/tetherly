@@ -3,6 +3,7 @@
 //! Capture, hooks, coalescing, the coordinator and report encoding stay in
 //! `remote-control-windows`.
 
+pub mod diag;
 pub mod error;
 pub mod report_map;
 pub mod usage;
@@ -32,6 +33,9 @@ impl EncodedReport {
 #[derive(Debug, Clone)]
 pub struct GattConfig {
     pub consumer: bool,
+    /// The mouse report (and boot mouse) exist. Off: a keyboard-only accessory
+    /// ([`report_map::build_for`]).
+    pub mouse: bool,
     /// The mouse report carries the Resolution Multiplier feature (`hires_scroll != Off`).
     pub hires_scroll: bool,
     /// Feature report value at connect: bits 0-1 wheel, bits 2-3 pan multiplier.

@@ -8,9 +8,11 @@ use std::time::Duration;
 use windows::core::{Ref, GUID};
 use windows::Devices::Bluetooth::GenericAttributeProfile::{
     GattCharacteristic, GattClientCharacteristicConfigurationDescriptorValue,
-    GattCommunicationStatus, GattDeviceService, GattValueChangedEventArgs,
+    GattCommunicationStatus, GattDeviceService, GattValueChangedEventArgs, GattWriteResult,
 };
-use windows::Devices::Bluetooth::{BluetoothLEDevice, GenericAttributeProfile::GattSession};
+use windows::Devices::Bluetooth::{
+    BluetoothCacheMode, BluetoothLEDevice, GenericAttributeProfile::GattSession,
+};
 use windows::Foundation::TypedEventHandler;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,10 +52,12 @@ impl AncsClient {
     }
 
     /// `session` must be acquired with maintain-connection before discovery, or
-    /// discovery races a link teardown (0x800704C7); `None` on rediscovery.
+    /// discovery races a link teardown (0x800704C7); `None` on rediscovery. `service`: the ANCS
+    /// service the connection probe already found, so it is not looked up again.
     pub async fn discover_and_subscribe(
         device: BluetoothLEDevice,
         session: Option<GattSession>,
+        service: Option<GattDeviceService>,
         tx: tokio::sync::mpsc::UnboundedSender<Notify>,
         services_changed_tx: tokio::sync::mpsc::UnboundedSender<()>,
         discover_timeout: Duration,
@@ -68,30 +72,54 @@ impl AncsClient {
         };
         let mtu = session.MaxPduSize().unwrap_or(23);
 
-        let service = Self::discover_service(&device, ancs_uuid, discover_timeout).await?;
+        let service = match service {
+            Some(s) => s,
+            None => Self::discover_service(&device, ancs_uuid, discover_timeout).await?,
+        };
+        super::timing::mark("ANCS service");
 
+        // one lookup for all three, cache first; the per-characteristic retry is the fallback
+        let [cp, ns, ds] = Self::all_characteristics(&service);
         // iOS can expose the service before its characteristics are readable (status 3)
-        let control_point = Self::find_characteristic(
-            &service,
-            uuid::CONTROL_POINT,
-            "Control Point",
-            discover_timeout,
-        )
-        .await?;
-        let notification_source = Self::find_characteristic(
-            &service,
-            uuid::NOTIFICATION_SOURCE,
-            "Notification Source",
-            discover_timeout,
-        )
-        .await?;
-        let data_source =
-            Self::find_characteristic(&service, uuid::DATA_SOURCE, "Data Source", discover_timeout)
-                .await?;
+        let control_point = match cp {
+            Some(c) => c,
+            None => Self::find_characteristic(&service, uuid::CONTROL_POINT, "Control Point", discover_timeout).await?,
+        };
+        let notification_source = match ns {
+            Some(c) => c,
+            None => Self::find_characteristic(&service, uuid::NOTIFICATION_SOURCE, "Notification Source", discover_timeout).await?,
+        };
+        let data_source = match ds {
+            Some(c) => c,
+            None => Self::find_characteristic(&service, uuid::DATA_SOURCE, "Data Source", discover_timeout).await?,
+        };
+        super::timing::mark("ANCS characteristics");
 
-        let ns_token =
-            Self::subscribe(&notification_source, Source::NotificationSource, tx.clone())?;
-        let ds_token = Self::subscribe(&data_source, Source::DataSource, tx)?;
+        // both CCCD writes on the air together
+        let ns_sub = Self::start_subscribe(&notification_source, Source::NotificationSource, tx.clone())?;
+        let ds_sub = Self::start_subscribe(&data_source, Source::DataSource, tx);
+        let ds_sub = match ds_sub {
+            Ok(s) => s,
+            Err(e) => {
+                let _ = notification_source.RemoveValueChanged(ns_sub.0);
+                return Err(e);
+            }
+        };
+        let ns_res = Self::finish_subscribe(&notification_source, ns_sub);
+        let ds_res = Self::finish_subscribe(&data_source, ds_sub);
+        let (ns_token, ds_token) = match (ns_res, ds_res) {
+            (Ok(n), Ok(d)) => (n, d),
+            (Ok(n), Err(e)) => {
+                let _ = notification_source.RemoveValueChanged(n);
+                return Err(e);
+            }
+            (Err(e), Ok(d)) => {
+                let _ = data_source.RemoveValueChanged(d);
+                return Err(e);
+            }
+            (Err(e), Err(_)) => return Err(e),
+        };
+        super::timing::mark("CCCD writes");
 
         // Service Changed: rediscover (handles may be stale), not a disconnect
         let sc_tx = services_changed_tx;
@@ -122,6 +150,28 @@ impl AncsClient {
         ancs_uuid: GUID,
         timeout: Duration,
     ) -> AppResult<GattDeviceService> {
+        // Windows' cache answers without air traffic; a fresh read only when it has nothing
+        for mode in [BluetoothCacheMode::Cached, BluetoothCacheMode::Uncached] {
+            if let Ok(result) = device
+                .GetGattServicesForUuidWithCacheModeAsync(ancs_uuid, mode)
+                .and_then(|op| op.join())
+            {
+                match result.Status()? {
+                    GattCommunicationStatus::Success => {
+                        let services = result.Services()?;
+                        if services.Size()? > 0 {
+                            return Ok(services.GetAt(0)?);
+                        }
+                    }
+                    GattCommunicationStatus::AccessDenied => {
+                        return Err(AppError::Bluetooth(
+                            "ATT access denied discovering ANCS (security error)".into(),
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+        }
         let deadline = tokio::time::Instant::now() + timeout;
         let mut last_err: Option<AppError> = None;
         loop {
@@ -195,11 +245,41 @@ impl AncsClient {
         }
     }
 
-    fn subscribe(
+    /// Control Point, Notification Source and Data Source in one lookup (cache, then the phone);
+    /// any missing one is `None`.
+    fn all_characteristics(service: &GattDeviceService) -> [Option<GattCharacteristic>; 3] {
+        let want = [uuid::CONTROL_POINT, uuid::NOTIFICATION_SOURCE, uuid::DATA_SOURCE].map(GUID::from_u128);
+        let mut found: [Option<GattCharacteristic>; 3] = [None, None, None];
+        for mode in [BluetoothCacheMode::Cached, BluetoothCacheMode::Uncached] {
+            let Ok(result) = service.GetCharacteristicsWithCacheModeAsync(mode).and_then(|op| op.join()) else {
+                continue;
+            };
+            if result.Status() != Ok(GattCommunicationStatus::Success) {
+                continue;
+            }
+            if let Ok(chars) = result.Characteristics() {
+                for c in (0..chars.Size().unwrap_or(0)).filter_map(|i| chars.GetAt(i).ok()) {
+                    if let Ok(u) = c.Uuid() {
+                        if let Some(i) = want.iter().position(|w| *w == u) {
+                            found[i].get_or_insert(c);
+                        }
+                    }
+                }
+            }
+            if found.iter().all(Option::is_some) {
+                break;
+            }
+        }
+        found
+    }
+
+    /// Hooks the value handler and puts the CCCD write on the air; [`Self::finish_subscribe`]
+    /// waits for it.
+    fn start_subscribe(
         characteristic: &GattCharacteristic,
         source: Source,
         tx: tokio::sync::mpsc::UnboundedSender<Notify>,
-    ) -> AppResult<i64> {
+    ) -> AppResult<(i64, windows_future::IAsyncOperation<GattWriteResult>)> {
         let handler = TypedEventHandler::<GattCharacteristic, GattValueChangedEventArgs>::new(
             move |_sender, args: Ref<GattValueChangedEventArgs>| {
                 if let Ok(args) = args.ok() {
@@ -216,21 +296,55 @@ impl AncsClient {
         );
         let token = characteristic.ValueChanged(&handler)?;
 
-        let status = characteristic
-            .WriteClientCharacteristicConfigurationDescriptorAsync(
-                GattClientCharacteristicConfigurationDescriptorValue::Notify,
-            )?
-            .join()?;
+        // with the result: its ATT error says whether the phone still has the bond
+        match characteristic.WriteClientCharacteristicConfigurationDescriptorWithResultAsync(
+            GattClientCharacteristicConfigurationDescriptorValue::Notify,
+        ) {
+            Ok(op) => Ok((token, op)),
+            Err(e) => {
+                let _ = characteristic.RemoveValueChanged(token);
+                Err(e.into())
+            }
+        }
+    }
+
+    fn finish_subscribe(
+        characteristic: &GattCharacteristic,
+        (token, op): (i64, windows_future::IAsyncOperation<GattWriteResult>),
+    ) -> AppResult<i64> {
+        let result = match op.join() {
+            Ok(r) => r,
+            Err(e) => {
+                let _ = characteristic.RemoveValueChanged(token);
+                return Err(e.into());
+            }
+        };
+        let status = match result.Status() {
+            Ok(s) => s,
+            Err(e) => {
+                let _ = characteristic.RemoveValueChanged(token);
+                return Err(e.into());
+            }
+        };
         if status != GattCommunicationStatus::Success {
             let _ = characteristic.RemoveValueChanged(token);
+            let proto = result.ProtocolError().ok().and_then(|r| r.Value().ok());
+            if let Some(code) = proto.filter(|c| crate::nobond::att_code(*c)) {
+                let what = if code == 0x05 { "authentication" } else { "encryption" };
+                return Err(AppError::Bluetooth(format!(
+                    "security error: insufficient {what} enabling notifications, ATT 0x{code:02X} ({})",
+                    crate::nobond::MARK
+                )));
+            }
             if status == GattCommunicationStatus::AccessDenied {
                 return Err(AppError::Bluetooth(
                     "ATT access denied enabling notifications (security error)".into(),
                 ));
             }
-            return Err(AppError::Bluetooth(format!(
-                "failed to enable notifications (status {status:?})"
-            )));
+            return Err(AppError::Bluetooth(match proto {
+                Some(code) => format!("failed to enable notifications (status {status:?}, ATT 0x{code:02X})"),
+                None => format!("failed to enable notifications (status {status:?})"),
+            }));
         }
         Ok(token)
     }
@@ -274,6 +388,11 @@ impl ControlPointWrite {
         } else if comm == GattCommunicationStatus::AccessDenied {
             Err(AppError::Bluetooth(
                 "ATT access denied writing Control Point (security error)".into(),
+            ))
+        } else if comm == GattCommunicationStatus::Unreachable {
+            // the driver matches "unreachable" to reconnect
+            Err(AppError::Bluetooth(
+                "Control Point write failed: phone unreachable".into(),
             ))
         } else {
             let proto = status.ProtocolError().ok().and_then(|r| r.Value().ok());

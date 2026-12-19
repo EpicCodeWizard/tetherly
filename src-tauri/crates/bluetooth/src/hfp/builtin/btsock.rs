@@ -4,8 +4,8 @@
 use windows::Devices::Bluetooth::BluetoothDevice;
 use windows::Win32::Devices::Bluetooth::{AF_BTH, BTHPROTO_RFCOMM, SOCKADDR_BTH};
 use windows::Win32::Networking::WinSock::{
-    closesocket, connect, recv, send, setsockopt, socket, WSAGetLastError, WSAStartup,
-    SEND_RECV_FLAGS, SOCKADDR, SOCKET, SOCK_STREAM, WSADATA,
+    closesocket, connect, recv, send, setsockopt, shutdown, socket, WSAGetLastError, WSAStartup,
+    SD_BOTH, SEND_RECV_FLAGS, SOCKADDR, SOCKET, SOCK_STREAM, WSADATA,
 };
 
 use crate::com::{ensure_mta, fmt_err};
@@ -161,6 +161,14 @@ pub fn recv_raw(s: RawSock, buf: &mut [u8]) -> S<usize> {
     }
 }
 
+/// Ends the RFCOMM channel without freeing the handle: a blocked [`recv_raw`] returns, and the
+/// owner still closes it once with [`close_raw`].
+pub fn shutdown_raw(s: RawSock) {
+    unsafe {
+        let _ = shutdown(s.0, SD_BOTH);
+    }
+}
+
 pub fn close_raw(s: RawSock) {
     unsafe {
         let _ = closesocket(s.0);
@@ -184,7 +192,10 @@ pub fn set_recv_timeout(s: RawSock, ms: u32) -> S<()> {
     Ok(())
 }
 
-/// First paired device whose name contains "iPhone": (48-bit address, name).
+/// The paired classic iPhone for HFP and PBAP: (48-bit address, name). Only paired records, so
+/// Windows holds the link key setup's bridging made and a connect authenticates with it, never
+/// with a new pairing. A connected one first (the bridged record is connected while the phone is
+/// around), then the first by name.
 pub fn iphone_bt_address() -> S<Option<(u64, String)>> {
     ensure_mta();
     let selector = we(
@@ -192,6 +203,7 @@ pub fn iphone_bt_address() -> S<Option<(u64, String)>> {
         BluetoothDevice::GetDeviceSelectorFromPairingState(true),
     )?;
     let devs = we("FindAllAsync", crate::devices::find_all(&selector))?;
+    let mut found: Vec<(u64, String, bool)> = Vec::new();
     for d in devs {
         let name = we("Name", d.Name())?.to_string();
         if !name.to_lowercase().contains("iphone") {
@@ -200,7 +212,38 @@ pub fn iphone_bt_address() -> S<Option<(u64, String)>> {
         let id = we("Id", d.Id())?;
         let bd = we("BluetoothDevice::FromIdAsync", crate::devices::open_classic(&id))?;
         let addr = we("BluetoothAddress", bd.BluetoothAddress())?;
-        return Ok(Some((addr, name)));
+        found.push((addr, name, crate::devices::classic_connected(&bd)));
     }
-    Ok(None)
+    let pick = pick_classic(&found);
+    let line = serde_json::json!({
+        "classic_target": pick.map(|(a, _)| crate::addr::format_bt_address(a)),
+        "candidates": found.len(),
+        "connected": pick.is_some_and(|(a, _)| found.iter().any(|f| f.0 == a && f.2)),
+        "pairing": "never: paired records only",
+    });
+    // read every 5 s by the setup check: logged on change only, so the classic link's drops stand out
+    static LAST: std::sync::Mutex<Option<serde_json::Value>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.as_ref() != Some(&line) {
+        *last = Some(line.clone());
+        drop(last);
+        crate::btlog::log(line);
+    }
+    Ok(pick.map(|(a, n)| (a, n.to_string())))
+}
+
+/// A connected record first, then the first.
+pub fn pick_classic(found: &[(u64, String, bool)]) -> Option<(u64, &str)> {
+    found.iter().find(|f| f.2).or(found.first()).map(|f| (f.0, f.1.as_str()))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_connected_iphone_is_the_target() {
+        let f = vec![(1u64, "iPhone old".to_string(), false), (2, "iPhone".to_string(), true)];
+        assert_eq!(super::pick_classic(&f), Some((2, "iPhone")));
+        assert_eq!(super::pick_classic(&f[..1]), Some((1, "iPhone old")));
+        assert_eq!(super::pick_classic(&[]), None);
+    }
 }

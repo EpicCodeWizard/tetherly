@@ -52,7 +52,8 @@ pub struct GattServer {
     battery_provider: Option<GattServiceProvider>,
 
     keyboard_report: GattLocalCharacteristic,
-    mouse_report: GattLocalCharacteristic,
+    /// None for a keyboard-only accessory (`GattConfig::mouse` off).
+    mouse_report: Option<GattLocalCharacteristic>,
     consumer_report: Option<GattLocalCharacteristic>,
     battery_level: Option<GattLocalCharacteristic>,
     _mouse_feature: Option<GattLocalCharacteristic>,
@@ -101,8 +102,14 @@ impl GattServer {
         // encrypted: HOGP needs a bonded link, iOS refuses HID otherwise
         let keyboard_report =
             create_report_char(&hid, REPORT_ID_KEYBOARD, &[0u8; report_map::KEYBOARD_REPORT_LEN])?;
-        let mouse_report =
-            create_report_char(&hid, REPORT_ID_MOUSE, &[0u8; report_map::MOUSE_REPORT_LEN])?;
+        let mouse_report = if config.mouse {
+            Some(create_report_char(&hid, REPORT_ID_MOUSE, &[0u8; report_map::MOUSE_REPORT_LEN])?)
+        } else {
+            None
+        };
+        // the LED output report the map declares on ID 1: HOGP wants a Report characteristic for
+        // every report in the map, and iOS writes Caps Lock state here when it takes a keyboard
+        create_output_report_char(&hid, REPORT_ID_KEYBOARD)?;
         let consumer_report = if config.consumer {
             Some(create_report_char(&hid, REPORT_ID_CONSUMER, &[0u8; report_map::CONSUMER_REPORT_LEN])?)
         } else {
@@ -110,7 +117,7 @@ impl GattServer {
         };
 
         let resolution = Arc::new(AtomicU8::new(config.initial_resolution));
-        let mouse_feature = if config.hires_scroll {
+        let mouse_feature = if config.mouse && config.hires_scroll {
             Some(create_feature_char(&hid, REPORT_ID_MOUSE, resolution.clone(), events.clone())?)
         } else {
             None
@@ -132,24 +139,32 @@ impl GattServer {
             Some(&[0u8]),
         )?;
         register_write_sink(&boot_kbd_out, "Boot Keyboard Output")?;
-        let boot_mouse = create_char(
-            &hid,
-            UUID_BOOT_MOUSE_INPUT,
-            PROP_READ | PROP_NOTIFY,
-            GattProtectionLevel::EncryptionRequired,
-            Some(&[0u8; report_map::BOOT_MOUSE_REPORT_LEN]),
-        )?;
-
-        let mut watched: Vec<(&'static str, GattLocalCharacteristic)> = vec![
-            ("keyboard", keyboard_report.clone()),
-            ("mouse", mouse_report.clone()),
-            ("boot-keyboard", boot_kbd.clone()),
-            ("boot-mouse", boot_mouse.clone()),
-        ];
+        let mut watched: Vec<(&'static str, GattLocalCharacteristic)> = vec![("keyboard", keyboard_report.clone())];
+        if let Some(m) = &mouse_report {
+            watched.push(("mouse", m.clone()));
+        }
+        watched.push(("boot-keyboard", boot_kbd.clone()));
+        if config.mouse {
+            let boot_mouse = create_char(
+                &hid,
+                UUID_BOOT_MOUSE_INPUT,
+                PROP_READ | PROP_NOTIFY,
+                GattProtectionLevel::EncryptionRequired,
+                Some(&[0u8; report_map::BOOT_MOUSE_REPORT_LEN]),
+            )?;
+            watched.push(("boot-mouse", boot_mouse));
+        }
         if let Some(c) = &consumer_report {
             watched.push(("consumer", c.clone()));
         }
         register_subscribe_watch_all(&watched, events, link_tx, resolution, config.initial_resolution)?;
+        crate::hid_diag!(
+            "gatt: HID service up: report map {} bytes, keyboard in+out (id {REPORT_ID_KEYBOARD}), mouse {} (id {REPORT_ID_MOUSE}), consumer {}, boot keyboard{}",
+            report_map.len(),
+            config.mouse,
+            config.consumer,
+            if config.mouse { " and mouse" } else { "" }
+        );
 
         // DIS and Battery are best effort: Windows may reserve them (DisabledByPolicy)
         let dis_provider = match build_dis(config) {
@@ -192,7 +207,10 @@ impl GattServer {
     pub fn notify(&self, report: &EncodedReport) -> Result<()> {
         let ch = match report.report_id {
             REPORT_ID_KEYBOARD => &self.keyboard_report,
-            REPORT_ID_MOUSE => &self.mouse_report,
+            REPORT_ID_MOUSE => match &self.mouse_report {
+                Some(c) => c,
+                None => return Ok(()),
+            },
             REPORT_ID_CONSUMER => match &self.consumer_report {
                 Some(c) => c,
                 None => return Ok(()),
@@ -200,7 +218,29 @@ impl GattServer {
             _ => return Ok(()),
         };
         let buf = to_ibuffer(&report.payload)?;
-        ch.NotifyValueAsync(&buf)?.join()?;
+        let results = ch.NotifyValueAsync(&buf)?.join()?;
+        // consumer reports too: volume and media keys are the ones the phone acts on by itself
+        let kind = match report.report_id {
+            REPORT_ID_KEYBOARD => Some("key"),
+            REPORT_ID_CONSUMER => Some("consumer"),
+            _ => None,
+        };
+        if let Some(kind) = kind.filter(|_| super::super::diag::enabled()) {
+            let subs = ch.SubscribedClients().and_then(|v| v.Size()).unwrap_or(0);
+            let mut outcome = Vec::new();
+            for r in results {
+                let status = r.Status().map(|s| format!("{s:?}")).unwrap_or_else(|e| e.to_string());
+                match r.ProtocolError().and_then(|p| p.Value()) {
+                    Ok(p) => outcome.push(format!("{status} (protocol error {p:#04x})")),
+                    Err(_) => outcome.push(status),
+                }
+            }
+            super::super::diag::log(format!(
+                "{kind} report {:02x?} -> {subs} subscriber(s): [{}]",
+                report.payload,
+                outcome.join(", ")
+            ));
+        }
         Ok(())
     }
 
@@ -324,6 +364,7 @@ fn create_char_read_logged(
                     let offset = req.Offset().unwrap_or(0) as usize;
                     let slice: &[u8] = if offset < value.len() { &value[offset..] } else { &[] };
                     tracing::info!("[GATT] READ  {label} (offset {offset}, {} bytes) \u{2190} host is discovering our HID service", slice.len());
+                    crate::hid_diag!("gatt: host read {label} (offset {offset}, {} bytes)", slice.len());
                     let buf = to_ibuffer_core(slice)?;
                     let _ = req.RespondWithValue(&buf);
                 }
@@ -360,6 +401,70 @@ fn create_report_char(
             dres.Error()?
         )));
     }
+    Ok(ch)
+}
+
+/// Output Report [id, Output]: encrypted read and write (with and without response).
+fn create_output_report_char(service: &GattLocalService, report_id: u8) -> Result<GattLocalCharacteristic> {
+    let params = GattLocalCharacteristicParameters::new()?;
+    params.SetCharacteristicProperties(PROP_READ | PROP_WRITE | PROP_WRITE_NR)?;
+    params.SetReadProtectionLevel(GattProtectionLevel::EncryptionRequired)?;
+    params.SetWriteProtectionLevel(GattProtectionLevel::EncryptionRequired)?;
+    let result = service.CreateCharacteristicAsync(uuid16(UUID_REPORT), &params)?.join()?;
+    if result.Error()? != BluetoothError::Success {
+        return Err(BleHidError::Gatt(format!("output report -> {:?}", result.Error()?)));
+    }
+    let ch = result.Characteristic()?;
+    let dp = GattLocalDescriptorParameters::new()?;
+    dp.SetStaticValue(&to_ibuffer(&[report_id, REPORT_TYPE_OUTPUT])?)?;
+    let dres = ch.CreateDescriptorAsync(uuid16(UUID_REPORT_REFERENCE), &dp)?.join()?;
+    if dres.Error()? != BluetoothError::Success {
+        return Err(BleHidError::Gatt(format!("output report reference -> {:?}", dres.Error()?)));
+    }
+    // the LEDs: nothing lights here, the value is only kept for the host to read back
+    let leds = Arc::new(AtomicU8::new(0));
+    let read_leds = leds.clone();
+    ch.ReadRequested(&TypedEventHandler::new(
+        move |_sender: windows::core::Ref<'_, GattLocalCharacteristic>,
+              args: windows::core::Ref<'_, GattReadRequestedEventArgs>|
+              -> windows::core::Result<()> {
+            if let Some(args) = args.as_ref() {
+                let deferral = args.GetDeferral();
+                if let Ok(req) = args.GetRequestAsync()?.join() {
+                    let _ = req.RespondWithValue(&to_ibuffer_core(&[read_leds.load(Ordering::Relaxed)])?);
+                }
+                if let Ok(d) = deferral {
+                    let _ = d.Complete();
+                }
+            }
+            Ok(())
+        },
+    ))?;
+    ch.WriteRequested(&TypedEventHandler::new(
+        move |_sender: windows::core::Ref<'_, GattLocalCharacteristic>,
+              args: windows::core::Ref<'_, GattWriteRequestedEventArgs>|
+              -> windows::core::Result<()> {
+            if let Some(args) = args.as_ref() {
+                let deferral = args.GetDeferral();
+                if let Ok(req) = args.GetRequestAsync()?.join() {
+                    let byte = req
+                        .Value()
+                        .and_then(|b| DataReader::FromBuffer(&b))
+                        .and_then(|r| r.ReadByte())
+                        .unwrap_or(0);
+                    leds.store(byte, Ordering::Relaxed);
+                    tracing::info!("[GATT] WRITE keyboard LEDs = {byte:#04x}");
+                    crate::hid_diag!("gatt: host wrote keyboard LED output report {byte:#04x} (the host treats us as a keyboard)");
+                    // answered for both write kinds; the stack ignores it for write without response
+                    let _ = req.Respond();
+                }
+                if let Ok(d) = deferral {
+                    let _ = d.Complete();
+                }
+            }
+            Ok(())
+        },
+    ))?;
     Ok(ch)
 }
 
@@ -454,6 +559,19 @@ fn register_write_sink(ch: &GattLocalCharacteristic, label: &'static str) -> Res
                 let deferral = args.GetDeferral();
                 if let Ok(req) = args.GetRequestAsync()?.join() {
                     tracing::info!("[GATT] WRITE {label} \u{2190} host wrote (HID setup in progress)");
+                    if super::super::diag::enabled() {
+                        let bytes = req
+                            .Value()
+                            .and_then(|b| {
+                                let r = DataReader::FromBuffer(&b)?;
+                                let mut v = vec![0u8; r.UnconsumedBufferLength()? as usize];
+                                r.ReadBytes(&mut v)?;
+                                Ok(v)
+                            })
+                            .unwrap_or_default();
+                        super::super::diag::log(format!("gatt: host wrote {label} {bytes:02x?}"));
+                    }
+                    // a write with response that is never answered stalls the host's setup
                     let _ = req.Respond();
                 }
                 if let Ok(d) = deferral {
@@ -497,6 +615,7 @@ fn register_subscribe_watch_all(
                     "[GATT] SUBSCRIBE change on '{label}': this report has {this} subscriber(s), total {total} \u{2192} host {} notifications",
                     if this > 0 { "ENABLED" } else { "disabled" }
                 );
+                crate::hid_diag!("gatt: subscription on '{label}': {this} subscriber(s), {total} over all input reports");
                 if total == 0 {
                     // The host sets the multiplier again on its next connection.
                     resolution.store(initial, Ordering::Relaxed);

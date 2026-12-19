@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 use windows::core::HSTRING;
 use windows::Devices::Bluetooth::BluetoothLEDevice;
-use windows::Devices::Bluetooth::GenericAttributeProfile::GattSession;
+use windows::Devices::Bluetooth::GenericAttributeProfile::{GattDeviceService, GattSession};
 
 /// The ANCS state machine, as the driver feeds it (`notifications_ios::engine::Engine`).
 pub trait AncsEngine {
@@ -95,16 +95,35 @@ impl<F: AncsFeature> Driver<F> {
 
     pub async fn run(
         &mut self,
-        device_id: HSTRING,
+        mut device_id: HSTRING,
         mut shutdown: tokio::sync::watch::Receiver<bool>,
     ) -> AppResult<()> {
+        // before setup completes the ANCS central would pair on its own
+        crate::gate::check().map_err(super::error::AppError::Bluetooth)?;
+        // radio on wakes a waiting reconnect; radio off ends a stream at once
+        let (radio_tx, mut radio_rx) = mpsc::unbounded_channel::<bool>();
+        let _radio_watch = RadioWatch::start(radio_tx);
+        // setup bonding another phone while this one is away moves the wait to it
+        let mut hint_rx = pairing::hint_changes();
+        let mut first = true;
         loop {
             if *shutdown.borrow() {
                 return Ok(());
             }
+            if !std::mem::take(&mut first) {
+                super::timing::begin("ANCS reconnect");
+            }
 
-            let outcome = match self.connect_and_stream(&device_id, &mut shutdown).await {
+            let outcome = match self
+                .connect_and_stream(&device_id, &mut shutdown, &mut radio_rx, &mut hint_rx)
+                .await
+            {
                 Ok(StreamExit::Shutdown) => return Ok(()),
+                Ok(StreamExit::Retarget(id)) => {
+                    tracing::info!("moving to the phone setup bonded");
+                    device_id = id;
+                    continue;
+                }
                 Ok(StreamExit::Disconnected) => {
                     self.feature.connection(ConnectionPhase::Disconnected {
                         reason: "link dropped".into(),
@@ -115,6 +134,12 @@ impl<F: AncsFeature> Driver<F> {
                     // a stale bond never fixes itself: no retry loop
                     if let super::error::AppError::Bluetooth(msg) = &e {
                         if msg.contains("security error") || msg.contains("access denied") {
+                            // the evidence for "the iPhone forgot this PC", in connectivity.log
+                            crate::btlog::log(serde_json::json!({
+                                "ancs": "security error", "detail": msg,
+                                "no_bond_on_phone": crate::nobond::in_detail(msg),
+                                "device": device_id.to_string_lossy(),
+                            }));
                             self.feature.pairing(PairingPhase::SecurityError {
                                 detail: msg.clone(),
                             });
@@ -126,15 +151,24 @@ impl<F: AncsFeature> Driver<F> {
                         }
                     }
                     let detail = e.to_string();
+                    log_stream_error(&detail);
+                    // one more attempt that reached the phone and never subscribed
+                    if crate::stale::ancs_failure_counts(&detail) {
+                        crate::stale::note(crate::stale::Event::AncsFailed);
+                    }
                     self.feature.error(format!("stream error: {detail}"));
                     if is_canceled(&detail) {
                         Outcome::Canceled
+                    } else if is_unreachable(&detail) {
+                        // back to the event-driven wait
+                        Outcome::Dropped
                     } else {
                         Outcome::Failed
                     }
                 }
             };
 
+            self.reconnect.streamed_now = false;
             let (attempt, delay) = self.reconnect.next(outcome);
             self.feature.connection(ConnectionPhase::Reconnecting {
                 attempt,
@@ -143,10 +177,17 @@ impl<F: AncsFeature> Driver<F> {
             if delay.is_zero() {
                 continue;
             }
-            tokio::select! {
-                _ = tokio::time::sleep(delay) => {}
-                _ = shutdown.changed() => {
-                    if *shutdown.borrow() { return Ok(()); }
+            let sleep = tokio::time::sleep(delay);
+            tokio::pin!(sleep);
+            loop {
+                tokio::select! {
+                    _ = &mut sleep => break,
+                    _ = shutdown.changed() => {
+                        if *shutdown.borrow() { return Ok(()); }
+                    }
+                    Some(on) = radio_rx.recv() => {
+                        if on { break; }
+                    }
                 }
             }
         }
@@ -156,20 +197,44 @@ impl<F: AncsFeature> Driver<F> {
         &mut self,
         device_id: &HSTRING,
         shutdown: &mut tokio::sync::watch::Receiver<bool>,
+        radio_rx: &mut mpsc::UnboundedReceiver<bool>,
+        hint_rx: &mut tokio::sync::watch::Receiver<u64>,
     ) -> AppResult<StreamExit> {
         self.feature.connection(ConnectionPhase::WaitingForPhone);
+        super::timing::mark("connecting");
 
         // a maintained session keeps the link up through discovery; without it
         // the probe link drops and races discovery (0x800704C7)
         let device = pairing::open_device(device_id)?;
-        let session = match wait_for_connection(&device, shutdown).await? {
-            Some(s) => s,
-            None => return Ok(StreamExit::Shutdown),
-        };
+        super::timing::mark("device opened");
+        // registered before the wait so a reconnect is event driven; the guard
+        // unhooks it on every exit
+        let (conn_tx, mut conn_rx) = mpsc::unbounded_channel::<bool>();
+        let _conn_watch = ConnWatch::start(&device, conn_tx)?;
+        let (session, service) =
+            match wait_for_connection(&device, device_id, shutdown, &mut conn_rx, radio_rx, hint_rx).await? {
+                Wait::Up(s, svc) => (s, svc),
+                Wait::Shutdown => return Ok(StreamExit::Shutdown),
+                Wait::Retarget(id) => return Ok(StreamExit::Retarget(id)),
+            };
+        super::timing::mark("phone reachable");
+        // events from before the link came up are stale
+        while conn_rx.try_recv().is_ok() {}
+        while radio_rx.try_recv().is_ok() {}
+        // a closed session stops notifications without ConnectionStatusChanged
+        // when another holder keeps the device connected
+        let (closed_tx, mut closed_rx) = mpsc::unbounded_channel::<()>();
+        let _session_watch = SessionWatch::start(&session, closed_tx);
 
-        // before discovery, so discovery itself runs at the short interval
-        let mut fast_link = if self.conn_params == ConnParamPolicy::Always {
-            match FastLink::request(&device).map_err(|e| match e {
+        // the stable preset, not ThroughputOptimized: iOS renegotiates a request outside Apple's
+        // rules, and the renewals that followed fought it; this one also lifts iOS's 720 ms
+        // supervision timeout to seconds
+        // asked only to lift a timeout shorter than the preset's: on a link iOS already runs at
+        // 9600 ms the request cut it to 4000 ms and made iOS renegotiate (17 Dec session)
+        let wants = self.conn_params == ConnParamPolicy::Always;
+        let mut fast_link = if wants && link::stable_needed_now(&device) {
+            crate::btlog::log(serde_json::json!({ "ancs": "connection parameters", "asked": link::stable_preset_text() }));
+            match FastLink::request_stable(&device).map_err(|e| match e {
                 FastLinkError::Unavailable(e) => {
                     format!("fast connection parameters unavailable (Windows 11 only): {e}")
                 }
@@ -192,7 +257,12 @@ impl<F: AncsFeature> Driver<F> {
             None
         };
         let fast_held = fast_link.is_some();
-        let mut renewal = link::fast_renewal();
+        if wants && !fast_held {
+            crate::btlog::log(serde_json::json!({ "ancs": "connection parameters", "asked": "nothing: the phone's own timeout is long enough", "now": link::current(&device) }));
+        }
+        super::timing::mark("connection parameters requested");
+        let preset_timeout = link::stable_timeout_ms();
+        let mut renewal = link::Renewal::budget_only();
         let (params_tx, mut params_rx) = mpsc::unbounded_channel::<Option<ConnParams>>();
         let _params_watch = ParamsWatch::start(&device, move |p| {
             let _ = params_tx.send(p);
@@ -218,6 +288,7 @@ impl<F: AncsFeature> Driver<F> {
         let mut client = AncsClient::discover_and_subscribe(
             device.clone(),
             Some(session),
+            service,
             notify_tx.clone(),
             svc_changed_tx.clone(),
             Duration::from_secs(10),
@@ -226,33 +297,21 @@ impl<F: AncsFeature> Driver<F> {
         self.feature
             .connection(ConnectionPhase::ServicesDiscovered { mtu: client.mtu() });
         self.feature.connection(ConnectionPhase::Subscribed);
+        super::timing::mark("subscribed");
+        pairing::remember(device_id);
+        // the bond works on both sides
+        crate::stale::note(crate::stale::Event::Session);
         self.reconnect.streamed();
         self.latency = Tracker::new();
+
+        // before AMS attaches, so a presenter error leaves no hub attached
+        let mut toaster = self.feature.new_presenter(toast_tx)?;
+        let mut engine = self.feature.new_engine();
 
         // AMS attaches after ANCS subscribes, in the background so it never delays ANCS
         if let Some(media) = &self.media {
             super::ams_gatt::spawn_attach(media, device.clone(), client.session().clone());
         }
-
-        let mut engine = self.feature.new_engine();
-        let mut toaster = self.feature.new_presenter(toast_tx)?;
-
-        let (conn_tx, mut conn_rx) = mpsc::unbounded_channel::<bool>();
-        let conn_handler_tx = conn_tx.clone();
-        let status_token = device
-            .ConnectionStatusChanged(&windows::Foundation::TypedEventHandler::<
-            BluetoothLEDevice,
-            windows::core::IInspectable,
-        >::new(move |sender, _args| {
-            if let Some(dev) = sender.as_ref() {
-                let connected = dev
-                    .ConnectionStatus()
-                    .map(|s| s == windows::Devices::Bluetooth::BluetoothConnectionStatus::Connected)
-                    .unwrap_or(false);
-                let _ = conn_handler_tx.send(connected);
-            }
-            Ok(())
-        }))?;
 
         let mut command_deadline: Option<tokio::time::Instant> = None;
 
@@ -273,16 +332,30 @@ impl<F: AncsFeature> Driver<F> {
 
                 Some(connected) = conn_rx.recv() => {
                     if !connected {
+                        log_drop("the LE connection to the phone closed (ConnectionStatusChanged)", &device);
+                        break Ok(StreamExit::Disconnected);
+                    }
+                }
+
+                Some(()) = closed_rx.recv() => {
+                    log_drop("the GATT session closed", &device);
+                    break Ok(StreamExit::Disconnected);
+                }
+
+                Some(on) = radio_rx.recv() => {
+                    if !on {
+                        log_drop("the PC's Bluetooth radio went off", &device);
                         break Ok(StreamExit::Disconnected);
                     }
                 }
 
                 Some(p) = params_rx.recv() => {
                     report_conn_params(p, fast_held);
-                    // the phone moved the link off the fast interval: ask again (NT-7)
-                    if let (Some(p), true) = (p, fast_link.is_some()) {
-                        if renewal.should_renew(&p, Instant::now()) {
-                            match FastLink::renew(&device, &mut fast_link) {
+                    // the phone cut the supervision timeout under the preset's: ask (bounded)
+                    if let (Some(p), true) = (p, wants) {
+                        if link::stable_needed(Some(p), preset_timeout) && renewal.should_renew(&p, Instant::now()) {
+                            crate::btlog::log(serde_json::json!({ "ancs": "connection parameters", "asked": link::stable_preset_text(), "why": "timeout under the preset's" }));
+                            match FastLink::renew_stable(&device, &mut fast_link) {
                                 Ok(()) => tracing::info!(interval_ms = p.interval_ms, "fast connection parameters asked for again"),
                                 Err(e) => tracing::debug!("fast connection parameters not renewed: {e:?}"),
                             }
@@ -305,6 +378,7 @@ impl<F: AncsFeature> Driver<F> {
                     // raced against shutdown so Ctrl+C takes under a second, not ~10 s
                     let rediscover = AncsClient::discover_and_subscribe(
                         device.clone(),
+                        None,
                         None,
                         notify_tx.clone(),
                         svc_changed_tx.clone(),
@@ -340,6 +414,7 @@ impl<F: AncsFeature> Driver<F> {
                             self.feature.error(format!(
                                 "rediscovery after Service Changed failed: {e}"
                             ));
+                            log_drop(&format!("rediscovery after Service Changed failed: {e}"), &device);
                             break Ok(StreamExit::Disconnected);
                         }
                     }
@@ -389,8 +464,6 @@ impl<F: AncsFeature> Driver<F> {
 
         self.feature.retire_engine(engine);
 
-        // runs on error exits too, so no WinRT handler leaks
-        let _ = device.RemoveConnectionStatusChanged(status_token);
         drop(fast_link);
         if let Some(media) = &self.media {
             media.detach();
@@ -434,6 +507,10 @@ impl<F: AncsFeature> Driver<F> {
                         return Err(e);
                     }
                     let msg = format!("{e}");
+                    // the link is gone even if no status event said so: reconnect
+                    if is_unreachable(&msg) {
+                        return Err(e);
+                    }
                     self.latency.response_done(Instant::now());
                     let follow = engine.on_command_error(&msg);
                     return Box::pin(self.dispatch(follow, client, engine, toaster, None)).await;
@@ -454,45 +531,224 @@ impl<F: AncsFeature> Driver<F> {
 enum StreamExit {
     Shutdown,
     Disconnected,
+    /// Setup bonded another phone while this one was away.
+    Retarget(HSTRING),
 }
 
-/// Returns the maintained session that opened the link, or `None` on shutdown.
-/// Keep that same session alive, or the link drops and races discovery.
+enum Wait {
+    /// The maintained session, and the ANCS service when the probe found it.
+    Up(GattSession, Option<GattDeviceService>),
+    Shutdown,
+    Retarget(HSTRING),
+}
+
+/// Setup's bond, when it is another device than the one waited for.
+fn retarget(current: &HSTRING) -> Option<HSTRING> {
+    let h = pairing::hint().filter(|h| h.trusted)?;
+    (h.id != current.to_string_lossy()).then(|| HSTRING::from(h.id.as_str()))
+}
+
+/// The one background retry while the phone is away; link and radio events
+/// wake the wait sooner.
+const WAIT_RETRY: Duration = Duration::from_secs(5);
+
+/// Returns the maintained session that opened the link. Keep that same session
+/// alive, or the link drops and races discovery.
 async fn wait_for_connection(
     device: &BluetoothLEDevice,
+    device_id: &HSTRING,
     shutdown: &mut tokio::sync::watch::Receiver<bool>,
-) -> AppResult<Option<GattSession>> {
+    conn_rx: &mut mpsc::UnboundedReceiver<bool>,
+    radio_rx: &mut mpsc::UnboundedReceiver<bool>,
+    hint_rx: &mut tokio::sync::watch::Receiver<u64>,
+) -> AppResult<Wait> {
+    use windows::Devices::Bluetooth::BluetoothCacheMode;
+    use windows::Devices::Bluetooth::GenericAttributeProfile::{
+        GattCommunicationStatus, GattSessionStatus,
+    };
     let ancs = windows::core::GUID::from_u128(super::ancs_ids::uuid::ANCS_SERVICE);
+    let probe = |mode: Option<BluetoothCacheMode>| {
+        let op = match mode {
+            Some(m) => device.GetGattServicesForUuidWithCacheModeAsync(ancs, m),
+            None => device.GetGattServicesForUuidAsync(ancs),
+        };
+        let result = op.and_then(|op| op.join()).ok()?;
+        if result.Status() != Ok(GattCommunicationStatus::Success) {
+            return None;
+        }
+        let services = result.Services().ok()?;
+        (services.Size().unwrap_or(0) > 0).then(|| services.GetAt(0).ok()).flatten()
+    };
+    let mut session: Option<GattSession> = None;
     loop {
         if *shutdown.borrow() {
-            return Ok(None);
+            return Ok(Wait::Shutdown);
         }
-        // ConnectionStatus reads Connected only while a maintained session is
-        // held, so holding one is what opens the link
-        if let Ok(session) = crate::devices::maintained_session(device, false) {
-            if let Ok(result) = device
-                .GetGattServicesForUuidAsync(ancs)
-                .and_then(|op| op.join())
-            {
-                let reachable = result.Status()
-                    == Ok(windows::Devices::Bluetooth::GenericAttributeProfile::GattCommunicationStatus::Success)
-                    && result.Services().and_then(|s| s.Size()).unwrap_or(0) > 0;
-                if reachable {
-                    return Ok(Some(session));
-                }
+        if let Some(id) = retarget(device_id) {
+            return Ok(Wait::Retarget(id));
+        }
+        // held across waits so Windows reconnects as soon as the phone is back;
+        // radio off closes it, so take a fresh one then
+        if session
+            .as_ref()
+            .is_none_or(|s| s.SessionStatus() != Ok(GattSessionStatus::Active))
+        {
+            // ConnectionStatus reads Connected only while a maintained session is
+            // held, so holding one is what opens the link
+            session = crate::devices::maintained_session(device, false).ok();
+            super::timing::mark("session");
+        }
+        if let Some(s) = &session {
+            // connected already (setup's link, or another holder's): the cache answers with
+            // no round trip; otherwise this probe is what brings the link up
+            let found = if crate::devices::le_connected(device) {
+                probe(Some(BluetoothCacheMode::Cached)).or_else(|| probe(None))
+            } else {
+                probe(None)
+            };
+            if let Some(svc) = found {
+                return Ok(Wait::Up(s.clone(), Some(svc)));
             }
         }
-        tokio::select! {
-            _ = tokio::time::sleep(Duration::from_millis(500)) => {}
-            _ = shutdown.changed() => {
-                if *shutdown.borrow() { return Ok(None); }
+        // retried forever every WAIT_RETRY, sooner on the phone's link or the radio
+        let sleep = tokio::time::sleep(WAIT_RETRY);
+        tokio::pin!(sleep);
+        loop {
+            tokio::select! {
+                _ = &mut sleep => break,
+                _ = shutdown.changed() => {
+                    if *shutdown.borrow() { return Ok(Wait::Shutdown); }
+                }
+                Some(up) = conn_rx.recv() => if up { break },
+                Some(on) = radio_rx.recv() => if on { break },
+                r = hint_rx.changed(), if hint_rx.has_changed().is_ok() => {
+                    if r.is_ok() { break }
+                }
             }
         }
     }
 }
 
+/// `BluetoothLEDevice.ConnectionStatusChanged` as `true` (connected) / `false`.
+struct ConnWatch {
+    device: BluetoothLEDevice,
+    token: i64,
+}
+
+impl ConnWatch {
+    fn start(device: &BluetoothLEDevice, tx: mpsc::UnboundedSender<bool>) -> AppResult<Self> {
+        use windows::Devices::Bluetooth::BluetoothConnectionStatus;
+        let token = device.ConnectionStatusChanged(&windows::Foundation::TypedEventHandler::<
+            BluetoothLEDevice,
+            windows::core::IInspectable,
+        >::new(move |sender, _args| {
+            if let Some(dev) = sender.as_ref() {
+                let connected = dev
+                    .ConnectionStatus()
+                    .map(|s| s == BluetoothConnectionStatus::Connected)
+                    .unwrap_or(false);
+                let _ = tx.send(connected);
+            }
+            Ok(())
+        }))?;
+        Ok(ConnWatch {
+            device: device.clone(),
+            token,
+        })
+    }
+}
+
+impl Drop for ConnWatch {
+    fn drop(&mut self) {
+        let _ = self.device.RemoveConnectionStatusChanged(self.token);
+    }
+}
+
+/// Signals once the session reports Closed. Best effort: `None` hook just means
+/// the other drop signals must catch it.
+struct SessionWatch(Option<(GattSession, i64)>);
+
+impl SessionWatch {
+    fn start(session: &GattSession, tx: mpsc::UnboundedSender<()>) -> Self {
+        use windows::Devices::Bluetooth::GenericAttributeProfile::{
+            GattSessionStatus, GattSessionStatusChangedEventArgs,
+        };
+        let handler = windows::Foundation::TypedEventHandler::<
+            GattSession,
+            GattSessionStatusChangedEventArgs,
+        >::new(move |_s, args| {
+            if let Some(a) = args.as_ref() {
+                if a.Status() == Ok(GattSessionStatus::Closed) {
+                    let _ = tx.send(());
+                }
+            }
+            Ok(())
+        });
+        match session.SessionStatusChanged(&handler) {
+            Ok(t) => SessionWatch(Some((session.clone(), t))),
+            Err(e) => {
+                tracing::debug!("session status not watched: {e}");
+                SessionWatch(None)
+            }
+        }
+    }
+}
+
+impl Drop for SessionWatch {
+    fn drop(&mut self) {
+        if let Some((s, t)) = self.0.take() {
+            let _ = s.RemoveSessionStatusChanged(t);
+        }
+    }
+}
+
+/// The Bluetooth radio's StateChanged as `true` (on) / `false`. Read only.
+struct RadioWatch(Option<(windows::Devices::Radios::Radio, i64)>);
+
+impl RadioWatch {
+    fn start(tx: mpsc::UnboundedSender<bool>) -> Self {
+        match crate::adapter::subscribe_radio_state(move |on| {
+            let _ = tx.send(on);
+        }) {
+            Ok(sub) => RadioWatch(sub),
+            Err(e) => {
+                tracing::debug!("radio state not watched: {e}");
+                RadioWatch(None)
+            }
+        }
+    }
+}
+
+impl Drop for RadioWatch {
+    fn drop(&mut self) {
+        if let Some((r, t)) = self.0.take() {
+            let _ = r.RemoveStateChanged(t);
+        }
+    }
+}
+
+/// One line per ANCS drop in connectivity.log, with the parameters the link had.
+fn log_drop(why: &str, device: &BluetoothLEDevice) {
+    let p = link::current(device);
+    crate::btlog::log(serde_json::json!({
+        "ancs": "dropped", "why": why,
+        "interval_ms": p.map(|p| p.interval_ms), "timeout_ms": p.map(|p| p.timeout_ms),
+    }));
+}
+
+/// A failed ANCS attempt in connectivity.log, once per distinct error (retries repeat it).
+fn log_stream_error(detail: &str) {
+    static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if *last != detail {
+        *last = detail.to_string();
+        crate::btlog::log(serde_json::json!({ "ancs": "attempt failed", "detail": detail }));
+    }
+}
+
 fn report_conn_params(p: Option<ConnParams>, fast_held: bool) {
     if let Some(p) = p {
+        crate::btlog::log(serde_json::json!({ "ancs": "connection parameters", "interval_ms": p.interval_ms, "latency": p.latency, "timeout_ms": p.timeout_ms }));
         tracing::info!(
             interval_ms = p.interval_ms,
             latency = p.latency,
@@ -528,23 +784,32 @@ enum Outcome {
     Failed,
 }
 
+/// Unreachable or not connected: the link is down whatever the status events say.
+fn is_unreachable(detail: &str) -> bool {
+    let d = detail.to_ascii_lowercase();
+    d.contains("unreachable") || d.contains("0x8007048f")
+}
+
 fn is_canceled(detail: &str) -> bool {
     let d = detail.to_ascii_lowercase();
     d.contains("0x800704c7") || d.contains("operation was canceled") || d.contains("cancelled")
 }
 
-/// One immediate retry after a cancel or drop, then backoff. Streaming resets
-/// it; without the reset every reconnect late in a session waited 30 s.
+/// One immediate retry after a cancel or drop, then backoff capped at 5 s.
+/// Streaming resets it. Phone-away waits are event driven in `wait_for_connection`.
 #[derive(Debug, Default)]
 struct Reconnect {
     attempt: u32,
     quick_used: bool,
+    /// The current attempt reached streaming.
+    streamed_now: bool,
 }
 
 impl Reconnect {
     fn streamed(&mut self) {
         self.attempt = 0;
         self.quick_used = false;
+        self.streamed_now = true;
     }
 
     fn next(&mut self, outcome: Outcome) -> (u32, Duration) {
@@ -558,12 +823,10 @@ impl Reconnect {
     }
 }
 
-/// 1 s doubling, capped at 30 s, plus deterministic jitter under 250 ms.
+/// 1 s doubling, capped at the one 5 s background retry.
 fn backoff_delay(attempt: u32) -> Duration {
-    let base_ms = 1000u64.saturating_mul(1 << attempt.min(5));
-    let capped = base_ms.min(30_000);
-    let jitter = (attempt as u64).wrapping_mul(97) % 250;
-    Duration::from_millis(capped + jitter)
+    let ms = 1000u64.saturating_mul(1 << attempt.min(3));
+    Duration::from_millis(ms.min(WAIT_RETRY.as_millis() as u64))
 }
 
 #[cfg(test)]
@@ -584,7 +847,7 @@ mod tests {
         for _ in 0..6 {
             r.next(Outcome::Failed);
         }
-        assert!(r.next(Outcome::Failed).1 >= Duration::from_secs(30));
+        assert_eq!(r.next(Outcome::Failed).1, WAIT_RETRY);
         r.streamed();
         assert_eq!(r.next(Outcome::Dropped), (1, Duration::ZERO));
         assert_eq!(r.next(Outcome::Failed), (2, backoff_delay(2)));
@@ -613,10 +876,28 @@ mod tests {
     }
 
     #[test]
-    fn backoff_grows_and_caps() {
-        assert!(backoff_delay(0) >= Duration::from_millis(1000));
-        assert!(backoff_delay(1) >= Duration::from_millis(2000));
-        assert!(backoff_delay(20) <= Duration::from_millis(30_250));
-        assert!(backoff_delay(20) >= Duration::from_millis(30_000));
+    fn backoff_grows_and_caps_at_five_seconds() {
+        assert_eq!(backoff_delay(0), Duration::from_secs(1));
+        assert_eq!(backoff_delay(1), Duration::from_secs(2));
+        assert_eq!(backoff_delay(2), Duration::from_secs(4));
+        for a in 3..40 {
+            assert_eq!(backoff_delay(a), WAIT_RETRY);
+        }
+    }
+
+    #[test]
+    fn retries_never_exceed_five_seconds() {
+        let mut r = Reconnect::default();
+        for o in [Outcome::Dropped, Outcome::Canceled, Outcome::Failed].iter().cycle().take(50) {
+            assert!(r.next(*o).1 <= WAIT_RETRY);
+        }
+    }
+
+    #[test]
+    fn unreachable_detection() {
+        assert!(is_unreachable("bluetooth error: Control Point write failed: phone unreachable"));
+        assert!(is_unreachable("windows error: The device is not connected. (0x8007048F)"));
+        assert!(!is_unreachable("Control Point write protocol error 0xA1 (Unknown command)"));
+        assert!(!is_unreachable("ATT access denied writing Control Point (security error)"));
     }
 }

@@ -1,13 +1,13 @@
-//! Phones on the cable, through Apple Mobile Device Service (usbmux on 127.0.0.1:27015), with
+//! Phones on the cable, through Apple's usbmux ([`crate::backend::endpoint`]), with
 //! the trust and lock state and, when the phone answers, Developer Mode. Nothing here reads or
 //! prints the pair record: trust and lock come from lockdownd's unpaired answers
 //! (`linkprobe::probe::phone_state`), the rest from idevice, which uses the record in process.
 
-use crate::backend::{err_text, provider_for};
+use crate::backend::{err_text, muxd, provider_for};
 use crate::outcome::{classify, Outcome};
 use idevice::amfi::AmfiClient;
 use idevice::lockdown::LockdownClient;
-use idevice::usbmuxd::{Connection, UsbmuxdConnection};
+use idevice::usbmuxd::Connection;
 use idevice::IdeviceService;
 use serde::{Deserialize, Serialize};
 
@@ -61,11 +61,7 @@ pub fn state_outcome(s: PhoneState) -> Outcome {
 }
 
 pub async fn state_of(device_id: u32) -> PhoneState {
-    let c = usb::usbmux::aio::UsbmuxClient::new(
-        None,
-        usb::usbmux::aio::ident("Tetherly", usb::usbmux::KeyOrder::TypeFirst, usb::plist::Layout::Compact),
-        std::time::Duration::from_secs(5),
-    );
+    let c = crate::backend::probe_client();
     match linkprobe::probe::phone_state(&c, i64::from(device_id)).await {
         linkprobe::probe::CableState::Ready => PhoneState::Ready,
         linkprobe::probe::CableState::Locked => PhoneState::Locked,
@@ -82,7 +78,7 @@ pub async fn list() -> DevicesReport {
         };
         DevicesReport { outcome: o, message: o.text().to_string(), devices: Vec::new() }
     };
-    let mut c = match UsbmuxdConnection::default().await {
+    let mut c = match muxd().await {
         Ok(c) => c,
         Err(e) => return fail(err_text(e)),
     };
@@ -113,6 +109,34 @@ pub async fn list() -> DevicesReport {
         return DevicesReport { outcome: Outcome::NoCable, message: Outcome::NoCable.text().into(), devices };
     }
     DevicesReport { outcome: Outcome::Ok, message: format!("{} iPhone(s) on the cable", devices.len()), devices }
+}
+
+/// Pure: the phone counts as listed (any USB phone when `udid` is None).
+pub fn listed(udids: &[String], udid: Option<&str>) -> bool {
+    match udid {
+        Some(u) => udids.iter().any(|x| x == u),
+        None => !udids.is_empty(),
+    }
+}
+
+/// Waits (bounded, 300 ms polls) until Apple's usbmux lists the phone on USB: right after a
+/// driver switch it takes a few seconds to see it. True when it does.
+pub async fn wait_listed(udid: Option<&str>, max: std::time::Duration) -> bool {
+    let end = tokio::time::Instant::now() + max;
+    loop {
+        if let Ok(mut c) = muxd().await {
+            if let Ok(devs) = c.get_devices().await {
+                let usb: Vec<String> = devs.into_iter().filter(|d| matches!(d.connection_type, Connection::Usb)).map(|d| d.udid).collect();
+                if listed(&usb, udid) {
+                    return true;
+                }
+            }
+        }
+        if tokio::time::Instant::now() >= end {
+            return false;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    }
 }
 
 pub async fn developer_mode(udid: &str) -> DeveloperModeReport {
@@ -146,5 +170,25 @@ mod tests {
         assert_eq!(state_outcome(PhoneState::Ready), Outcome::Ok);
         assert_eq!(state_outcome(PhoneState::Unknown), Outcome::Ok);
         assert_eq!(serde_json::to_string(&PhoneState::NotTrusted).unwrap(), "\"not_trusted\"");
+    }
+
+    #[test]
+    fn listed_matches_the_udid_or_any_phone() {
+        let v = vec!["a".to_string(), "b".to_string()];
+        assert!(listed(&v, Some("b")));
+        assert!(!listed(&v, Some("c")));
+        assert!(listed(&v, None));
+        assert!(!listed(&[], None));
+    }
+
+    #[test]
+    fn sideload_talks_to_apples_usbmux_whatever_the_cable_route() {
+        let apple = std::net::SocketAddr::from(([127, 0, 0, 1], usb::usbmux::APPLE_PORT));
+        usb::usbmux::set_route(Some(usb::usbmux::Mode::Csmuxd));
+        assert_eq!(usb::usbmux::endpoint().port(), usb::usbmux::CSMUXD_PORT);
+        assert_eq!(crate::backend::endpoint(), apple);
+        assert_eq!(crate::backend::probe_client().endpoint, apple);
+        assert!(matches!(crate::backend::muxd_addr(), idevice::usbmuxd::UsbmuxdAddr::TcpSocket(a) if a == apple));
+        usb::usbmux::set_route(None);
     }
 }

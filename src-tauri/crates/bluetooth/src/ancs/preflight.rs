@@ -1,5 +1,6 @@
 //! Launch checks: Windows APIs, adapter, radio, BLE roles, toast registration.
-//! Read-only (never toggles Bluetooth); any failure means exit code 3.
+//! Read-only (never toggles Bluetooth). A radio that is merely off is waited
+//! for; any other failure means exit code 3.
 
 use crate::adapter;
 use windows::core::HSTRING;
@@ -126,7 +127,7 @@ fn probe_adapter() -> AdapterProbe {
     AdapterProbe { checks }
 }
 
-pub const BLUETOOTH_OFF_HINT: &str = "Bluetooth is turned off. Turn it on yourself (Quick Settings, or Settings > Bluetooth & devices), then run ancs-bridge again";
+pub const BLUETOOTH_OFF_HINT: &str = "Bluetooth is off. Tetherly turns it on; this starts once it is on";
 
 fn check_radio(radio: &Radio) -> Check {
     match radio.State() {

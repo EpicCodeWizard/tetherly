@@ -15,6 +15,7 @@ pub mod gatt;
 pub mod pairing;
 pub mod peripheral;
 pub mod preflight;
+pub mod timing;
 
 /// BLE local name, shown on the iPhone while pairing.
 pub const ADVERTISED_NAME: &str = "ancs-bridge";

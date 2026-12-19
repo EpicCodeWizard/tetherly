@@ -192,7 +192,17 @@ pub fn build(enable_consumer: bool) -> Vec<u8> {
 
 /// `hires` picks the mouse collection with the Resolution Multiplier feature.
 pub fn build_with(enable_consumer: bool, hires: bool) -> Vec<u8> {
-    let mouse = if hires { MOUSE_COLLECTION_HIRES } else { MOUSE_COLLECTION };
+    build_for(enable_consumer, hires, true)
+}
+
+/// `mouse` false leaves the mouse out (`--no-mouse`). With `mouse` true the map is byte for byte
+/// the keyboard + mouse map modifiers worked with; the modifier byte is the same either way.
+pub fn build_for(enable_consumer: bool, hires: bool, mouse: bool) -> Vec<u8> {
+    let mouse = match (mouse, hires) {
+        (false, _) => &[][..],
+        (true, true) => MOUSE_COLLECTION_HIRES,
+        (true, false) => MOUSE_COLLECTION,
+    };
     let mut map = Vec::with_capacity(KEYBOARD_COLLECTION.len() + mouse.len() + CONSUMER_COLLECTION.len());
     map.extend_from_slice(KEYBOARD_COLLECTION);
     map.extend_from_slice(mouse);

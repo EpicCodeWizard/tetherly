@@ -45,4 +45,15 @@ pub mod consumer {
     pub const MUTE: u16 = 0x00E2;
     pub const VOLUME_UP: u16 = 0x00E9;
     pub const VOLUME_DOWN: u16 = 0x00EA;
+    pub const AL_MEDIA_SELECT: u16 = 0x0183;
+    pub const AL_EMAIL: u16 = 0x018A;
+    pub const AL_CALCULATOR: u16 = 0x0192;
+    pub const AL_FILE_BROWSER: u16 = 0x0194;
+    pub const AC_SEARCH: u16 = 0x0221;
+    pub const AC_HOME: u16 = 0x0223;
+    pub const AC_BACK: u16 = 0x0224;
+    pub const AC_FORWARD: u16 = 0x0225;
+    pub const AC_STOP: u16 = 0x0226;
+    pub const AC_REFRESH: u16 = 0x0227;
+    pub const AC_BOOKMARKS: u16 = 0x022A;
 }

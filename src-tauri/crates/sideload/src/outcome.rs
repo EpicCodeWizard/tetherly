@@ -33,7 +33,8 @@ pub enum Outcome {
     NoCable,
     /// The phone is on the cable but locked or has not trusted this PC.
     PhoneLocked,
-    /// Apple Mobile Device Service is missing or not running.
+    /// Apple's usbmux (Apple Mobile Device Service, 127.0.0.1:27015) is not running or refused the
+    /// connection. Installs never go through Tetherly's csmuxd.
     AppleServiceMissing,
     /// No IPA to install (not bundled in this build, not found).
     NoIpa,
@@ -64,7 +65,7 @@ impl Outcome {
             Outcome::BundleIdUnavailable => "Another Apple ID has already registered this app's identifier. Set bundle_id_mode to team_suffix in sideload.json",
             Outcome::NoCable => "Connect your iPhone with the cable",
             Outcome::PhoneLocked => "Unlock your iPhone and tap Trust",
-            Outcome::AppleServiceMissing => "Install Apple Devices to use the cable",
+            Outcome::AppleServiceMissing => "Apple's iPhone service is not running. Open the Apple Devices app (or iTunes) and try again",
             Outcome::NoIpa => "The Tetherly iPhone app is not part of this build",
             Outcome::NotInstalled => "The Tetherly app has not been installed from this PC yet",
             Outcome::Cancelled => "Cancelled",

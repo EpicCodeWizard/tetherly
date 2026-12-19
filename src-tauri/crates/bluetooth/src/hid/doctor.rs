@@ -8,7 +8,7 @@ use super::report_map;
 use super::{AdapterReport, DoctorReport, GattConfig, TargetInfo};
 
 pub fn report(config: &GattConfig) -> DoctorReport {
-    let map = report_map::build_with(config.consumer, config.hires_scroll);
+    let map = report_map::build_for(config.consumer, config.hires_scroll, config.mouse);
 
     let adapter = ble::on_winrt(ble::get_adapter_info)
         .map(|a| AdapterReport {
