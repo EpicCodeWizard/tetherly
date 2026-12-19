@@ -4,10 +4,13 @@
 //! process, each id's `setup` in [`ORDER`]; a failed id does not stop the rest. The per-id results
 //! go to `<json>` after every id, so a crash still leaves the earlier ones.
 //!
-//! At startup [`spawn_startup`] asks every feature with a setup (screen mirror and csmuxd
-//! excepted: the mirror switches the driver on Start) and the link probe firewall step whether it
-//! needs admin, and launches the batch once with exactly those ids. The Set up buttons call
-//! [`launch`] with one id, so both take the same path.
+//! At startup [`spawn_startup`] asks every feature with a setup and the link probe firewall step
+//! whether it needs admin, and launches the batch once with exactly those ids. Screen mirror's
+//! setup (the libusb0 driver) joins only when this PC uses Tetherly's own driver and the phone is
+//! not on it yet; [`APPLE_DRIVER`] joins when the phone was left on libusb0 (a crash during wired
+//! screen mirroring) without that choice (see `crate::wired`). The Set up buttons call
+//! [`launch`] with one id, so both take the same path. The batch's prompt is the one that starts
+//! the session's elevated helper (`crate::elevhelper`); later admin steps reuse it.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
@@ -23,11 +26,14 @@ pub const VERB: &str = "setup-batch";
 pub const RESULT_ARG: &str = "--result";
 /// Not a feature: the link probe's firewall rules.
 pub const LINKPROBE: &str = "linkprobe-firewall";
+/// Not a feature: the phone back from libusb0 to Apple's driver (the screen mirror's restore).
+pub const APPLE_DRIVER: &str = "apple-driver";
 pub const EVENT: &str = "setup://batch";
 
-/// Apple's service first (the others check it); the mirror's driver switch last, after Apple's
-/// trust. Only a Set up button sends `screen-mirror`.
-pub const ORDER: [&str; 9] = [
+/// The phone back on Apple's driver first, so the rest finds Apple's usbmux; the mirror's driver
+/// switch (own driver only) last.
+pub const ORDER: [&str; 10] = [
+    APPLE_DRIVER,
     "device-status",
     "files-windows",
     "clipboard",
@@ -85,6 +91,12 @@ fn run_one(id: &str, ctx: Ctx) -> i32 {
     if id == LINKPROBE {
         let sink = Box::new(move |l: &str| ctx.out(l));
         return tetherly_windows::setup::run_tool("linkprobe", "setup", &[], Some(sink), linkprobe::setup::install);
+    }
+    if id == APPLE_DRIVER {
+        return match crate::features::registry().into_iter().find(|f| f.spec().id == "screen-mirror") {
+            Some(f) => f.tool(&[crate::elevhelper::proto::DRIVER_UNINSTALL.to_string()], ctx).unwrap_or(2),
+            None => 2,
+        };
     }
     match crate::features::registry().into_iter().find(|f| f.spec().id == id) {
         Some(f) => f.tool(&["setup".to_string()], ctx).unwrap_or(2),
@@ -226,22 +238,24 @@ fn need(id: &str) -> Need {
             if !s::needs_admin() {
                 return Need::No;
             }
-            // usbip-win2 is the user's to install; its check says where to get it
-            if s::usbip_supported() && !s::check_usbip().0 {
-                let o = s::require_usbip(&Default::default(), &tetherly_windows::setup::Log::new());
-                return Need::Held(o.message().to_string());
-            }
+            // a missing usbip-win2 (the hardware microphone's driver) is installed by the batch
             if s::filter_sources().0.is_none() {
                 return Need::Held("the DirectShow filter is not next to the exe".into());
             }
             Need::Yes
         }
+        // Hands-Free and the A2DP sink off for the iPhone; a killed audio-only run may have left
+        // the sink on, and this turns it off at the next start
         "phone-calls" => match phone_windows::setup::hands_free_devices(true) {
-            Ok(v) => yes(v.iter().any(|d| !d.disabled)),
+            Ok(_) => yes(phone_windows::setup::needs_admin()),
             Err(e) => Need::Held(e),
         },
         "airplay" => yes(airplay_windows::setup::needs_admin()),
         LINKPROBE => yes(linkprobe::setup::needs_admin()),
+        // a phone left on libusb0 without the own-driver choice (a crash while mirroring)
+        APPLE_DRIVER => yes(crate::wired::startup_restore_need()),
+        // own driver chosen for this PC: a phone not on libusb0 is switched for csmuxd
+        "screen-mirror" => yes(crate::wired::startup_need()),
         _ => Need::No,
     }
 }
@@ -251,9 +265,9 @@ pub fn startup_needs(host: &Host) -> (Vec<&'static str>, Vec<Held>) {
     let ids: Vec<&'static str> = ORDER
         .iter()
         .copied()
-        .filter(|id| *id != "screen-mirror")
         .filter(|id| {
             *id == LINKPROBE
+                || *id == APPLE_DRIVER
                 || host.feature(id).is_some_and(|f| {
                     f.available()
                         && f.spec().rows().iter().any(|r| crate::compat::unavailable_reason(id, r.id).is_none())
@@ -299,8 +313,173 @@ fn note(log: &Path, line: &str) {
     eprintln!("setup-batch: {line}");
 }
 
+struct ReleaseCards(Host, AppHandle);
+
+impl Drop for ReleaseCards {
+    fn drop(&mut self) {
+        crate::uiwin::release_setup(&self.0);
+        crate::uiwin::release_main(&self.1);
+    }
+}
+
+// ---- what the admin step left undone ----
+
+pub const ADMIN_EVENT: &str = "admin://status";
+
+/// Why the admin step did not run.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AdminOutcome {
+    /// Ran (some steps may still have failed), or nothing needed it.
+    #[default]
+    Ran,
+    /// The UAC prompt was declined.
+    Declined,
+    /// UAC is off and Tetherly is not elevated.
+    Unavailable,
+    /// The prompt or the batch failed to start.
+    Failed,
+}
+
+/// For the window: the setup steps that need admin and are not in place, which the modal lists,
+/// Retry admin reruns and the cards show as unavailable.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct AdminState {
+    /// Setup ids ([`ORDER`]) still missing.
+    pub missing: Vec<String>,
+    /// The missing ids that are features: their cards show unavailable.
+    pub blocked: Vec<String>,
+    pub outcome: AdminOutcome,
+    /// The error or the failed steps' messages, for the modal's note.
+    pub detail: String,
+    /// The modal shows (until Continue anyway).
+    pub ask: bool,
+    /// A retry is running.
+    pub busy: bool,
+}
+
+/// Pure: the ids the batch was asked for that are still missing after it. A run that did not
+/// happen leaves them all; a run leaves those with no result or a failed one.
+pub fn missing_after(ids: &[&str], run: &Result<Report, String>) -> Vec<String> {
+    let ordered = ORDER.iter().filter(|o| ids.contains(o));
+    match run {
+        Err(_) => ordered.map(|s| s.to_string()).collect(),
+        Ok(r) => ordered
+            .filter(|id| !r.results.iter().any(|x| x.id == **id && x.ok))
+            .map(|s| s.to_string())
+            .collect(),
+    }
+}
+
+/// Pure: the missing ids that are features (not the link probe's firewall or the driver restore).
+pub fn blocked_features(missing: &[String]) -> Vec<String> {
+    missing.iter().filter(|id| *id != LINKPROBE && *id != APPLE_DRIVER).cloned().collect()
+}
+
+/// Pure: the state after a run of `ids` (empty: nothing needed admin). `ask`: the modal shows
+/// when something is still missing.
+pub fn admin_state(ids: &[&str], run: &Result<Report, String>) -> AdminState {
+    let missing = if ids.is_empty() { Vec::new() } else { missing_after(ids, run) };
+    let outcome = match run {
+        Ok(_) => AdminOutcome::Ran,
+        Err(e) if e == host::DECLINED_MESSAGE => AdminOutcome::Declined,
+        Err(e) if e == host::NO_ADMIN_MESSAGE => AdminOutcome::Unavailable,
+        Err(_) => AdminOutcome::Failed,
+    };
+    let detail = match run {
+        Err(e) if outcome == AdminOutcome::Failed => e.clone(),
+        Err(_) => String::new(),
+        Ok(r) => r
+            .results
+            .iter()
+            .filter(|x| !x.ok && missing.contains(&x.id))
+            .map(|x| format!("{}: {}", x.id, x.message))
+            .collect::<Vec<_>>()
+            .join("; "),
+    };
+    AdminState { blocked: blocked_features(&missing), ask: !missing.is_empty(), missing, outcome, detail, busy: false }
+}
+
+static ADMIN: Mutex<AdminState> = Mutex::new(AdminState {
+    missing: Vec::new(),
+    blocked: Vec::new(),
+    outcome: AdminOutcome::Ran,
+    detail: String::new(),
+    ask: false,
+    busy: false,
+});
+
+pub fn admin_status() -> AdminState {
+    ADMIN.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn set_admin(app: &AppHandle, s: AdminState) {
+    *ADMIN.lock().unwrap_or_else(|e| e.into_inner()) = s.clone();
+    let _ = app.emit(ADMIN_EVENT, s);
+}
+
+/// Continue anyway: the modal closes; Retry admin stays while something is missing.
+pub fn admin_dismiss(app: &AppHandle) -> AdminState {
+    let mut s = admin_status();
+    s.ask = false;
+    set_admin(app, s.clone());
+    s
+}
+
+/// The batch for `ids` as a `Result` for [`admin_state`]: a decline, no admin or a failure to
+/// start is the error.
+fn run_batch(host: &Host, ids: &[&str], log: &Path) -> Result<Report, String> {
+    match launch(host, "startup", ids) {
+        Ok(l) => Ok(l.report),
+        Err(e) => {
+            if e == host::DECLINED_MESSAGE {
+                note(log, &format!("declined for {}", ids.join(", ")));
+            } else {
+                note(log, &format!("not run: {e}"));
+            }
+            Err(e)
+        }
+    }
+}
+
+/// Retry (the modal's and the status bar's): the batch again for what is still missing, after
+/// the read-only checks drop anything set up since. Success makes the features available
+/// without a restart.
+pub fn admin_retry(app: &AppHandle, host: &Host) -> AdminState {
+    let mut s = admin_status();
+    if s.busy {
+        return s;
+    }
+    s.busy = true;
+    set_admin(app, s.clone());
+    let still: Vec<&'static str> = ORDER
+        .iter()
+        .copied()
+        .filter(|id| s.missing.iter().any(|m| m == id))
+        .filter(|id| matches!(catch_unwind(|| need(id)).unwrap_or(Need::Yes), Need::Yes))
+        .collect();
+    let log = host::tool_log_path(VERB, "startup");
+    let run = if still.is_empty() { Ok(Report::default()) } else { run_batch(host, &still, &log) };
+    let next = admin_state(&still, &run);
+    if next.missing.len() < s.missing.len() {
+        // features set up now: the cards that are on start, and the window gets fresh rows
+        crate::uiwin::spawn_apply(host);
+        let _ = app.emit(EVENT, Payload {
+            launched: run.is_ok(),
+            declined: next.outcome == AdminOutcome::Declined,
+            error: run.as_ref().err().cloned(),
+            results: run.as_ref().map(|r| r.results.clone()).unwrap_or_default(),
+            held: Vec::new(),
+            rows: host.rows(),
+        });
+    }
+    set_admin(app, next.clone());
+    next
+}
+
 /// In the background: checks, at most one prompt, then `setup://batch`. Saved rows whose feature
-/// is in the batch start after it, the rest right away.
+/// is in the batch start after it, the rest right away. The main window shows once the checks
+/// found nothing to prompt for, or once the prompt and the batch are over.
 pub fn spawn_startup(app: AppHandle, host: Host, start_rows: Vec<String>) {
     let start = |host: &Host, rows: Vec<String>| {
         for row in rows {
@@ -312,8 +491,27 @@ pub fn spawn_startup(app: AppHandle, host: Host, start_rows: Vec<String>) {
             });
         }
     };
+    // card features wait for the checks, then only those the batch sets up wait for it
+    crate::uiwin::hold_setup(&ORDER);
     let _ = std::thread::Builder::new().name("setup-batch".into()).spawn(move || {
+        // also if this thread panics
+        let release = ReleaseCards(host.clone(), app.clone());
+        let checks = std::time::Instant::now();
         let (ids, held) = startup_needs(&host);
+        eprintln!("setup-batch: checks took {} ms; admin for: {}", checks.elapsed().as_millis(), ids.join(", "));
+        if ids.is_empty() {
+            // nothing to set up: still the session's one prompt, now, for the later admin steps
+            match crate::elevhelper::client::start_now() {
+                crate::elevhelper::client::Outcome::Ran(_) => eprintln!("setup-batch: elevated helper ready"),
+                crate::elevhelper::client::Outcome::Declined => eprintln!("setup-batch: admin declined at start"),
+                crate::elevhelper::client::Outcome::Unavailable(e) | crate::elevhelper::client::Outcome::Error(e) => {
+                    eprintln!("setup-batch: elevated helper not started: {e}")
+                }
+            }
+            crate::uiwin::release_main(&app);
+        }
+        crate::uiwin::hold_setup(&ids);
+        crate::uiwin::spawn_apply(&host);
         let log = host::tool_log_path(VERB, "startup");
         for h in &held {
             eprintln!("setup-batch: {} not set up yet: {}", h.id, h.reason);
@@ -324,24 +522,85 @@ pub fn spawn_startup(app: AppHandle, host: Host, start_rows: Vec<String>) {
         start(&host, now);
         let mut payload = Payload { launched: false, declined: false, error: None, results: Vec::new(), held, rows: Vec::new() };
         if !ids.is_empty() {
-            // a decline is retried at the next app start, never here
-            match launch(&host, "startup", &ids) {
-                Ok(l) => {
+            // a decline asks again from the modal, Retry admin or the next app start
+            crate::uiwin::extend_main_hold(&app);
+            let run = run_batch(&host, &ids, &log);
+            set_admin(&app, admin_state(&ids, &run));
+            match run {
+                Ok(r) => {
                     payload.launched = true;
-                    payload.results = l.report.results;
+                    payload.results = r.results;
                 }
-                Err(e) if e == host::DECLINED_MESSAGE => {
-                    payload.declined = true;
-                    note(&log, &format!("declined for {}; asking again at the next app start", ids.join(", ")));
-                }
-                Err(e) => {
-                    note(&log, &format!("not run: {e}"));
-                    payload.error = Some(e);
-                }
+                Err(e) if e == host::DECLINED_MESSAGE => payload.declined = true,
+                Err(e) => payload.error = Some(e),
             }
+            // the prompt and the batch are over: the window shows, with the modal if needed
+            crate::uiwin::release_main(&app);
         }
         start(&host, later);
+        crate::wired::startup_done(&host);
+        drop(release);
         payload.rows = host.rows();
         let _ = app.emit(EVENT, payload);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ok(id: &str, ok: bool) -> ItemResult {
+        ItemResult { id: id.into(), ok, code: if ok { 0 } else { 1 }, message: if ok { "ok".into() } else { "no driver".into() } }
+    }
+
+    const STARTUP: [&str; 3] = ["microphone", "airplay", LINKPROBE];
+
+    #[test]
+    fn a_run_that_did_not_happen_leaves_everything_missing_in_order() {
+        let run = Err(host::DECLINED_MESSAGE.to_string());
+        assert_eq!(missing_after(&[LINKPROBE, "airplay", "microphone"], &run), ["microphone", "airplay", LINKPROBE]);
+    }
+
+    #[test]
+    fn a_run_leaves_the_failed_and_unreported_steps() {
+        // linkprobe has no result: the batch stopped before it
+        let run = Ok(Report { results: vec![ok("microphone", false), ok("airplay", true)] });
+        assert_eq!(missing_after(&STARTUP, &run), ["microphone", LINKPROBE]);
+        let run = Ok(Report { results: STARTUP.iter().map(|i| ok(i, true)).collect() });
+        assert!(missing_after(&STARTUP, &run).is_empty());
+    }
+
+    #[test]
+    fn only_features_block_cards() {
+        let m: Vec<String> = ["microphone", "airplay", LINKPROBE, APPLE_DRIVER].iter().map(|s| s.to_string()).collect();
+        assert_eq!(blocked_features(&m), ["microphone", "airplay"]);
+    }
+
+    #[test]
+    fn the_outcome_names_why() {
+        let s = admin_state(&STARTUP, &Err(host::DECLINED_MESSAGE.into()));
+        assert_eq!(s.outcome, AdminOutcome::Declined);
+        assert!(s.ask && s.detail.is_empty());
+        assert_eq!(s.missing.len(), 3);
+        assert_eq!(s.blocked, ["microphone", "airplay"]);
+        assert_eq!(admin_state(&STARTUP, &Err(host::NO_ADMIN_MESSAGE.into())).outcome, AdminOutcome::Unavailable);
+        let f = admin_state(&STARTUP, &Err("cannot start".into()));
+        assert_eq!((f.outcome, f.detail.as_str()), (AdminOutcome::Failed, "cannot start"));
+    }
+
+    #[test]
+    fn a_partial_run_asks_with_the_failed_steps() {
+        let s = admin_state(&STARTUP, &Ok(Report { results: vec![ok("microphone", false), ok("airplay", true), ok(LINKPROBE, true)] }));
+        assert_eq!(s.outcome, AdminOutcome::Ran);
+        assert_eq!(s.missing, ["microphone"]);
+        assert_eq!(s.detail, "microphone: no driver");
+        assert!(s.ask);
+    }
+
+    #[test]
+    fn nothing_needed_or_all_done_asks_nothing() {
+        assert_eq!(admin_state(&[], &Ok(Report::default())), AdminState::default());
+        let s = admin_state(&STARTUP, &Ok(Report { results: STARTUP.iter().map(|i| ok(i, true)).collect() }));
+        assert!(!s.ask && s.missing.is_empty() && s.blocked.is_empty());
+    }
 }

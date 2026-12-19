@@ -11,7 +11,7 @@ use std::time::Duration;
 
 /// The mirror's requests to csmuxd (MessageType, ProgName, ClientVersionString), one dict line.
 pub const CLIENT: Client = Client {
-    port: Port::Fixed(usbmux::AMDS_PORT),
+    port: Port::Fixed(usbmux::CSMUXD_PORT),
     ident: Ident {
         prog_name: "ContinuityScreen",
         client_version: "ContinuityScreen-1",
@@ -78,7 +78,7 @@ impl MuxdChannel {
                 return false;
             }
             let Ok(mut s) = CLIENT.open() else {
-                last = "127.0.0.1:27015 not reachable".into();
+                last = format!("127.0.0.1:{} not reachable", usbmux::CSMUXD_PORT);
                 continue;
             };
             let mut id = -1;

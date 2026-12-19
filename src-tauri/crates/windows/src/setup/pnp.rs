@@ -296,6 +296,90 @@ pub fn rescan() -> Result<(), String> {
     }
 }
 
+/// A device instance as the configuration manager reports it to [`watch`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// Enumerated (plugged in) but not yet started.
+    Arrived,
+    /// Started with a driver: after a plug-in and after a driver switch.
+    Started,
+    Removed,
+}
+
+type WatchFn = Box<dyn Fn(Change, &str) + Send + Sync>;
+
+/// Device instance events while alive; dropping it unregisters (and waits for a callback in
+/// flight). Never drop it from inside its own callback.
+pub struct Watch {
+    handle: HCMNOTIFICATION,
+    ctx: *mut WatchFn,
+}
+
+// SAFETY: the handle is a plain registration token and the callback is Send + Sync.
+unsafe impl Send for Watch {}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        // SAFETY: registered by `watch`; unregistering waits for running callbacks, so `ctx` is
+        // freed only after the last one returned
+        unsafe {
+            let _ = CM_Unregister_Notification(self.handle);
+            drop(Box::from_raw(self.ctx));
+        }
+    }
+}
+
+unsafe extern "system" fn on_device(
+    _h: HCMNOTIFICATION,
+    ctx: *const core::ffi::c_void,
+    action: CM_NOTIFY_ACTION,
+    data: *const CM_NOTIFY_EVENT_DATA,
+    size: u32,
+) -> u32 {
+    let change = match action {
+        CM_NOTIFY_ACTION_DEVICEINSTANCEENUMERATED => Change::Arrived,
+        CM_NOTIFY_ACTION_DEVICEINSTANCESTARTED => Change::Started,
+        CM_NOTIFY_ACTION_DEVICEINSTANCEREMOVED => Change::Removed,
+        _ => return 0,
+    };
+    if ctx.is_null() || data.is_null() {
+        return 0;
+    }
+    // SAFETY: the instance id is a NUL-terminated string inside the `size` bytes the system passed
+    let id = unsafe {
+        let head = std::mem::offset_of!(CM_NOTIFY_EVENT_DATA, u);
+        let n = (size as usize).saturating_sub(head) / 2;
+        let p = std::ptr::addr_of!((*data).u.DeviceInstance.InstanceId) as *const u16;
+        from_wide(std::slice::from_raw_parts(p, n))
+    };
+    // SAFETY: `ctx` is the Box `watch` leaked, alive until the Watch is dropped
+    let f = unsafe { &*(ctx as *const WatchFn) };
+    // a panic must not unwind into the configuration manager
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(change, &id)));
+    0
+}
+
+/// Calls `f` with every device instance that is enumerated, started or removed (all devices;
+/// the caller filters by instance id). `f` runs on a system thread: keep it short.
+pub fn watch(f: impl Fn(Change, &str) + Send + Sync + 'static) -> Result<Watch, String> {
+    let ctx: *mut WatchFn = Box::into_raw(Box::new(Box::new(f)));
+    let filter = CM_NOTIFY_FILTER {
+        cbSize: std::mem::size_of::<CM_NOTIFY_FILTER>() as u32,
+        Flags: CM_NOTIFY_FILTER_FLAG_ALL_DEVICE_INSTANCES,
+        FilterType: CM_NOTIFY_FILTER_TYPE_DEVICEINSTANCE,
+        ..Default::default()
+    };
+    let mut handle = HCMNOTIFICATION::default();
+    // SAFETY: the filter outlives the call; `ctx` stays valid until the Watch frees it
+    let r = unsafe { CM_Register_Notification(&filter, Some(ctx as *const _), Some(on_device), &mut handle) };
+    if r != CR_SUCCESS {
+        // SAFETY: not registered, so nothing else holds it
+        drop(unsafe { Box::from_raw(ctx) });
+        return Err(format!("device notifications failed ({})", r.0));
+    }
+    Ok(Watch { handle, ctx })
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -1,5 +1,6 @@
-//! csmuxd: usbmuxd on 127.0.0.1:27015 for a phone on the libusb0 driver, so apps built on
-//! Apple Mobile Device Service keep working. Device thread, OUT writer, accept loop and one
+//! csmuxd: usbmuxd on 127.0.0.1:[`PORT`] (its own port, never Apple's 27015) for a phone on the
+//! libusb0 driver; every Tetherly usbmux client connects here. Apple's service is never stopped
+//! or touched: it keeps its port, and sees no phone that is on libusb0. Device thread, OUT writer, accept loop and one
 //! thread per client; data is ACKed only after it reached the client's socket.
 
 pub mod client;
@@ -30,8 +31,8 @@ use windows::Win32::Foundation::*;
 use windows::Win32::System::Threading::*;
 
 const MAX_SEGMENT: usize = 32768;
-/// csmuxd stands in for Apple's service on its port.
-pub const PORT: u16 = usbmux::AMDS_PORT;
+/// csmuxd's own loopback port, beside Apple's service.
+pub const PORT: u16 = usbmux::CSMUXD_PORT;
 /// Largest client request taken (header included).
 const MAX_REQUEST: u32 = 1 << 20;
 
@@ -82,7 +83,6 @@ fn env_u(n: &str, d: u32) -> u32 {
 pub struct MuxdArgs {
     pub serial: String,
     pub verbose: bool,
-    pub take_over: bool,
     /// HIGH priority class and raised device/writer threads (--priority normal: neither).
     pub high: bool,
 }
@@ -92,7 +92,6 @@ impl Default for MuxdArgs {
         MuxdArgs {
             serial: String::new(),
             verbose: false,
-            take_over: true,
             high: true,
         }
     }
@@ -101,7 +100,7 @@ impl Default for MuxdArgs {
 #[derive(clap::Parser)]
 #[command(
     name = "csmuxd",
-    about = "usbmuxd on 127.0.0.1:27015 for a phone on ContinuityScreen's libusb0 driver",
+    about = "usbmuxd on 127.0.0.1:27016 for a phone on ContinuityScreen's libusb0 driver",
     disable_version_flag = true
 )]
 pub struct MuxdCli {
@@ -110,9 +109,6 @@ pub struct MuxdCli {
     serial: Option<String>,
     #[arg(short = 'v', long)]
     verbose: bool,
-    /// Never stop Apple Mobile Device Service to take over the port
-    #[arg(long)]
-    no_take_over: bool,
     /// high (default) or normal
     #[arg(long, value_name = "high|normal", default_value = "high")]
     priority: String,
@@ -134,7 +130,6 @@ impl From<MuxdCli> for MuxdArgs {
         MuxdArgs {
             serial: c.serial.map(|s| usbmux::flat_serial(&s)).unwrap_or_default(),
             verbose: c.verbose,
-            take_over: !c.no_take_over,
             high: c.priority != "normal",
         }
     }
@@ -160,12 +155,45 @@ struct Conn {
     syn_done: (Mutex<bool>, Condvar),
     syn_ok: AtomicBool,
     generation: u64,
+    /// The device's latest ACK of our bytes and its receive window (bytes, header value << 8).
+    /// Sending past it overruns the phone's mux: the link stalls, then the phone drops off USB.
+    peer_acked: AtomicU32,
+    peer_win: AtomicU32,
+    win_cv: (Mutex<()>, Condvar),
 }
 
 impl Conn {
     fn signal_syn(&self) {
         *self.syn_done.0.lock().unwrap() = true;
         self.syn_done.1.notify_all();
+    }
+
+    fn on_peer_ack(&self, ack: u32, win: u32) {
+        self.peer_acked.store(ack, Ordering::Release);
+        self.peer_win.store(win, Ordering::Release);
+        let _g = self.win_cv.0.lock().unwrap();
+        self.win_cv.1.notify_all();
+    }
+
+    /// Bytes the device's window takes now (queued bytes it has not ACKed count as sent).
+    fn sendable(&self) -> usize {
+        let in_flight = self.seq.load(Ordering::Relaxed).wrapping_sub(self.peer_acked.load(Ordering::Acquire));
+        self.peer_win.load(Ordering::Acquire).saturating_sub(in_flight) as usize
+    }
+
+    /// Waits until the device's window takes at least one byte; None once the connection closed.
+    fn wait_window(&self) -> Option<usize> {
+        let mut g = self.win_cv.0.lock().unwrap();
+        loop {
+            if self.st.load(Ordering::Acquire) != ST_OPEN {
+                return None;
+            }
+            let n = self.sendable();
+            if n > 0 {
+                return Some(n);
+            }
+            g = self.win_cv.1.wait_timeout(g, std::time::Duration::from_millis(100)).unwrap().0;
+        }
     }
 }
 
@@ -398,6 +426,7 @@ impl Muxd {
             }
         }
         c.signal_syn();
+        c.on_peer_ack(c.peer_acked.load(Ordering::Acquire), c.peer_win.load(Ordering::Acquire)); // wakes a pump waiting on the window
         let _ = c.s.shutdown(Shutdown::Both); // wakes the client thread
     }
 
@@ -409,7 +438,17 @@ impl Muxd {
             if r == 0 || c.st.load(Ordering::Acquire) != ST_OPEN {
                 break;
             }
-            self.queue_tcp(c, ACK, &b[..r]); // the device rejects PSH
+            // never past the device's window (as usbmuxd): the socket backs up to the client instead
+            let mut off = 0;
+            while off < r {
+                let Some(n) = c.wait_window() else { break };
+                let k = n.min(r - off);
+                self.queue_tcp(c, ACK, &b[off..off + k]); // the device rejects PSH
+                off += k;
+            }
+            if off < r {
+                break;
+            }
         }
         self.close_conn(c, true);
         let _g = c.send_mu.lock().unwrap(); // no forward in flight once the caller closes the socket
@@ -456,6 +495,9 @@ impl Muxd {
             syn_done: (Mutex::new(false), Condvar::new()),
             syn_ok: AtomicBool::new(false),
             generation: self.generation.load(Ordering::SeqCst),
+            peer_acked: AtomicU32::new(0),
+            peer_win: AtomicU32::new(0),
+            win_cv: (Mutex::new(()), Condvar::new()),
         });
         self.conns.lock().unwrap().0.insert(sport, c.clone());
         // held until the Result is on the socket: the phone may talk right after its SYN-ACK
@@ -549,6 +591,9 @@ impl Muxd {
         let Some(c) = self.conns.lock().unwrap().0.get(&our_port).cloned() else {
             return;
         };
+        if flags & ACK != 0 {
+            c.on_peer_ack(rbe32(&t[8..]), (rbe16(&t[14..]) as u32) << 8);
+        }
         if flags & RST != 0 {
             if c.st.load(Ordering::Acquire) == ST_SYN_SENT {
                 logging::verbose!(logging::console::mirror(); "device refused port {}", c.dport);
@@ -745,6 +790,23 @@ impl Muxd {
         d.h = std::ptr::null_mut();
     }
 
+    /// The attached phone is shared with WSL now: the read loop ends and [`Self::detach`] closes
+    /// the handle, so usbipd can restart the device for its attach.
+    fn wsl_release(&self) -> bool {
+        if !WSL_HOLD_ANY.load(Ordering::Relaxed) {
+            return false;
+        }
+        let serial = self.info.lock().unwrap().serial.clone();
+        let held = wsl_hold();
+        if !keeps_off(held.as_deref(), &serial) {
+            return false;
+        }
+        logging::info!(logging::console::mirror();
+            "phone {serial} is shared with WSL (usbipd): releasing it (handle closed)"
+        );
+        true
+    }
+
     /// The mirror holds the config lock while switching modes; reads on a deselected config hang.
     fn config_change_pending(&self) -> bool {
         let w = unsafe { WaitForSingleObject(self.cfg_mutex, 0) };
@@ -787,8 +849,12 @@ impl Muxd {
         self.notify_listeners(true);
         let mut i = 0usize;
         while ok && !logging::console::mirror().quit() {
+            if self.wsl_release() {
+                break;
+            }
             let mut r;
             let mut yielded = false;
+            let mut released = false;
             loop {
                 r = unsafe { (a.usb_reap_async_nocancel)(ctx[i], 100) };
                 if r != TIMED_OUT || logging::console::mirror().quit() {
@@ -798,6 +864,13 @@ impl Muxd {
                     yielded = true;
                     break;
                 }
+                if self.wsl_release() {
+                    released = true;
+                    break;
+                }
+            }
+            if released {
+                break;
             }
             if yielded {
                 logging::info!(logging::console::mirror();
@@ -841,6 +914,7 @@ impl Muxd {
     }
 
     fn device_thread(&self) {
+        set_attach_error("");
         logging::console::MUXD.enter();
         let _hot = self
             .args
@@ -848,8 +922,22 @@ impl Muxd {
             .then(|| tetherly_windows::thread::hot(&hot_muxd()));
         let mut last_why = String::new();
         while !logging::console::mirror().quit() {
+            if keeps_off(wsl_hold().as_deref(), &self.args.serial) {
+                if last_why != WSL_HELD {
+                    set_attach_error(WSL_HELD);
+                    logging::info!(logging::console::mirror(); "{WSL_HELD}");
+                    last_why = WSL_HELD.into();
+                }
+                // woken by [`set_wsl_hold`]; the timeout only re-checks quit
+                let g = WSL_HOLD.lock().unwrap_or_else(|e| e.into_inner());
+                if g.is_some() {
+                    let _ = WSL_HOLD_CV.wait_timeout(g, std::time::Duration::from_millis(500));
+                }
+                continue;
+            }
             if let Err(why) = self.attach() {
                 if why != last_why {
+                    set_attach_error(&why);
                     logging::info!(logging::console::mirror(); "waiting for the phone: {why}");
                 }
                 // an absent phone is a cheap scan; a busy interface is polled slowly
@@ -863,10 +951,64 @@ impl Muxd {
                 continue;
             }
             last_why.clear();
+            set_attach_error("");
             self.read_loop();
             self.detach();
         }
     }
+}
+
+/// The phone usbipd-win shares with WSL (its flat serial, `*` for any Apple device): csmuxd lets
+/// go of it and does not open it again until the app clears the hold ([`set_wsl_hold`]).
+static WSL_HOLD: Mutex<Option<String>> = Mutex::new(None);
+static WSL_HOLD_CV: Condvar = Condvar::new();
+/// Fast check for the read loop: a hold is set.
+static WSL_HOLD_ANY: AtomicBool = AtomicBool::new(false);
+
+/// Sets (Some: the phone's serial, or `*`) or clears (None) the WSL hold. True when it changed.
+/// An attached phone that matches is released within ~100 ms (handle closed, clients told it
+/// detached, as on unplug); the attach loop then keeps off it and resumes once cleared.
+pub fn set_wsl_hold(serial: Option<String>) -> bool {
+    let mut g = WSL_HOLD.lock().unwrap_or_else(|e| e.into_inner());
+    if *g == serial {
+        return false;
+    }
+    WSL_HOLD_ANY.store(serial.is_some(), Ordering::SeqCst);
+    *g = serial;
+    WSL_HOLD_CV.notify_all();
+    true
+}
+
+/// The current WSL hold (see [`set_wsl_hold`]).
+pub fn wsl_hold() -> Option<String> {
+    WSL_HOLD.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Pure: csmuxd keeps off the phone `serial` (empty: whichever Apple device it would open) while
+/// `held` is set. Without a serial the phone cannot be told apart before opening it, and opening
+/// it is what blocks usbipd's attach, so any hold keeps csmuxd off.
+pub fn keeps_off(held: Option<&str>, serial: &str) -> bool {
+    match held {
+        None => false,
+        Some(h) => {
+            h == "*"
+                || serial.is_empty()
+                || usbmux::flat_serial(h).eq_ignore_ascii_case(&usbmux::flat_serial(serial))
+        }
+    }
+}
+
+const WSL_HELD: &str = "the phone is shared with WSL (usbipd): csmuxd keeps off it until it comes back";
+
+static ATTACH_ERROR: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+fn set_attach_error(why: &str) {
+    *ATTACH_ERROR.lock().unwrap_or_else(|e| e.into_inner()) = why.to_string();
+}
+
+/// Why csmuxd has no phone attached right now (empty: attached, or not running).
+pub fn attach_error() -> String {
+    ATTACH_ERROR.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 /// Apple device with libusb0 as function driver (the service alone may be left behind).
@@ -979,61 +1121,35 @@ fn process_name(pid: u32) -> String {
     n
 }
 
-fn listen_socket(take_over: bool) -> Option<std::net::TcpListener> {
+fn listen_socket() -> Option<std::net::TcpListener> {
     use socket2::{Domain, Socket, Type};
     use std::os::windows::io::AsRawSocket;
-    for attempt in 0..2 {
-        let ls = Socket::new(Domain::IPV4, Type::STREAM, None).ok()?;
-        unsafe {
-            use windows::Win32::Networking::WinSock::*;
-            let one: i32 = 1;
-            setsockopt(
-                SOCKET(ls.as_raw_socket() as usize),
-                SOL_SOCKET,
-                SO_EXCLUSIVEADDRUSE,
-                Some(std::slice::from_raw_parts(
-                    &one as *const i32 as *const u8,
-                    4,
-                )),
-            );
-        }
-        let addr = std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, PORT);
-        if ls.bind(&addr.into()).is_ok() && ls.listen(16).is_ok() {
-            return Some(ls.into());
-        }
-        drop(ls);
-        let pid = listener_pid(PORT, false);
-        let name = if pid != 0 {
-            process_name(pid)
-        } else {
-            "?".into()
-        };
-        // AMDS cannot see a phone on libusb0; it only holds the port
-        let apple = name.eq_ignore_ascii_case("AppleMobileDeviceProcess.exe");
-        if apple && !phone_on_libusb0() {
-            logging::error!(logging::console::mirror();
-                "Apple Mobile Device Service serves the phone (it is on Apple's driver, not ContinuityScreen's); csmuxd is not needed"
-            );
-            return None;
-        }
-        if attempt == 0 && take_over && apple {
-            logging::info!(logging::console::mirror();
-                "127.0.0.1:{} is held by Apple Mobile Device Service (pid {pid}), which cannot see a phone on this driver; stopping it",
-                PORT
-            );
-            unsafe {
-                if let Ok(p) = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, pid) {
-                    let _ = TerminateProcess(p, 0);
-                    WaitForSingleObject(p, 5000);
-                    let _ = CloseHandle(p);
-                }
-            }
-            std::thread::sleep(std::time::Duration::from_millis(500));
-            continue;
-        }
-        logging::error!(logging::console::mirror(); "127.0.0.1:{} is in use by {name} (pid {pid})", PORT);
-        return None;
+    let ls = Socket::new(Domain::IPV4, Type::STREAM, None).ok()?;
+    unsafe {
+        use windows::Win32::Networking::WinSock::*;
+        let one: i32 = 1;
+        setsockopt(
+            SOCKET(ls.as_raw_socket() as usize),
+            SOL_SOCKET,
+            SO_EXCLUSIVEADDRUSE,
+            Some(std::slice::from_raw_parts(
+                &one as *const i32 as *const u8,
+                4,
+            )),
+        );
     }
+    let addr = std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, PORT);
+    if ls.bind(&addr.into()).is_ok() && ls.listen(16).is_ok() {
+        return Some(ls.into());
+    }
+    drop(ls);
+    let pid = listener_pid(PORT, false);
+    let name = if pid != 0 {
+        process_name(pid)
+    } else {
+        "?".into()
+    };
+    logging::error!(logging::console::mirror(); "127.0.0.1:{} is in use by {name} (pid {pid})", PORT);
     None
 }
 
@@ -1075,7 +1191,7 @@ pub fn run_muxd(args: MuxdArgs) -> i32 {
     }
     let cfg_mutex = unsafe { CreateMutexW(None, false, USB_CONFIG_MUTEX) }.unwrap_or_default();
     let _cfg = HandleGuard(cfg_mutex);
-    let Some(ls) = listen_socket(args.take_over) else {
+    let Some(ls) = listen_socket() else {
         return 2;
     };
     let m = Arc::new(Muxd {
@@ -1206,7 +1322,6 @@ mod tests {
             args: MuxdArgs {
                 serial: String::new(),
                 verbose: false,
-                take_over: false,
                 high: false,
             },
             reads: 4,
@@ -1232,6 +1347,33 @@ mod tests {
             }),
             cfg_mutex: HANDLE::default(),
         })
+    }
+
+    #[test]
+    fn wsl_hold_keeps_csmuxd_off_the_shared_phone() {
+        let sn = "000081100000000000000002";
+        assert!(!keeps_off(None, sn));
+        assert!(!keeps_off(None, ""));
+        assert!(keeps_off(Some(sn), sn));
+        // instance ids drop the '-' a USB serial string may carry; case does not matter
+        assert!(keeps_off(Some(sn), "00008110-0000000000000002"));
+        assert!(keeps_off(Some("*"), sn));
+        // no serial to tell phones apart before opening one: any hold keeps csmuxd off
+        assert!(keeps_off(Some(sn), ""));
+        // another phone stays served
+        assert!(!keeps_off(Some(sn), "00008030001122334455667E"));
+        assert!(!WSL_HELD.contains('\u{2014}') && !WSL_HELD.contains('\u{2013}'));
+    }
+
+    #[test]
+    fn wsl_hold_reports_changes_only() {
+        assert!(set_wsl_hold(Some("ABC".into())));
+        assert!(!set_wsl_hold(Some("ABC".into())));
+        assert_eq!(wsl_hold().as_deref(), Some("ABC"));
+        assert!(WSL_HOLD_ANY.load(Ordering::SeqCst));
+        assert!(set_wsl_hold(None));
+        assert!(!set_wsl_hold(None));
+        assert!(!WSL_HOLD_ANY.load(Ordering::SeqCst));
     }
 
     fn req(ty: &str, ints: &[(&str, i64)]) -> String {
@@ -1296,6 +1438,9 @@ mod tests {
             syn_done: (Mutex::new(false), Condvar::new()),
             syn_ok: AtomicBool::new(true),
             generation: 0,
+            peer_acked: AtomicU32::new(0),
+            peer_win: AtomicU32::new(0),
+            win_cv: (Mutex::new(()), Condvar::new()),
         });
         let data = vec![0u8; 100_000];
         m.queue_tcp(&c, ACK, &data);

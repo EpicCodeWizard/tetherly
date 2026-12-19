@@ -1,4 +1,9 @@
-//! usbmux client: Apple Mobile Device Service (or csmuxd) on 127.0.0.1, never another host.
+//! usbmux client on 127.0.0.1, never another host. Which daemon answers is the PC's driver
+//! mode ([`Mode`], one value for the process, [`port`]): Apple's service (Apple Mobile Device
+//! Service / AppleMobileDeviceProcess on 127.0.0.1:27015, the default) with the phone on Apple's
+//! driver, or csmuxd on 127.0.0.1:27016 when the owner chose Tetherly's own driver for this PC.
+//! The phone's actual driver wins over the mode ([`set_route`]): on libusb0 csmuxd serves it, on
+//! Apple's driver Apple's usbmux does.
 //! A 16-byte little-endian header {length, version 1, message 8 (plist), tag}, then an XML plist;
 //! after a successful Connect the socket is a raw byte pipe to the phone's port.
 //!
@@ -12,12 +17,17 @@ use crate::plist::{self, Layout, Node};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpStream};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU8, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
 pub const LOOPBACK: Ipv4Addr = Ipv4Addr::LOCALHOST;
-pub const AMDS_PORT: u16 = 27015;
+/// csmuxd's usbmux port on 127.0.0.1. Its own port, so it runs beside Apple's service (which
+/// keeps 27015) without touching it. Connect through [`port`] or [`endpoint`].
+pub const CSMUXD_PORT: u16 = 27016;
+/// Apple's usbmux (Apple Mobile Device Service, or AppleMobileDeviceProcess of the Apple Devices
+/// app) on 127.0.0.1.
+pub const APPLE_PORT: u16 = 27015;
 pub const HEADER_SIZE: usize = 16;
 
 pub const RESULT_OK: i64 = 0;
@@ -27,6 +37,127 @@ pub const RESULT_CONN_REFUSED: i64 = 3;
 pub const RESULT_BAD_VERSION: i64 = 6;
 
 static TAG: AtomicU32 = AtomicU32::new(1);
+
+/// Who serves usbmux for the phone on this PC.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// The phone stays on Apple's driver; Apple's service serves usbmux (the default).
+    Apple,
+    /// The owner chose Tetherly's own driver ("Continue Anyways"): the phone on libusb0, csmuxd
+    /// serves usbmux.
+    Csmuxd,
+}
+
+/// The port that serves usbmux in `mode`.
+pub const fn port_for(mode: Mode) -> u16 {
+    match mode {
+        Mode::Apple => APPLE_PORT,
+        Mode::Csmuxd => CSMUXD_PORT,
+    }
+}
+
+const MODE_UNSET: u8 = 0;
+const MODE_APPLE: u8 = 1;
+const MODE_CSMUXD: u8 = 2;
+/// The one source of truth for the process; loaded from [`mode_file`] at first use.
+static MODE: AtomicU8 = AtomicU8::new(MODE_UNSET);
+/// The file's content for [`Mode::Csmuxd`]; anything else (or no file) is [`Mode::Apple`].
+const OWN_DRIVER: &str = "own-driver";
+
+/// `%LOCALAPPDATA%\Tetherly\usb-driver.txt`: the owner's choice for this PC.
+pub fn mode_file() -> Option<std::path::PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("Tetherly").join("usb-driver.txt"))
+}
+
+fn parse_mode(text: &str) -> Mode {
+    if text.trim() == OWN_DRIVER { Mode::Csmuxd } else { Mode::Apple }
+}
+
+/// The driver mode of this PC.
+pub fn mode() -> Mode {
+    match MODE.load(Ordering::SeqCst) {
+        MODE_APPLE => Mode::Apple,
+        MODE_CSMUXD => Mode::Csmuxd,
+        _ => {
+            let m = mode_file().and_then(|p| std::fs::read_to_string(p).ok()).map_or(Mode::Apple, |t| parse_mode(&t));
+            let _ = MODE.compare_exchange(MODE_UNSET, mode_code(m), Ordering::SeqCst, Ordering::SeqCst);
+            m
+        }
+    }
+}
+
+fn mode_code(m: Mode) -> u8 {
+    match m {
+        Mode::Apple => MODE_APPLE,
+        Mode::Csmuxd => MODE_CSMUXD,
+    }
+}
+
+/// Sets the mode for the process and, with `persist`, remembers it for this PC.
+pub fn set_mode(m: Mode, persist: bool) -> Result<(), String> {
+    if persist {
+        let p = mode_file().ok_or("LOCALAPPDATA is not set")?;
+        match m {
+            Mode::Csmuxd => {
+                if let Some(d) = p.parent() {
+                    std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+                }
+                std::fs::write(&p, OWN_DRIVER).map_err(|e| format!("{}: {e}", p.display()))?;
+            }
+            Mode::Apple => match std::fs::remove_file(&p) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{}: {e}", p.display())),
+                _ => {}
+            },
+        }
+    }
+    MODE.store(mode_code(m), Ordering::SeqCst);
+    Ok(())
+}
+
+/// The driver the phone is on right now, when known: it decides who serves usbmux over
+/// [`mode`]. On libusb0 only csmuxd sees the phone (Continue Anyways, a screen mirror session, a
+/// phone left there); on Apple's driver only Apple's usbmux does, whatever the mode says. 0: no
+/// phone seen, [`mode`] decides.
+static ROUTE: AtomicU8 = AtomicU8::new(MODE_UNSET);
+
+/// Routes every client to the daemon that serves the phone's driver now (`Some(Csmuxd)` on
+/// libusb0, `Some(Apple)` on Apple's driver), or back to [`mode`] (`None`: no phone). True when
+/// the port changed (Listen sessions on the old port are stale).
+pub fn set_route(m: Option<Mode>) -> bool {
+    let before = port();
+    ROUTE.store(m.map_or(MODE_UNSET, mode_code), Ordering::SeqCst);
+    port() != before
+}
+
+/// The route [`set_route`] set, if any.
+pub fn route() -> Option<Mode> {
+    match ROUTE.load(Ordering::SeqCst) {
+        MODE_APPLE => Some(Mode::Apple),
+        MODE_CSMUXD => Some(Mode::Csmuxd),
+        _ => None,
+    }
+}
+
+/// Who serves usbmux now: the phone's driver ([`set_route`]), else [`mode`].
+pub fn serving() -> Mode {
+    route().unwrap_or_else(mode)
+}
+
+/// The usbmux port every Tetherly client connects to, from [`serving`].
+pub fn port() -> u16 {
+    port_for(serving())
+}
+
+/// 127.0.0.1:[`port`].
+pub fn endpoint() -> std::net::SocketAddr {
+    std::net::SocketAddr::from((LOOPBACK, port()))
+}
+
+/// 127.0.0.1:[`APPLE_PORT`], whatever [`port`] says: Apple's usbmux only. For callers that must
+/// never go through csmuxd (installing the iPhone app: crate sideload).
+pub fn apple_endpoint() -> std::net::SocketAddr {
+    std::net::SocketAddr::from((LOOPBACK, APPLE_PORT))
+}
 
 pub fn next_tag() -> u32 {
     TAG.fetch_add(1, Ordering::Relaxed)
@@ -117,9 +248,9 @@ impl Ident {
 #[derive(Clone, Copy, Debug)]
 pub enum Port {
     Fixed(u16),
-    /// 27015 unless this environment variable holds a port (a test fake).
+    /// [`port`] unless this environment variable holds a port (a test fake).
     Env(&'static str),
-    /// A port the feature sets at run time (the microphone's `--usbmux-port`).
+    /// A port the feature sets at run time (the microphone's `--usbmux-port`); 0 is [`port`].
     Shared(&'static AtomicU16),
 }
 
@@ -130,8 +261,11 @@ impl Port {
             Port::Env(name) => std::env::var(name)
                 .ok()
                 .and_then(|v| v.trim().parse().ok())
-                .unwrap_or(AMDS_PORT),
-            Port::Shared(p) => p.load(Ordering::SeqCst),
+                .unwrap_or(port()),
+            Port::Shared(p) => match p.load(Ordering::SeqCst) {
+                0 => port(),
+                v => v,
+            },
         }
     }
 }
@@ -622,7 +756,7 @@ mod tests {
     use super::*;
 
     const TEST: Client = Client {
-        port: Port::Fixed(AMDS_PORT),
+        port: Port::Fixed(CSMUXD_PORT),
         ident: Ident {
             prog_name: "tetherfs",
             client_version: "tetherfs-1.0",
@@ -640,6 +774,42 @@ mod tests {
 
     fn frame(xml: &str) -> Vec<u8> {
         encode_frame(xml.as_bytes(), 0)
+    }
+
+    #[test]
+    fn the_mode_picks_the_port() {
+        assert_eq!(port_for(Mode::Apple), 27015);
+        assert_eq!(port_for(Mode::Csmuxd), 27016);
+        assert_eq!(parse_mode("own-driver\r\n"), Mode::Csmuxd);
+        assert_eq!(parse_mode(""), Mode::Apple);
+        assert_eq!(parse_mode("apple"), Mode::Apple);
+        let before = mode();
+        set_mode(Mode::Csmuxd, false).unwrap();
+        assert_eq!((port(), endpoint().port()), (CSMUXD_PORT, CSMUXD_PORT));
+        static SHARED: AtomicU16 = AtomicU16::new(0);
+        assert_eq!(Port::Shared(&SHARED).get(), CSMUXD_PORT);
+        set_mode(Mode::Apple, false).unwrap();
+        assert_eq!(port(), APPLE_PORT);
+        assert_eq!(Port::Shared(&SHARED).get(), APPLE_PORT);
+        SHARED.store(4000, Ordering::SeqCst);
+        assert_eq!(Port::Shared(&SHARED).get(), 4000);
+        SHARED.store(0, Ordering::SeqCst);
+        // the phone on libusb0 with Apple's mode kept: csmuxd serves
+        assert!(set_route(Some(Mode::Csmuxd)));
+        assert!(!set_route(Some(Mode::Csmuxd)));
+        assert_eq!((mode(), serving(), port()), (Mode::Apple, Mode::Csmuxd, CSMUXD_PORT));
+        // Apple's endpoint never follows the route
+        assert_eq!(apple_endpoint(), std::net::SocketAddr::from(([127, 0, 0, 1], 27015)));
+        assert_eq!(Port::Shared(&SHARED).get(), CSMUXD_PORT);
+        // own driver chosen but the phone still on Apple's driver: Apple's usbmux serves
+        set_mode(Mode::Csmuxd, false).unwrap();
+        assert!(set_route(Some(Mode::Apple)));
+        assert_eq!(port(), APPLE_PORT);
+        assert!(set_route(None));
+        assert_eq!(port(), CSMUXD_PORT);
+        set_mode(Mode::Apple, false).unwrap();
+        assert_eq!(port(), APPLE_PORT);
+        set_mode(before, false).unwrap();
     }
 
     #[test]

@@ -15,11 +15,14 @@ use windows::core::{PCWSTR, w};
 const MUTEX: PCWSTR = w!("Local\\Tetherly.App.v1");
 const SHOW: PCWSTR = w!("Local\\Tetherly.Show.v1");
 const QUIT: PCWSTR = w!("Local\\Tetherly.Quit.v1");
+/// A phone link: the number waits in telurl's request file.
+const DIAL: PCWSTR = w!("Local\\Tetherly.Dial.v1");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Request {
     Show,
     Quit,
+    Dial,
 }
 
 /// Never closed: they live as long as the process.
@@ -27,6 +30,7 @@ pub struct Signals {
     _mutex: isize,
     show: isize,
     quit: isize,
+    dial: isize,
 }
 
 pub enum Claim {
@@ -48,6 +52,7 @@ pub fn claim() -> Claim {
                     _mutex: 0,
                     show: 0,
                     quit: 0,
+                    dial: 0,
                 });
             }
         };
@@ -61,10 +66,14 @@ pub fn claim() -> Claim {
         let quit = CreateEventW(None, false, false, QUIT)
             .map(|e| e.0 as isize)
             .unwrap_or(0);
+        let dial = CreateEventW(None, false, false, DIAL)
+            .map(|e| e.0 as isize)
+            .unwrap_or(0);
         Claim::Primary(Signals {
             _mutex: m.0 as isize,
             show,
             quit,
+            dial,
         })
     }
 }
@@ -95,6 +104,10 @@ pub fn signal_quit() -> bool {
     signal(QUIT)
 }
 
+pub fn signal_dial() -> bool {
+    signal(DIAL)
+}
+
 pub fn spawn_listener(signals: Signals, f: impl Fn(Request) + Send + 'static) {
     if signals.show == 0 || signals.quit == 0 {
         return;
@@ -102,12 +115,16 @@ pub fn spawn_listener(signals: Signals, f: impl Fn(Request) + Send + 'static) {
     let _ = std::thread::Builder::new()
         .name("instance".into())
         .spawn(move || {
-            let handles = [h(signals.show), h(signals.quit)];
+            let mut handles = vec![h(signals.show), h(signals.quit)];
+            if signals.dial != 0 {
+                handles.push(h(signals.dial));
+            }
             loop {
                 let r = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
                 match r.0.wrapping_sub(WAIT_OBJECT_0.0) {
                     0 => f(Request::Show),
                     1 => f(Request::Quit),
+                    2 => f(Request::Dial),
                     _ => break,
                 }
             }

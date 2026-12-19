@@ -30,7 +30,10 @@ pub mod usbmux {
     use usb::usbmux::{Ident, KeyOrder};
     use usb::plist::Layout;
 
-    pub const AMDS: &str = "127.0.0.1:27015";
+    /// The usbmux service in use, "127.0.0.1:port".
+    pub fn muxd() -> String {
+        usb::usbmux::endpoint().to_string()
+    }
     pub const PROG: &str = "statusmirror";
     /// Lockdown's usbmux messages put ClientVersionString and ProgName after the caller's keys.
     pub const LOCKDOWN: Ident = ident(PROG, KeyOrder::IdentityLast, Layout::Compact);
@@ -65,7 +68,7 @@ pub enum Event {
 }
 
 pub struct Config {
-    /// usbmux endpoint for lockdown (AMDS unless `--usbmux` is given).
+    /// usbmux endpoint for lockdown (csmuxd unless `--usbmux` is given).
     pub lockdown_mux: String,
 }
 
@@ -73,7 +76,7 @@ pub struct Config {
 pub fn resolve_config(usbmux: Option<&str>) -> Result<Config, String> {
     let lockdown_mux = match usbmux {
         Some(a) => usbmux::check_addr(a).map_err(|e| format!("--usbmux: {e}"))?,
-        None => usbmux::AMDS.to_owned(),
+        None => usbmux::muxd(),
     };
     Ok(Config { lockdown_mux })
 }
@@ -146,6 +149,7 @@ impl State {
         let mut snap = Snapshot {
             via: mode.map(Via::name),
             lockdown: self.lockdown,
+            gap_name: self.ble.as_ref().and_then(|b| b.device_name.clone()),
             ..Snapshot::default()
         };
         match mode {
@@ -277,6 +281,11 @@ pub struct Snapshot {
     pub lockdown: Option<Reading>,
     pub app: Option<Map<String, Value>>,
     pub name: Option<String>,
+    /// The phone's GAP Device Name (0x2A00) read live from its own LE services while an LE link
+    /// is up, whatever the transport in use: the name set in Settings > General > About > Name
+    /// (iOS serves it to a bonded central, unlike `UIDevice.name`). Not in `sources`; the main
+    /// window names the phone with it when the cable is not there.
+    pub gap_name: Option<String>,
     /// `iPhone15,2`.
     pub model: Option<String>,
     pub model_number: Option<String>,
@@ -592,6 +601,30 @@ mod tests {
         st.apply(Event::Ble(None), t0);
         let s = st.snapshot(t0, SystemTime::UNIX_EPOCH);
         assert!(!s.connected && s.percent.is_none() && s.app.is_none());
+    }
+
+    #[test]
+    fn the_gap_name_rides_every_transport_while_le_is_up() {
+        let t0 = Instant::now();
+        let mut st = State::default();
+        let mut b = ble();
+        b.apply(0x2A00, b"iPhone-sim\0", SystemTime::UNIX_EPOCH);
+        st.apply(Event::Ble(Some(b)), t0);
+        for via in [Via::Bluetooth, Via::Wifi, Via::Usb] {
+            st.apply(Event::Transport(Some(via)), t0);
+            let j = json(&st, t0);
+            assert_eq!(j["gapName"], "iPhone-sim", "{via:?}");
+            assert!(j["sources"].get("gapName").is_none());
+        }
+        st.apply(Event::Info(Some(info())), t0);
+        let s = st.snapshot(t0, SystemTime::UNIX_EPOCH);
+        assert_eq!((s.name.as_deref(), s.gap_name.as_deref()), (Some("Sam's iPhone"), Some("iPhone-sim")));
+        // no LE link: no GAP name
+        st.apply(Event::Ble(None), t0);
+        assert_eq!(json(&st, t0)["gapName"], Value::Null);
+        // Windows refused the read: Windows' record name is never the GAP name
+        st.apply(Event::Ble(Some(ble())), t0);
+        assert_eq!(json(&st, t0)["gapName"], Value::Null);
     }
 
     #[test]

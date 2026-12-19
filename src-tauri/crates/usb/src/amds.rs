@@ -1,7 +1,8 @@
-//! Apple Mobile Device Service (or csmuxd) on 127.0.0.1:27015: finding the process that listens
-//! there, and keeping it (and the camera's Frame Server) at HIGH priority while a feature
-//! streams through it. HIGH is the ceiling: REALTIME is never set and never restored to (AMDS is
-//! busy for every USB packet; at REALTIME it once froze the whole PC). The power plan is never
+//! The usbmux service (csmuxd on 127.0.0.1:[`crate::usbmux::port`]): finding the process that
+//! listens there, and keeping it (and the camera's Frame Server) at HIGH priority while a feature
+//! streams through it. HIGH is the ceiling: REALTIME is never set and never restored to (the
+//! muxd is busy for every USB packet; at REALTIME Apple's once froze the whole PC). Apple's
+//! service is never looked up or touched here. The power plan is never
 //! touched.
 //!
 //! Boost keys are shared by every feature in the process: the first holder applies, the others
@@ -48,9 +49,9 @@ pub fn listener_pid(port: u16, loopback_only: bool) -> u32 {
     }
 }
 
-/// The usbmux service: whoever listens on 127.0.0.1:27015.
-pub fn amds_pid() -> u32 {
-    listener_pid(crate::usbmux::AMDS_PORT, true)
+/// The usbmux service in use ([`crate::usbmux::port`]): whoever listens on it on 127.0.0.1.
+pub fn muxd_pid() -> u32 {
+    listener_pid(crate::usbmux::port(), true)
 }
 
 /// A process's priority class, None when it cannot be read.

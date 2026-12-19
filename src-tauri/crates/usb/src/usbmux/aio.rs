@@ -18,8 +18,9 @@ pub use super::{HEADER_SIZE, wire_port as swap_port};
 /// Largest body the async readers take.
 pub const MAX_BODY: usize = 1024 * 1024;
 
+/// csmuxd's endpoint ([`super::endpoint`]).
 pub fn default_endpoint() -> SocketAddr {
-    SocketAddr::from(([127, 0, 0, 1], super::AMDS_PORT))
+    super::endpoint()
 }
 
 /// Accepts `host:port`.

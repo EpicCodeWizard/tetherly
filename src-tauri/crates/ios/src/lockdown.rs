@@ -35,7 +35,8 @@ const LABEL: &str = "statusmirror";
 const SETUP_TIMEOUT: Duration = Duration::from_secs(15);
 const POLL_TIMEOUT: Duration = Duration::from_secs(5);
 const POLL_EVERY: Duration = Duration::from_secs(1);
-const RETRY: Duration = Duration::from_secs(2);
+/// The background retry; a cable coming up on the data link looks at once.
+const RETRY: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -72,6 +73,10 @@ pub struct DeviceInfo {
     pub build: Option<String>,
     pub hardware_model: Option<String>,
     pub device_class: Option<String>,
+    /// `a4:c3:f0:11:22:33`: the phone's BR/EDR address (onboarding pages it for classic pairing).
+    pub bluetooth_address: Option<String>,
+    /// `UniqueDeviceID`, the UDID: with `bluetooth_address`, the key the PC caches the name by.
+    pub unique_device_id: Option<String>,
     pub time_zone: Option<String>,
     /// Unix seconds when read.
     pub time: Option<f64>,
@@ -109,6 +114,8 @@ impl DeviceInfo {
             build: s("BuildVersion"),
             hardware_model: s("HardwareModel"),
             device_class: s("DeviceClass"),
+            bluetooth_address: s("BluetoothAddress"),
+            unique_device_id: s("UniqueDeviceID"),
             time_zone: s("TimeZone"),
             time: global.and_then(|g| g.get("TimeIntervalSince1970")).and_then(real),
             tz_offset: global.and_then(|g| g.get("TimeZoneOffsetFromUTC")).and_then(real).map(|v| v as i32),
@@ -140,6 +147,7 @@ impl DeviceInfo {
 
 /// Retries every 2 s until `stop` flips to true; sends StopSession before returning.
 pub async fn run(mux: String, tx: UnboundedSender<Event>, log: Logger, mut stop: watch::Receiver<bool>) {
+    let mut events = datalink::Link::global().events();
     while !*stop.borrow() {
         if let Err(e) = session(&mux, &tx, &log, &mut stop).await {
             log.log(format!("battery: {e:#}"));
@@ -150,6 +158,21 @@ pub async fn run(mux: String, tx: UnboundedSender<Event>, log: Logger, mut stop:
         tokio::select! {
             _ = stop.changed() => {}
             _ = tokio::time::sleep(RETRY) => {}
+            _ = cable_event(&mut events) => {}
+        }
+    }
+}
+
+/// The data link saw the cable come up or become active (AMDS sees the phone by then).
+async fn cable_event(events: &mut tokio::sync::broadcast::Receiver<datalink::Event>) {
+    use datalink::{Event as E, Kind};
+    use tokio::sync::broadcast::error::RecvError;
+    loop {
+        match events.recv().await {
+            Ok(E::Up { transport, .. }) | Ok(E::Active { transport: Some(transport), .. }) if transport.kind == Kind::Wired => return,
+            Ok(_) | Err(RecvError::Lagged(_)) => {}
+            // no link events: the timer alone
+            Err(RecvError::Closed) => std::future::pending::<()>().await,
         }
     }
 }
@@ -175,7 +198,23 @@ async fn session(mux: &str, tx: &UnboundedSender<Event>, log: &Logger, stop: &mu
         return Ok(());
     };
 
-    let Some(pair) = step(deadline, "reading the pairing record", read_pair_record(mux, &usbmux::LOCKDOWN, &udid)).await? else {
+    // the pairing record and the lockdown connection are independent usbmux exchanges: one wait for both
+    let (pair, raw) = tokio::join!(
+        step(deadline, "reading the pairing record", read_pair_record(mux, &usbmux::LOCKDOWN, &udid)),
+        step(deadline, "connecting to lockdown", async {
+            let mut c = usbmux::connect_tcp(mux).await?;
+            let msg = usbmux::LOCKDOWN.request_with(
+                "Connect",
+                &[
+                    ("DeviceID", Node::Int(device_id)),
+                    ("PortNumber", Node::Int(LOCKDOWN_PORT.swap_bytes() as i64)),
+                ],
+            );
+            let r = usbmux::exchange(&mut c, msg.as_bytes(), 3).await?;
+            Ok((usbmux::get_int(&r, "Number") == Some(0)).then_some(c))
+        }),
+    );
+    let Some(pair) = pair? else {
         log.log("battery: no pairing record");
         return Ok(());
     };
@@ -183,21 +222,7 @@ async fn session(mux: &str, tx: &UnboundedSender<Event>, log: &Logger, stop: &mu
         log.log("battery: pairing record incomplete");
         return Ok(());
     };
-
-    let raw = step(deadline, "connecting to lockdown", async {
-        let mut c = usbmux::connect_tcp(mux).await?;
-        let msg = usbmux::LOCKDOWN.request_with(
-            "Connect",
-            &[
-                ("DeviceID", Node::Int(device_id)),
-                ("PortNumber", Node::Int(LOCKDOWN_PORT.swap_bytes() as i64)),
-            ],
-        );
-        let r = usbmux::exchange(&mut c, msg.as_bytes(), 3).await?;
-        Ok((usbmux::get_int(&r, "Number") == Some(0)).then_some(c))
-    })
-    .await?;
-    let Some(mut raw_stream) = raw else {
+    let Some(mut raw_stream) = raw? else {
         log.log("battery: lockdown refused");
         return Ok(());
     };
@@ -383,6 +408,7 @@ mod tests {
 
     const GLOBAL: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict><key>Request</key><string>GetValue</string><key>Value</key><dict>
+<key>BluetoothAddress</key><string>a4:c3:f0:11:22:33</string>
 <key>BuildVersion</key><string>23B85</string>
 <key>DeviceClass</key><string>iPhone</string>
 <key>DeviceName</key><string>Sam's iPhone</string>
@@ -409,6 +435,7 @@ mod tests {
         let i = DeviceInfo::from_values(g.get("Value"), d.get("Value"));
         assert_eq!(i.name.as_deref(), Some("Sam's iPhone"));
         assert_eq!(i.product_type.as_deref(), Some("iPhone15,2"));
+        assert_eq!(i.bluetooth_address.as_deref(), Some("a4:c3:f0:11:22:33"));
         assert_eq!(i.model_number.as_deref(), Some("MQ0T3LL/A"));
         assert_eq!((i.ios_version.as_deref(), i.build.as_deref()), (Some("26.1"), Some("23B85")));
         assert_eq!(i.time, Some(1_796_740_205.25));

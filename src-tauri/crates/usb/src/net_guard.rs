@@ -21,7 +21,7 @@ const LOOP_NET: u32 = u32::from_ne_bytes([127, 0, 0, 1]);
 /// What a feature may hold.
 #[derive(Clone, Copy, Debug)]
 pub struct Policy {
-    /// The usbmux daemon's port on 127.0.0.1 (27015, or a test fake's).
+    /// The usbmux daemon's port on 127.0.0.1 (Apple's, csmuxd's, or a test fake's).
     pub usbmux_port: u16,
     /// A loopback server of the feature itself (listener and its accepted sockets).
     pub local_server: Option<u16>,
@@ -49,9 +49,9 @@ impl Policy {
             && local == LOOP_NET
             && remote == LOOP_NET
             && rport == self.usbmux_port;
-        // a test fake moved the daemon off 27015 and stands in for it in this process: its
-        // listener and accepted sockets are the daemon's end of the same loopback pairs
-        let fake_daemon = self.usbmux_port != crate::usbmux::AMDS_PORT
+        // a test fake moved the daemon off the real ports and stands in for it in this process:
+        // its listener and accepted sockets are the daemon's end of the same loopback pairs
+        let fake_daemon = !matches!(self.usbmux_port, crate::usbmux::APPLE_PORT | crate::usbmux::CSMUXD_PORT)
             && Self::server_side(self.usbmux_port, local, lport, remote, state);
         let own = self
             .local_server
@@ -203,9 +203,10 @@ impl Recorder {
     }
 }
 
-/// The mirror's `--verify-no-network`: nothing but transient usbmux sockets to 127.0.0.1:27015.
+/// The mirror's `--verify-no-network`: nothing but transient usbmux sockets to csmuxd's port
+/// (the mirror always runs on libusb0, served by csmuxd).
 pub fn check_no_sockets() -> Result<(), String> {
-    let s = snapshot(&Policy::new(crate::usbmux::AMDS_PORT))?;
+    let s = snapshot(&Policy::new(crate::usbmux::CSMUXD_PORT))?;
     if s.violations.is_empty() {
         return Ok(());
     }
@@ -269,13 +270,14 @@ mod tests {
     const LO: u32 = LOOP_NET;
     const LAN: u32 = u32::from_ne_bytes([192, 168, 1, 2]);
     const ESTABLISHED: u32 = 5;
+    const M: u16 = crate::usbmux::CSMUXD_PORT;
 
     #[test]
     fn rules() {
-        let p = Policy::new(27015);
-        assert!(p.tcp4_allowed(LO, 50000, LO, 27015, ESTABLISHED));
-        assert!(!p.tcp4_allowed(LO, 27015, 0, 0, LISTEN));
-        assert!(!p.tcp4_allowed(LAN, 50000, LO, 27015, ESTABLISHED));
+        let p = Policy::new(M);
+        assert!(p.tcp4_allowed(LO, 50000, LO, M, ESTABLISHED));
+        assert!(!p.tcp4_allowed(LO, M, 0, 0, LISTEN));
+        assert!(!p.tcp4_allowed(LAN, 50000, LO, M, ESTABLISHED));
         assert!(!p.tcp4_allowed(LO, 50000, LO, 80, ESTABLISHED));
         let mic = p.with_local_server(3241);
         assert!(mic.tcp4_allowed(LO, 3241, 0, 0, LISTEN));
@@ -286,12 +288,12 @@ mod tests {
         assert!(fake.tcp4_allowed(LO, 50123, 0, 0, LISTEN));
         assert!(fake.tcp4_allowed(LO, 50123, LO, 50200, ESTABLISHED));
         assert!(fake.tcp4_allowed(LO, 50200, LO, 50123, ESTABLISHED));
-        assert!(!fake.tcp4_allowed(LO, 50200, LO, 27015, ESTABLISHED));
+        assert!(!fake.tcp4_allowed(LO, 50200, LO, M, ESTABLISHED));
     }
 
     #[test]
     fn snapshot_runs() {
-        let s = snapshot(&Policy::new(27015)).unwrap();
+        let s = snapshot(&Policy::new(M)).unwrap();
         assert!(s.sockets.len() >= s.violations.len());
     }
 }

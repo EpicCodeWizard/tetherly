@@ -96,3 +96,14 @@ pub fn install_crash_handler() {
         }
     });
 }
+
+/// Opens the Apple ID page (where an Apple ID is created) in the default browser. The URL is
+/// fixed here, so the page cannot open anything else.
+#[tauri::command]
+pub fn open_apple_id_page() -> Result<(), String> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::w;
+    let r = unsafe { ShellExecuteW(None, w!("open"), w!("https://account.apple.com/account"), None, None, SW_SHOWNORMAL) };
+    if r.0 as isize > 32 { Ok(()) } else { Err(i18n::t("install.signin.cannotOpenBrowser").into()) }
+}

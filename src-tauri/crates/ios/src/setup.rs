@@ -1,23 +1,18 @@
-//! Setup for the phone status feature (was `postinstall.ps1` / `postuninstall.ps1`): Apple Mobile
-//! Device Support answering on 127.0.0.1:27015, and the log folder `%LOCALAPPDATA%\StatusMirror`.
-//! What install changed is recorded in `%LOCALAPPDATA%\Tetherly\postinstall\device-status.json`
-//! (same file and keys as the script) and undone by [`uninstall`]. Apple's service is shared and
-//! never stopped, changed back or removed.
+//! Setup for the phone status feature (was `postinstall.ps1` / `postuninstall.ps1`): the log
+//! folder `%LOCALAPPDATA%\StatusMirror`. What install changed is recorded in
+//! `%LOCALAPPDATA%\Tetherly\postinstall\device-status.json` (same file and keys as the script)
+//! and undone by [`uninstall`]. Lockdown goes through the usbmux service in use
+//! (`usb::usbmux::port`, Apple's or csmuxd's), which setup neither checks, starts nor changes.
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use tetherly_windows::setup::sys::{self, ServiceState};
+use tetherly_windows::setup::sys;
 use tetherly_windows::setup::{Log, Opts, Outcome, SetupReport, Step};
 
-pub const SERVICE: &str = "Apple Mobile Device Service";
-const AMDS_TITLE: &str = "Apple Mobile Device Support";
+/// Apple's service, named only in what [`uninstall`] says about a record from older builds.
+const SERVICE: &str = "Apple Mobile Device Service";
 
-pub const START_SERVICE: Step = Step {
-    id: "apple-service",
-    title: "Start Apple Mobile Device Service and set it to Automatic",
-    admin: true,
-};
 pub const CREATE_LOG_FOLDER: Step = Step {
     id: "log-folder",
     title: "Create the log folder",
@@ -33,6 +28,7 @@ pub const REMOVE_LOG_FOLDER: Step = Step {
 #[serde(rename_all = "camelCase", default)]
 pub struct State {
     pub created_log_dir: bool,
+    /// Older builds started Apple's service; kept so their records still read.
     pub started_service: bool,
     pub set_service_automatic: bool,
 }
@@ -67,45 +63,6 @@ pub fn log_dir() -> Option<PathBuf> {
     sys::local_app_data().map(|d| d.join("StatusMirror"))
 }
 
-/// What the Apple service check found.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Amds {
-    /// Answers on 27015; the text says through what.
-    Ok(String),
-    NotFound,
-    /// Running but 27015 does not answer.
-    NotAnswering,
-    /// The service is installed but in this state (stopped, paused, ...).
-    Installed(ServiceState),
-}
-
-/// The pure decision of the script's check, from what it observed.
-pub fn classify_amds(listening: bool, svc: ServiceState, process: bool) -> Amds {
-    let missing = svc == ServiceState::Missing;
-    if listening && svc == ServiceState::Running {
-        Amds::Ok(format!("{SERVICE} is running"))
-    } else if listening && process {
-        Amds::Ok("Apple Devices (AppleMobileDeviceProcess) is running".into())
-    } else if listening {
-        Amds::Ok("usbmux answers on 127.0.0.1:27015".into())
-    } else if !process && missing {
-        Amds::NotFound
-    } else if svc == ServiceState::Running || (process && missing) {
-        Amds::NotAnswering
-    } else {
-        Amds::Installed(svc)
-    }
-}
-
-/// Read-only: only a TCP connect is made, nothing is sent.
-pub fn check_amds() -> Amds {
-    classify_amds(
-        sys::tcp_listening(27015, 1000),
-        sys::service_state(SERVICE),
-        !sys::processes_named("AppleMobileDeviceProcess").is_empty(),
-    )
-}
-
 pub fn check_log_folder() -> (bool, String) {
     match log_dir() {
         None => (false, "LOCALAPPDATA is not set".into()),
@@ -114,77 +71,17 @@ pub fn check_log_folder() -> (bool, String) {
     }
 }
 
-/// Read-only: the two install checks the phone test also makes.
+/// Read-only: the install check the phone test also makes.
 pub fn check() -> SetupReport {
     let mut r = SetupReport::default();
-    match check_amds() {
-        Amds::Ok(d) => r.push("apple-service", AMDS_TITLE, true, true, d),
-        Amds::NotFound => r.push(
-            "apple-service",
-            AMDS_TITLE,
-            false,
-            true,
-            "not found: install Apple Devices from the Microsoft Store (or iTunes); if it is installed, open it once",
-        ),
-        Amds::NotAnswering => r.push(
-            "apple-service",
-            AMDS_TITLE,
-            false,
-            true,
-            "running but not answering on 127.0.0.1:27015: quit and reopen Apple Devices, or restart Windows",
-        ),
-        Amds::Installed(s) => r.push(
-            "apple-service",
-            AMDS_TITLE,
-            false,
-            true,
-            format!("{SERVICE} installed but {}: run Set up to start it", s.word()),
-        ),
-    }
     let (ok, d) = check_log_folder();
     r.push("log-folder", "Log folder", ok, true, d);
     r
 }
 
-/// Install needs elevation only to start Apple's service.
+/// Nothing in install needs elevation (the log folder is the user's).
 pub fn needs_admin() -> bool {
-    matches!(check_amds(), Amds::Installed(_))
-}
-
-/// Starts the installed-but-stopped Apple service and sets it to Automatic. Admin.
-pub fn start_apple_service(_o: &Opts, log: &Log) -> Outcome {
-    match check_amds() {
-        Amds::Ok(d) => return Outcome::AlreadyDone(d),
-        Amds::NotFound => {
-            return Outcome::Failed(
-                "Apple Mobile Device Support was not found. Install Apple Devices from the Microsoft Store (app id 9NP83LWLPZ9K) or iTunes, or open Apple Devices once, then run Set up again".into(),
-            );
-        }
-        Amds::NotAnswering => {
-            return Outcome::Failed(
-                "Apple Mobile Device Support is running but not answering on 127.0.0.1:27015. Quit and reopen Apple Devices, or restart Windows".into(),
-            );
-        }
-        Amds::Installed(_) => {}
-    }
-    let was_automatic = sys::service_start_type(SERVICE) == Some(2);
-    log.line(format!("starting {SERVICE} and setting it to Automatic"));
-    if let Err(e) = sys::set_service_automatic(SERVICE) {
-        return Outcome::Failed(e);
-    }
-    let _ = sys::start_service(SERVICE);
-    if sys::service_state(SERVICE) != ServiceState::Running {
-        return Outcome::Failed(format!("{SERVICE} did not start. Check it in services.msc"));
-    }
-    let rec = State {
-        started_service: true,
-        set_service_automatic: !was_automatic,
-        ..State::default()
-    };
-    if let Err(e) = save_state(&rec) {
-        log.warn(format!("could not record the change: {e}"));
-    }
-    Outcome::Done(format!("{SERVICE} is running"))
+    false
 }
 
 pub fn create_log_folder(_o: &Opts, _log: &Log) -> Outcome {
@@ -204,24 +101,9 @@ pub fn create_log_folder(_o: &Opts, _log: &Log) -> Outcome {
     Outcome::Done(format!("created {}", d.display()))
 }
 
-/// The script's order: stop when Apple's support is missing or not answering (nothing changed),
-/// then the service, then the log folder.
+/// The log folder.
 pub fn install(o: &Opts, log: &Log) -> Result<(), String> {
-    match check_amds() {
-        Amds::NotFound | Amds::NotAnswering => {
-            let o = start_apple_service(o, log);
-            return Err(o.message().to_string());
-        }
-        _ => {}
-    }
-    tetherly_windows::setup::run_steps(
-        log,
-        false,
-        vec![
-            (&START_SERVICE, Box::new(|| start_apple_service(o, log))),
-            (&CREATE_LOG_FOLDER, Box::new(|| create_log_folder(o, log))),
-        ],
-    )
+    tetherly_windows::setup::run_steps(log, false, vec![(&CREATE_LOG_FOLDER, Box::new(|| create_log_folder(o, log)))])
 }
 
 /// Removes the log folder if install created it; Apple's service stays as it is.
@@ -249,11 +131,8 @@ pub fn uninstall(o: &Opts, log: &Log) -> Result<(), String> {
         log.line("setup has not changed anything on this machine; nothing to undo");
         return Ok(());
     };
-    if o.remove_shared {
-        log.line(format!("{SERVICE} is left alone: other features and Apple apps use it"));
-    }
     if st.started_service {
-        log.line(format!("note: setup started {SERVICE}; it stays running because it is shared"));
+        log.line(format!("note: an older setup started {SERVICE}; it is left as it is"));
     }
     let o2 = log.step(&REMOVE_LOG_FOLDER, || remove_log_folder(o, log));
     if o2.failed() {
@@ -270,19 +149,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn amds_decision_matches_the_script() {
-        use ServiceState::*;
-        assert!(matches!(classify_amds(true, Running, false), Amds::Ok(d) if d.contains("Service is running")));
-        assert!(matches!(classify_amds(true, Missing, true), Amds::Ok(d) if d.contains("AppleMobileDeviceProcess")));
-        assert!(matches!(classify_amds(true, Stopped, false), Amds::Ok(d) if d.contains("27015")));
-        assert_eq!(classify_amds(false, Missing, false), Amds::NotFound);
-        assert_eq!(classify_amds(false, Running, false), Amds::NotAnswering);
-        assert_eq!(classify_amds(false, Missing, true), Amds::NotAnswering);
-        assert_eq!(classify_amds(false, Stopped, false), Amds::Installed(Stopped));
-        assert_eq!(classify_amds(false, Stopped, true), Amds::Installed(Stopped));
-    }
-
-    #[test]
     fn state_keys_match_the_script() {
         let s: State = serde_json::from_str(r#"{"createdLogDir":true,"startedService":false}"#).unwrap();
         assert!(s.created_log_dir && !s.started_service && !s.set_service_automatic);
@@ -293,7 +159,8 @@ mod tests {
     #[test]
     fn check_is_read_only() {
         let r = check();
-        assert_eq!(r.items.len(), 2);
-        let _ = needs_admin();
+        assert_eq!(r.items.len(), 1);
+        assert!(r.items.iter().all(|i| !i.id.contains("apple")), "Apple's service is never a problem");
+        assert!(!needs_admin());
     }
 }
