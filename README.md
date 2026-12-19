@@ -2,7 +2,7 @@
 
 A Microsoft Phone Link alternative for iPhone, built with Rust and Tauri.
 
-Tetherly is a Windows app that connects an iPhone to your PC over the USB cable, Wi-Fi and Bluetooth. The iPhone app is on [TestFlight](https://testflight.apple.com/join/REPLACE_ME), and its code is at [tetherly-ios](https://github.com/EpicCodeWizard/tetherly-ios).
+Tetherly is a Windows app that connects an iPhone to your PC over the USB cable, Wi-Fi and Bluetooth. Its website is [tetherly.tools](https://tetherly.tools). The iPhone app is on [TestFlight](https://testflight.apple.com/join/REPLACE_ME), and its code is at [tetherly-ios](https://github.com/EpicCodeWizard/tetherly-ios).
 
 ![Tetherly's main window on the PC showing an iPhone message as a Windows notification, next to the iPhone](.github/readme/widget.png)
 
