@@ -8,8 +8,7 @@
     ],
     "resources": {
       "bundle-staging/bin/": "./",
-      "bundle-staging/setup/": "setup/",
-      "resources/ios/": "ios/"
+      "bundle-staging/setup/": "setup/"
     },
     "createUpdaterArtifacts": true,
     "windows": {

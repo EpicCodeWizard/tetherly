@@ -18,6 +18,9 @@ use std::path::{Path, PathBuf};
 pub const FORMAT: u32 = 1;
 pub const SIDECAR: &str = "Tetherly.ipa.json";
 pub const ALLOW_ENV: &str = "TETHERLY_ALLOW_STALE_IPA";
+/// Set for `app/scripts/build-ios.mjs` (tauri's beforeBuildCommand): no iOS build, the IPA that is
+/// there is bundled with a warning, like [`ALLOW_ENV`].
+pub const SKIP_ENV: &str = "TETHERLY_SKIP_IOS_BUILD";
 const ROOT_FILES: &[&str] = &["Package.swift", "xtool.yml", "Info.plist", "Share-Info.plist"];
 const ROOT_DIRS: &[&str] = &["Sources", "Resources"];
 const SKIP_DIRS: &[&str] = &[".build", ".git", "xtool", ".swiftpm"];
@@ -146,6 +149,63 @@ pub fn check(ios_root: &Path, ipa: &Path) -> Result<Verdict, String> {
     Ok(if stamp.format == FORMAT && stamp.hash == current { Verdict::Fresh(stamp) } else { Verdict::Stale { stamped: stamp.hash, current } })
 }
 
+/// What is wrong with the IPA, for the build output. None when it is fresh.
+pub fn problem(v: &Verdict) -> Option<String> {
+    let short = |h: &str| h[..12.min(h.len())].to_string();
+    match v {
+        Verdict::Fresh(_) => None,
+        Verdict::Missing => Some("resources/ios/Tetherly.ipa is missing. `pnpm tauri build` builds it (app/scripts/build-ios.mjs, xtool in WSL); run `pnpm build:ios` in app/ to build it alone.".into()),
+        Verdict::Unstamped(e) => Some(format!("resources/ios/Tetherly.ipa has no readable stamp ({e}). Run `pnpm build:ios --force` in app/.")),
+        Verdict::Stale { stamped, current } => Some(format!("resources/ios/Tetherly.ipa is stale: built from iOS sources {}, but ios-app is now {}. Run `pnpm build:ios` in app/.", short(stamped), short(current))),
+    }
+}
+
+/// The build script's decision.
+#[derive(Debug, PartialEq)]
+pub enum Gate {
+    Pass,
+    Warn(String),
+    Fail(String),
+}
+
+/// A release build with a missing, unstamped or stale IPA fails unless `allow` ([`ALLOW_ENV`] or
+/// [`SKIP_ENV`]); a debug build only warns.
+pub fn gate(v: &Verdict, release: bool, allow: bool) -> Gate {
+    match problem(v) {
+        None => Gate::Pass,
+        Some(p) if release && !allow => Gate::Fail(p),
+        Some(p) => Gate::Warn(p),
+    }
+}
+
+/// `<target>/<profile>` (the folder of the exe) from a build script's `OUT_DIR`,
+/// `<target>/<profile>/build/<package>-<hash>/out`.
+pub fn profile_dir(out_dir: &Path) -> Option<PathBuf> {
+    out_dir.ancestors().nth(3).map(Path::to_path_buf)
+}
+
+/// Puts the IPA and its sidecar into `dir` (the exe's `ios` folder: sideload looks there in a
+/// release exe) unless the same pair is there already. True when it copied.
+pub fn place_copy(ipa: &Path, dir: &Path) -> Result<bool, String> {
+    let name = ipa.file_name().ok_or("the IPA path has no file name")?;
+    let (dst, sc, dst_sc) = (dir.join(name), sidecar_path(ipa), sidecar_path(&dir.join(name)));
+    let len = |p: &Path| std::fs::metadata(p).map(|m| m.len()).ok();
+    let same = len(ipa).is_some() && len(ipa) == len(&dst) && std::fs::read(&sc).ok().is_some_and(|a| std::fs::read(&dst_sc).ok().as_ref() == Some(&a));
+    if same {
+        return Ok(false);
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    std::fs::copy(ipa, &dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+    match std::fs::copy(&sc, &dst_sc) {
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let _ = std::fs::remove_file(&dst_sc);
+        }
+        Err(e) => return Err(format!("{}: {e}", dst_sc.display())),
+    }
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,5 +270,45 @@ mod tests {
         assert!(matches!(check(&a, &ipa).unwrap(), Verdict::Fresh(s) if s.bundle_version == "1.0"));
         std::fs::write(a.join("Sources/B/b.swift"), "changed").unwrap();
         assert!(matches!(check(&a, &ipa).unwrap(), Verdict::Stale { .. }));
+    }
+
+    #[test]
+    fn gate_fails_release_builds_only_and_the_escape_hatch_warns() {
+        let fresh = Verdict::Fresh(Stamp { format: FORMAT, hash: "a".into(), bundle_version: String::new(), built_at: String::new() });
+        let stale = Verdict::Stale { stamped: "aaaaaaaaaaaaaaaa".into(), current: "bbbbbbbbbbbbbbbb".into() };
+        assert_eq!(gate(&fresh, true, false), Gate::Pass);
+        assert_eq!(gate(&fresh, false, true), Gate::Pass);
+        for v in [stale, Verdict::Missing, Verdict::Unstamped("x".into())] {
+            assert!(matches!(gate(&v, true, false), Gate::Fail(_)), "{v:?}");
+            assert!(matches!(gate(&v, true, true), Gate::Warn(_)), "{v:?}");
+            assert!(matches!(gate(&v, false, false), Gate::Warn(_)), "{v:?}");
+        }
+        let Some(p) = problem(&Verdict::Stale { stamped: "0123456789abcdef".into(), current: "fedcba9876543210".into() }) else { panic!() };
+        assert!(p.contains("0123456789ab") && p.contains("fedcba987654") && !p.contains("0123456789abc"), "{p}");
+    }
+
+    #[test]
+    fn profile_dir_is_three_levels_above_out_dir() {
+        let out = Path::new("D:/t/release/build/tetherly-0123/out");
+        assert_eq!(profile_dir(out).unwrap(), Path::new("D:/t/release"));
+        let cross = Path::new("D:/t/x86_64-pc-windows-msvc/dist/build/tetherly-0123/out");
+        assert_eq!(profile_dir(cross).unwrap(), Path::new("D:/t/x86_64-pc-windows-msvc/dist"));
+    }
+
+    #[test]
+    fn place_copy_copies_once_and_again_after_a_new_stamp() {
+        let a = tree("place", "\n");
+        let ipa = a.join("Tetherly.ipa");
+        std::fs::write(&ipa, b"zip").unwrap();
+        write_stamp(&a, &ipa, "1.0", "2026-11-13T00:00:00Z").unwrap();
+        let dir = a.join("exe").join("ios");
+        assert!(place_copy(&ipa, &dir).unwrap());
+        assert_eq!(std::fs::read(dir.join("Tetherly.ipa")).unwrap(), b"zip");
+        assert!(matches!(check(&a, &dir.join("Tetherly.ipa")).unwrap(), Verdict::Fresh(_)));
+        assert!(!place_copy(&ipa, &dir).unwrap());
+        std::fs::write(&ipa, b"zip2").unwrap();
+        write_stamp(&a, &ipa, "1.0", "2026-11-14T00:00:00Z").unwrap();
+        assert!(place_copy(&ipa, &dir).unwrap());
+        assert_eq!(std::fs::read(dir.join("Tetherly.ipa")).unwrap(), b"zip2");
     }
 }
