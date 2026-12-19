@@ -197,23 +197,103 @@ fn free_name(folder: &Path, name: &str) -> PathBuf {
 
 pub fn download(ids: Vec<String>, o: DownloadOptions) -> Result<u64, String> {
     if ids.is_empty() {
-        return Err("Nothing to download.".into());
+        return Err(i18n::t("photos.backend.nothingToDownload").into());
     }
     let s = settings::load();
     let folder = o.folder.filter(|f| !f.trim().is_empty()).map(PathBuf::from).unwrap_or_else(|| s.download_folder());
-    std::fs::create_dir_all(&folder).map_err(|e| format!("Cannot create {}: {e}", folder.display()))?;
+    std::fs::create_dir_all(&folder).map_err(|e| i18n::tf("photos.backend.cannotCreate", &[("name", &folder.display()), ("error", &e)]))?;
     let flags = Flags {
         jpeg: o.heic_to_jpeg.unwrap_or(s.heic_to_jpeg),
         live: o.live_video.unwrap_or(s.live_video),
         edited: o.edited.unwrap_or(s.edited),
+        h264: false,
     };
+    Ok(spawn_download(ids, folder, flags, "download"))
+}
+
+fn spawn_download(ids: Vec<String>, folder: PathBuf, flags: Flags, kind: &'static str) -> u64 {
     let token = CancellationToken::new();
     let job = register(&token);
     rt().spawn(async move {
-        run_download(job, ids, folder, flags, token).await;
+        run_download(job, ids, folder, flags, token, kind).await;
         unregister(job);
     });
-    Ok(job)
+    job
+}
+
+// MARK: viewer
+
+/// Originals kept for the viewer; pruning goes down to three quarters of it.
+const VIEW_CAP: u64 = 2 << 30;
+
+pub fn view_root() -> PathBuf {
+    crate::cache::root().join("view")
+}
+
+/// The original for the viewer (HEIC as JPEG, the edited version, a Live Photo's video too) into
+/// the viewer's cache. A job of kind `view`: its `item_done` lists the files. A file already
+/// there is not fetched again, and a move resumes like a download.
+///
+/// `h264` asks the phone for videos as H.264 MP4 (`"h264": true` on the `original` op) when the
+/// webview cannot decode the HEVC iPhones record. A phone that does not know the flag sends the
+/// stored file; the parts' names say which one came.
+pub fn open_view(id: String, modified: Option<i64>, h264: bool) -> Result<u64, String> {
+    let folder = view_root().join(crate::cache::key(&id, modified));
+    std::fs::create_dir_all(&folder).map_err(|e| i18n::tf("photos.backend.cannotCreate", &[("name", &folder.display()), ("error", &e)]))?;
+    let root = view_root();
+    let keep = folder.clone();
+    rt().spawn_blocking(move || prune_view(&root, &keep, VIEW_CAP));
+    Ok(spawn_download(vec![id], folder, Flags { jpeg: true, live: true, edited: true, h264 }, "view"))
+}
+
+/// The bytes of a file `open_view` made; nothing outside the viewer's cache is served.
+pub async fn view_file(path: String) -> Result<Vec<u8>, String> {
+    let root = std::fs::canonicalize(view_root()).map_err(|e| e.to_string())?;
+    let p = std::fs::canonicalize(&path).map_err(|e| i18n::tf("photos.backend.cannotOpen", &[("name", &path), ("error", &e)]))?;
+    if !p.starts_with(&root) {
+        return Err(i18n::t("photos.backend.notViewerFile").into());
+    }
+    tokio::fs::read(&p).await.map_err(|e| i18n::tf("photos.backend.cannotRead", &[("name", &path), ("error", &e)]))
+}
+
+/// Oldest asset folders go first once the cache passes `cap`; `keep` (just opened) stays.
+pub fn prune_view(root: &Path, keep: &Path, cap: u64) {
+    let Ok(rd) = std::fs::read_dir(root) else { return };
+    let mut dirs: Vec<(std::time::SystemTime, u64, PathBuf)> = Vec::new();
+    let mut total = 0u64;
+    for e in rd.flatten() {
+        let p = e.path();
+        if !p.is_dir() {
+            continue;
+        }
+        let mut size = 0;
+        let mut newest = std::time::SystemTime::UNIX_EPOCH;
+        for f in std::fs::read_dir(&p).into_iter().flatten().flatten() {
+            if let Ok(m) = f.metadata() {
+                size += m.len();
+                // set_mtime gives the photo's date, so the folder's own time says when it was used
+                newest = newest.max(m.accessed().unwrap_or(newest));
+            }
+        }
+        newest = newest.max(e.metadata().and_then(|m| m.modified()).unwrap_or(newest));
+        total += size;
+        dirs.push((newest, size, p));
+    }
+    if total <= cap {
+        return;
+    }
+    dirs.sort_by_key(|d| d.0);
+    for (_, size, p) in dirs {
+        if total <= cap / 4 * 3 {
+            break;
+        }
+        if p == keep {
+            continue;
+        }
+        if std::fs::remove_dir_all(&p).is_ok() {
+            total -= size;
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -221,10 +301,12 @@ struct Flags {
     jpeg: bool,
     live: bool,
     edited: bool,
+    /// videos as H.264 MP4 the webview can play (viewer only; downloads keep the original)
+    h264: bool,
 }
 
-async fn run_download(job: u64, ids: Vec<String>, folder: PathBuf, flags: Flags, token: CancellationToken) {
-    let mut p = Progress { job, kind: "download", count: ids.len(), last: Instant::now(), done: 0, failed: 0 };
+async fn run_download(job: u64, ids: Vec<String>, folder: PathBuf, flags: Flags, token: CancellationToken, kind: &'static str) {
+    let mut p = Progress { job, kind, count: ids.len(), last: Instant::now(), done: 0, failed: 0 };
     p.send("started", json!({"folder": folder.display().to_string()}));
     let mut ch: Option<Channel> = None;
     for (index, id) in ids.iter().enumerate() {
@@ -260,7 +342,7 @@ async fn run_download(job: u64, ids: Vec<String>, folder: PathBuf, flags: Flags,
                 Err(Fail::Moved) => {
                     ch = None;
                     p.failed += 1;
-                    p.send("item_error", json!({"index": index, "id": id, "error": "The connection kept changing."}));
+                    p.send("item_error", json!({"index": index, "id": id, "error": i18n::t("photos.backend.connectionChanging")}));
                     break;
                 }
                 Err(Fail::Cancelled) => {
@@ -314,7 +396,10 @@ async fn download_one(
 ) -> Result<Vec<String>, Fail> {
     // the part list first: names decide what is already on disk
     let rid = next_rid();
-    let base = json!({"op": "original", "id": id, "jpeg": f.jpeg, "live": f.live, "edited": f.edited});
+    let mut base = json!({"op": "original", "id": id, "jpeg": f.jpeg, "live": f.live, "edited": f.edited});
+    if f.h264 {
+        base["h264"] = json!(true);
+    }
     let mut op = base.clone();
     op["rid"] = json!(rid);
     op["meta_only"] = json!(true);
@@ -371,7 +456,7 @@ async fn download_one(
         match fr {
             Frame::Data(d) => {
                 let Some((i, w, bytes)) = cur.as_mut() else { continue };
-                w.write_all(&d).await.map_err(|e| Fail::Item { msg: format!("Cannot write {}: {e}", plan[*i].name), broken: true })?;
+                w.write_all(&d).await.map_err(|e| Fail::Item { msg: i18n::tf("photos.backend.cannotWrite", &[("name", &plan[*i].name), ("error", &e)]), broken: true })?;
                 *bytes += d.len() as u64;
                 p.tick(json!({"index": index, "id": id, "file": plan[*i].name, "bytes": bytes, "total": plan[*i].size}));
             }
@@ -394,7 +479,7 @@ async fn download_one(
                             continue;
                         }
                         let offset = v["offset"].as_u64().unwrap_or(0);
-                        let w = open_part(&pl.temp, offset).await.map_err(|e| Fail::Item { msg: format!("Cannot write {}: {e}", pl.name), broken: true })?;
+                        let w = open_part(&pl.temp, offset).await.map_err(|e| Fail::Item { msg: i18n::tf("photos.backend.cannotWrite", &[("name", &pl.name), ("error", &e)]), broken: true })?;
                         cur = Some((i, w, offset));
                         p.send("running", json!({"index": index, "id": id, "file": pl.name, "bytes": offset, "total": pl.size}));
                     }
@@ -405,14 +490,14 @@ async fn download_one(
                             folder.join(&pl.name)
                         } else {
                             let Some((_, mut w, bytes)) = cur.take() else { continue };
-                            w.flush().await.map_err(|e| Fail::item(format!("Cannot write {}: {e}", pl.name)))?;
+                            w.flush().await.map_err(|e| Fail::item(i18n::tf("photos.backend.cannotWrite", &[("name", &pl.name), ("error", &e)])))?;
                             drop(w);
                             if Some(bytes) != v["bytes"].as_u64() {
                                 let _ = tokio::fs::remove_file(&pl.temp).await;
                                 return Err(Fail::item(format!("{} arrived incomplete", pl.name)));
                             }
                             let to = free_name(folder, &pl.name);
-                            tokio::fs::rename(&pl.temp, &to).await.map_err(|e| Fail::item(format!("Cannot save {}: {e}", to.display())))?;
+                            tokio::fs::rename(&pl.temp, &to).await.map_err(|e| Fail::item(i18n::tf("photos.backend.cannotSave", &[("name", &to.display()), ("error", &e)])))?;
                             if let Some(ms) = created {
                                 set_mtime(&to, ms);
                             }
@@ -499,11 +584,11 @@ fn group(paths: Vec<PathBuf>) -> Vec<Item> {
 pub fn upload(paths: Vec<String>, album: Option<String>) -> Result<u64, String> {
     let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
     if let Some(bad) = paths.iter().find(|p| !p.is_file()) {
-        return Err(format!("Not a file: {}", bad.display()));
+        return Err(i18n::tf("photos.backend.notAFile", &[("path", &bad.display())]));
     }
     let items = group(paths);
     if items.is_empty() {
-        return Err("Nothing to upload.".into());
+        return Err(i18n::t("photos.backend.nothingToUpload").into());
     }
     let token = CancellationToken::new();
     let job = register(&token);
@@ -552,7 +637,7 @@ async fn run_upload(job: u64, items: Vec<Item>, album: Option<String>, token: Ca
                 Err(Fail::Moved) => {
                     ch = None;
                     p.failed += 1;
-                    p.send("item_error", json!({"index": index, "file": file, "error": "The connection kept changing."}));
+                    p.send("item_error", json!({"index": index, "file": file, "error": i18n::t("photos.backend.connectionChanging")}));
                     break;
                 }
                 Err(Fail::Cancelled) => {
@@ -577,7 +662,7 @@ async fn upload_one(ch: &mut Channel, index: usize, item: &Item, album: Option<&
     let mut files = Vec::new();
     let mut total = 0u64;
     for (path, role) in &item.files {
-        let size = std::fs::metadata(path).map_err(|e| Fail::item(format!("Cannot read {}: {e}", path.display())))?.len();
+        let size = std::fs::metadata(path).map_err(|e| Fail::item(i18n::tf("photos.backend.cannotRead", &[("name", &path.display()), ("error", &e)])))?.len();
         total += size;
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         files.push(json!({"name": name, "size": size, "role": role}));
@@ -592,7 +677,7 @@ async fn upload_one(ch: &mut Channel, index: usize, item: &Item, album: Option<&
     let mut buf = vec![0u8; wire::CHUNK];
     for (path, _) in &item.files {
         let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        let mut f = tokio::fs::File::open(path).await.map_err(|e| Fail::Item { msg: format!("Cannot read {}: {e}", path.display()), broken: true })?;
+        let mut f = tokio::fs::File::open(path).await.map_err(|e| Fail::Item { msg: i18n::tf("photos.backend.cannotRead", &[("name", &path.display()), ("error", &e)]), broken: true })?;
         let mut left = f.metadata().await.map(|m| m.len()).unwrap_or(0);
         while left > 0 {
             if token.is_cancelled() {
@@ -600,7 +685,7 @@ async fn upload_one(ch: &mut Channel, index: usize, item: &Item, album: Option<&
                 return Err(Fail::Cancelled);
             }
             let want = (left as usize).min(buf.len());
-            let n = f.read(&mut buf[..want]).await.map_err(|e| Fail::Item { msg: format!("Cannot read {}: {e}", path.display()), broken: true })?;
+            let n = f.read(&mut buf[..want]).await.map_err(|e| Fail::Item { msg: i18n::tf("photos.backend.cannotRead", &[("name", &path.display()), ("error", &e)]), broken: true })?;
             if n == 0 {
                 return Err(Fail::Item { msg: format!("{} changed while uploading", path.display()), broken: true });
             }
@@ -627,6 +712,24 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(d.join("IMG_1.HEIC"), b"x").unwrap();
         assert_eq!(free_name(&d, "IMG_1.HEIC"), d.join("IMG_1 (2).HEIC"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn view_cache_prunes_oldest_but_keeps_open() {
+        let d = std::env::temp_dir().join(format!("photos-view-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        for (i, n) in ["a", "b", "c"].iter().enumerate() {
+            std::fs::create_dir_all(d.join(n)).unwrap();
+            std::fs::write(d.join(n).join("x.jpg"), vec![0u8; 100]).unwrap();
+            let t = UNIX_EPOCH + Duration::from_secs(1_000_000 + i as u64 * 1000);
+            let f = std::fs::File::options().write(true).open(d.join(n).join("x.jpg")).unwrap();
+            f.set_times(std::fs::FileTimes::new().set_accessed(t).set_modified(t)).unwrap();
+        }
+        // "a" is the oldest but just opened
+        prune_view(&d, &d.join("a"), 250);
+        assert!(d.join("a").exists());
+        assert!(!d.join("b").exists() || !d.join("c").exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 

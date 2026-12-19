@@ -12,6 +12,8 @@ use std::time::Duration;
 use tokio::io::AsyncWriteExt;
 
 const ORIGINAL: usize = 600_000;
+/// Set when an `original` op asked for H.264 video (only the viewer does).
+static H264_ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn body() -> Vec<u8> {
     (0..ORIGINAL).map(|i| (i * 7 % 251) as u8).collect()
@@ -46,12 +48,18 @@ async fn phone(a: Accepted, hold: Arc<Mutex<Option<mpsc::Sender<()>>>>, uploads:
                 {"id": "A/L0/001", "kind": "photo", "created": 1_700_000_000_000i64, "modified": 1, "w": 4032, "h": 3024, "fav": false},
                 {"id": "B/L0/001", "kind": "live", "created": 1_700_000_100_000i64, "modified": 2, "w": 4032, "h": 3024, "fav": true}]})),
             "subscribe" => wire::json(&json!({"t": "subscribed", "rid": rid})),
+            "info" => wire::json(&json!({"t": "info", "rid": rid, "id": m["id"], "name": "IMG_0001.HEIC", "make": "Apple", "iso": 50})),
+            "favorite" => wire::json(&json!({"t": "favorite", "rid": rid, "id": m["id"], "fav": m["on"]})),
+            "create_album" => wire::json(&json!({"t": "album", "rid": rid, "id": "ALB/L0/040", "title": m["title"]})),
             "thumb" => {
                 let mut b = wire::json(&json!({"t": "thumb", "rid": rid, "w": 256, "h": 192, "px": m["px"], "data": true}));
                 b.extend(wire::data(&[0xff, 0xd8, 0xff, 0xd9]));
                 b
             }
             "original" => {
+                if m["h264"].as_bool() == Some(true) {
+                    H264_ASKED.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
                 let mut b = wire::json(&json!({"t": "meta", "rid": rid, "id": m["id"], "created": 1_700_000_000_000i64,
                     "parts": [{"part": 0, "name": "IMG_0001.HEIC", "size": ORIGINAL, "converted": false}]}));
                 if m["meta_only"].as_bool() == Some(true) {
@@ -179,5 +187,26 @@ fn browse_thumbs_download_resume_upload() {
     }
     assert!(events.lock().unwrap().iter().any(|(_, v)| v["job"] == up && v["state"] == "item_done" && v["id"] == "NEW/L0/001"));
     assert_eq!(uploads.lock().unwrap().iter().sum::<usize>(), 300_010);
+
+    // viewer: details, favorite, a new album, and the original into the viewer cache
+    let info = rt.block_on(photos.info("A/L0/001".into())).unwrap();
+    assert_eq!(info["make"], "Apple");
+    assert!(info.get("rid").is_none());
+    assert!(rt.block_on(photos.favorite("A/L0/001".into(), true)).unwrap());
+    assert_eq!(rt.block_on(photos.create_album("Trip".into())).unwrap()["id"], "ALB/L0/040");
+    assert!(rt.block_on(photos.create_album("  ".into())).is_err());
+    assert!(!H264_ASKED.load(std::sync::atomic::Ordering::Relaxed), "downloads keep the original video");
+    let view = jobs::open_view("A/L0/001".into(), Some(1), true).unwrap();
+    let until = std::time::Instant::now() + Duration::from_secs(10);
+    while !done(view) {
+        assert!(std::time::Instant::now() < until, "view did not finish");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let file = events.lock().unwrap().iter().find(|(_, v)| v["job"] == view && v["state"] == "item_done").map(|(_, v)| v["files"][0].as_str().unwrap().to_string()).unwrap();
+    assert!(events.lock().unwrap().iter().any(|(_, v)| v["job"] == view && v["kind"] == "view"));
+    assert!(H264_ASKED.load(std::sync::atomic::Ordering::Relaxed), "the viewer asks for H.264 video");
+    assert_eq!(rt.block_on(jobs::view_file(file)).unwrap(), body());
+    let outside = src.join("IMG_9.MOV").display().to_string();
+    assert!(rt.block_on(jobs::view_file(outside)).is_err(), "only the viewer cache is served");
     let _ = std::fs::remove_dir_all(&tmp);
 }

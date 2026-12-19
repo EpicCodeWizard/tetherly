@@ -4,6 +4,10 @@
 //! Channels and ops (JSON `op` from the PC, `t` from the phone, `rid` pairs them):
 //! - interactive: `hello`, `albums`, `list {album, offset, limit}`, `subscribe` (then
 //!   `changed {inserted, removed, changed, albums, album_list, reset}` without a rid);
+//! - interactive, version 2 (an older phone answers `error {code: "unknown"}`): `info {id}`
+//!   answered by `info {name, size, lat?, lon?, place?, make?, model?, lens?, focal?, ...}`,
+//!   `favorite {id, on}` by `favorite {fav}`, `create_album {title}` by `album {id, title}`;
+//!   `albums` entries carry `cover {id, modified}` (the newest item);
 //! - bulk, thumbnails: `thumb {id, px, prefetch}` answered by `thumb {w, h, px, data: true}` and
 //!   one data frame; `cancel {rid}`. The phone renders visible ones first, newest first;
 //! - bulk, one per download job: `original {id, edited, live, jpeg, meta_only, skip: {part: bytes}}`

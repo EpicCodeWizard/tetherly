@@ -6,6 +6,7 @@
 
 pub mod api;
 pub mod cache;
+pub mod dialog;
 pub mod jobs;
 pub mod settings;
 
