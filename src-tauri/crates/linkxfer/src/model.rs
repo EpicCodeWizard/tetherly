@@ -9,7 +9,7 @@
 //! that did not connect is not a path (the caller never builds a model for it).
 //!
 //! The Swift twin is `RouteModel.swift` in LinkProbeCore; both must give the same numbers
-//! (shared vectors in `ios-app/protocol/test-vectors/linkplan`).
+//! (shared vectors in tetherly-ios' `protocol/test-vectors/linkplan`).
 
 use serde::{Deserialize, Serialize};
 

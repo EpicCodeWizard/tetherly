@@ -1,6 +1,5 @@
 //! Tauri commands for connection profiles and the Reconnect button. The UI is the owner's: these
-//! are the functions it binds to. Documented in `app\docs\setup-architecture.md`, section
-//! "Connection profiles and reconnect".
+//! are the functions it binds to.
 //!
 //! Events: `linkprobe://progress` (payload: `linkprobe::Progress`, while `profile_create` runs)
 //! and `reconnect://progress` (payload: `linkprobe::reconnect::ReconnectProgress`).

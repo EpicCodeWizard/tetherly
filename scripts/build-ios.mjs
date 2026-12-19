@@ -1,16 +1,19 @@
 #!/usr/bin/env node
-// Builds the iPhone app with xtool in WSL (distro archlinux) and packs it, unsigned, into
-// src-tauri/resources/ios/Tetherly.ipa with its stamp Tetherly.ipa.json. Runs from tauri's
-// beforeBuildCommand (`pnpm build:ios`). The app signs the IPA itself at install time, with the
-// user's Apple ID and anisette (crate sideload), so nothing here signs anything.
+// Puts the iPhone app, unsigned, at src-tauri/resources/ios/Tetherly.ipa with its stamp
+// Tetherly.ipa.json. Two sources:
 //
-// Incremental: when the stamp's hash matches the iOS sources, nothing is built.
-// TETHERLY_SKIP_IOS_BUILD=1 skips the build and keeps whatever IPA is there (build.rs still
-// checks it; TETHERLY_ALLOW_STALE_IPA=1 lets a release build through with a stale one).
-// --force rebuilds even when the stamp matches.
+// - a tetherly-ios checkout (TETHERLY_IOS_DIR, or ../tetherly-ios next to this repo): built with
+//   xtool in WSL (distro archlinux), incremental on the stamp's source hash;
+// - otherwise, or with --pinned, the release pinned in ios-pin.json: downloaded and checked
+//   against its SHA-256.
 //
-// The source hash must match crates/ipa-stamp/src/lib.rs byte for byte; build.rs recomputes it
-// in Rust, so a drift here fails the build instead of shipping a stale IPA.
+// The app signs the IPA itself at install time, with the user's Apple ID and anisette (crate
+// sideload), so nothing here signs anything.
+//
+// TETHERLY_SKIP_IOS_BUILD=1 skips this and keeps whatever IPA is there. --force rebuilds even when
+// the stamp matches.
+//
+// The source hash must match crates/ipa-stamp/src/lib.rs byte for byte.
 
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -21,7 +24,8 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, "..");
-const iosDir = path.resolve(appDir, "..", "ios-app");
+const iosDir = process.env.TETHERLY_IOS_DIR ? path.resolve(process.env.TETHERLY_IOS_DIR) : path.resolve(appDir, "..", "tetherly-ios");
+const pinFile = path.join(appDir, "ios-pin.json");
 const ipa = path.join(appDir, "src-tauri", "resources", "ios", "Tetherly.ipa");
 const sidecar = `${ipa}.json`;
 const DISTRO = process.env.TETHERLY_WSL_DISTRO || "archlinux";
@@ -106,7 +110,7 @@ export function verdict(ipaExists, stamp, current) {
 
 // ---- the WSL build ----
 
-// Runs inside WSL. $1 ios-app, $2 the .part file to write (both WSL paths).
+// Runs inside WSL. $1 the tetherly-ios checkout, $2 the .part file to write (both WSL paths).
 const BASH = String.raw`
 set -uo pipefail
 IOS="$1"
@@ -187,14 +191,50 @@ function bundleVersion() {
   }
 }
 
-function main() {
+async function download(url, sha256, dest) {
+  const r = await fetch(url, { redirect: "follow" });
+  if (!r.ok) fail(`${url}: HTTP ${r.status}`);
+  const data = Buffer.from(await r.arrayBuffer());
+  const got = createHash("sha256").update(data).digest("hex");
+  if (got !== sha256.toLowerCase()) fail(`${url}: SHA-256 is ${got}, ios-pin.json expects ${sha256}`);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(`${dest}.part`, data);
+  fs.renameSync(`${dest}.part`, dest);
+}
+
+async function fetchPinned() {
+  let pin;
+  try {
+    pin = JSON.parse(fs.readFileSync(pinFile, "utf8"));
+  } catch (e) {
+    fail(`${pinFile} could not be read: ${e.message}`);
+  }
+  for (const k of ["ipa", "stamp"]) {
+    if (!pin[k]?.url || !/^[0-9a-f]{64}$/i.test(pin[k]?.sha256 || "")) fail(`ios-pin.json has no URL and SHA-256 for "${k}" yet; check out tetherly-ios next to this repo to build it instead`);
+  }
+  const have = fs.existsSync(ipa) && createHash("sha256").update(fs.readFileSync(ipa)).digest("hex") === pin.ipa.sha256.toLowerCase();
+  if (have) {
+    console.log(`build-ios: Tetherly.ipa already matches the pinned release ${pin.tag || pin.version}`);
+    return;
+  }
+  console.log(`build-ios: downloading Tetherly.ipa ${pin.tag || pin.version}`);
+  await download(pin.ipa.url, pin.ipa.sha256, ipa);
+  await download(pin.stamp.url, pin.stamp.sha256, sidecar);
+  console.log(`build-ios: wrote ${ipa} (${(fs.statSync(ipa).size / 1048576).toFixed(1)} MB, pinned ${pin.tag || pin.version})`);
+}
+
+async function main() {
   const force = process.argv.includes("--force");
   if (process.env.TETHERLY_SKIP_IOS_BUILD === "1") {
     const has = fs.existsSync(ipa);
     console.warn(`build-ios: TETHERLY_SKIP_IOS_BUILD=1: the iPhone app is not built; ${has ? "the existing IPA is bundled as it is" : "there is no IPA to bundle"}`);
     return;
   }
-  if (!fs.existsSync(iosDir)) fail(`${iosDir} not found`);
+  if (force && process.argv.includes("--pinned")) fail("--force and --pinned do not go together");
+  if (process.argv.includes("--pinned") || !fs.existsSync(iosDir)) {
+    if (!process.argv.includes("--pinned")) console.log(`build-ios: no tetherly-ios checkout at ${iosDir}: using the release pinned in ios-pin.json`);
+    return fetchPinned();
+  }
   const current = hashSources(iosDir);
   const v = verdict(fs.existsSync(ipa), readStamp(sidecar), current);
   if (v === "fresh" && !force) {
@@ -227,7 +267,7 @@ function main() {
   const after = hashSources(iosDir);
   if (after !== current) {
     fs.rmSync(part, { force: true });
-    fail("ios-app changed while it was being built; run the build again");
+    fail("the iOS sources changed while they were being built; run the build again");
   }
   fs.renameSync(part, ipa);
   const stamp = { format: FORMAT, hash: current, bundle_version: bundleVersion(), built_at: now() };
@@ -236,5 +276,5 @@ function main() {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main();
+  await main();
 }

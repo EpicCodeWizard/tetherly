@@ -1,6 +1,5 @@
 //! Connectivity watcher: what the app tells the user about the cable, Bluetooth and the wireless
-//! link, and the automatic profile check. Contract: `app\docs\setup-architecture.md`, section
-//! "Connectivity watcher and prompts".
+//! link, and the automatic profile check.
 //!
 //! Strictly event driven. The evaluation runs on app open and on an OS-reported change (usbmux
 //! attach or detach, Bluetooth radio or connection status, IP interface or address change), with

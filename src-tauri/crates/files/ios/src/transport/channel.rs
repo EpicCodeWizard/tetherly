@@ -1,5 +1,5 @@
 //! The drive's pipe: a channel to the phone's `files` service through the data link
-//! (`datalink`, app/docs/datalink.md). The link alone picks cable, Wi-Fi or Bluetooth. A channel
+//! (`datalink`). The link alone picks cable, Wi-Fi or Bluetooth. A channel
 //! the link moves ends here; the backend then opens a new one through the link, once per move.
 //!
 //! Blocking calls run on the link's runtime with `block_on`, so call them from plain threads

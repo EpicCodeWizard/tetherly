@@ -9,8 +9,7 @@
 //!
 //! Entry points: [`probe`] (or [`start`] for a handle with cancel), [`revalidate`],
 //! [`revalidate_or_probe`], the profile API ([`profiles::ProfileStore`]) and [`reconnect::reconnect`].
-//! Firewall setup: [`setup`]. The contract is documented in `app\docs\setup-architecture.md`,
-//! sections "Network link (P2P) probe" and "Connection profiles and reconnect".
+//! Firewall setup: [`setup`].
 
 pub mod ble;
 pub mod coord;

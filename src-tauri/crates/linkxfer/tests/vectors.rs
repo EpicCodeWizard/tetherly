@@ -1,4 +1,4 @@
-//! Shared test vectors for the Swift twin (`ios-app/protocol/test-vectors/linkxfer/vectors.json`).
+//! Shared test vectors for the Swift twin (tetherly-ios `protocol/test-vectors/linkxfer/vectors.json`).
 //! `LINKXFER_WRITE_VECTORS=1 cargo test -p linkxfer --test vectors` rewrites the file; otherwise the
 //! test fails when the current output differs from the committed file (so the two languages cannot drift).
 
@@ -9,6 +9,9 @@ use linkxfer::measured::{from_measured, Measured};
 use linkxfer::plan::{build_plan, default_specs, PathCandidate};
 use linkxfer::wire::{self, Ack, Ctrl, LiveHdr, Offer, Packet, Sym, A_OFFER_SEEN, F_KEY, F_LIVE};
 use serde_json::{json, Value};
+use std::path::Path;
+
+mod common;
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
@@ -18,7 +21,7 @@ fn pattern(n: usize, mul_: usize) -> Vec<u8> {
     (0..n).map(|i| ((i * mul_ + i / 7) % 251) as u8).collect()
 }
 
-fn build() -> Value {
+fn build(vectors: &Path) -> Value {
     let mut muls = vec![];
     for (a, b) in [(2u8, 128u8), (0x57, 0x83), (255, 255), (1, 9), (0, 77), (29, 200)] {
         muls.push(json!([a, b, mul(a, b)]));
@@ -74,7 +77,7 @@ fn build() -> Value {
     }
 
     // the route model's output on the golden scenarios, for the Swift twin to match
-    let golden: Value = serde_json::from_str(&std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../ios-app/protocol/test-vectors/linkplan/golden.json")).unwrap()).unwrap();
+    let golden: Value = serde_json::from_str(&std::fs::read_to_string(vectors.join("linkplan/golden.json")).unwrap()).unwrap();
     let mut plans = vec![];
     for sc in golden["scenarios"].as_array().unwrap() {
         let cands: Vec<PathCandidate> = sc["paths"]
@@ -112,8 +115,9 @@ fn build() -> Value {
 
 #[test]
 fn vectors_match_the_committed_file() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../ios-app/protocol/test-vectors/linkxfer/vectors.json");
-    let now = build();
+    let Some(vectors) = common::vectors_dir() else { return };
+    let path = vectors.join("linkxfer/vectors.json");
+    let now = build(&vectors);
     if std::env::var("LINKXFER_WRITE_VECTORS").is_ok() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, serde_json::to_string_pretty(&now).unwrap() + "\n").unwrap();

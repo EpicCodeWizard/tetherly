@@ -1,5 +1,5 @@
-//! The one place that decides whether a feature may start, from the data link (`datalink` crate,
-//! `app\docs\datalink.md`): which transports are up, which is active, and the `availability` set.
+//! The one place that decides whether a feature may start, from the data link (`datalink`
+//! crate): which transports are up, which is active, and the `availability` set.
 //! Features never look at the cable, Bluetooth or bandwidth themselves; the host asks [`check`]
 //! at Start (before any `before_start` step) and every row carries the result.
 //!

@@ -5,6 +5,8 @@ use linkxfer::model::Class;
 use linkxfer::plan::{build_plan, default_specs, render, LinkPlan, PathCandidate};
 use serde_json::Value;
 
+mod common;
+
 fn plan_of(s: &Value) -> LinkPlan {
     let cands: Vec<PathCandidate> = s["paths"]
         .as_array()
@@ -18,14 +20,14 @@ fn plan_of(s: &Value) -> LinkPlan {
     build_plan(&cands, &default_specs(), None, 0.0)
 }
 
-fn golden() -> Value {
-    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../ios-app/protocol/test-vectors/linkplan/golden.json");
-    serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
+fn golden() -> Option<Value> {
+    let p = common::vectors_dir()?.join("linkplan/golden.json");
+    Some(serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap())
 }
 
 #[test]
 fn scenarios_pick_what_the_model_expects() {
-    let g = golden();
+    let Some(g) = golden() else { return };
     for s in g["scenarios"].as_array().unwrap() {
         let name = s["name"].as_str().unwrap();
         let plan = plan_of(s);
@@ -57,7 +59,7 @@ fn scenarios_pick_what_the_model_expects() {
 
 #[test]
 fn a_1_5_mbit_path_never_carries_the_50_mbit_camera_when_a_fast_path_exists() {
-    let g = golden();
+    let Some(g) = golden() else { return };
     for s in g["scenarios"].as_array().unwrap().iter().take(2) {
         let plan = plan_of(s);
         let v = plan.pick(Class::LiveVideo).unwrap();
@@ -68,7 +70,7 @@ fn a_1_5_mbit_path_never_carries_the_50_mbit_camera_when_a_fast_path_exists() {
 
 #[test]
 fn only_one_usable_path_is_used_through_the_model() {
-    let g = golden();
+    let Some(g) = golden() else { return };
     let s = &g["scenarios"][0];
     let m: Measured = serde_json::from_value(s["paths"][3]["m"].clone()).unwrap();
     let c = PathCandidate { key: "diff:webrtcu".into(), model: from_measured(&m), bulk_model: None, group: "wifi".into() };

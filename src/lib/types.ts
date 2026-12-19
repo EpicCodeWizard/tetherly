@@ -133,7 +133,7 @@ export interface ModalEvent {
   network_label: string;
 }
 
-// data link (src-tauri/crates/datalink, app/docs/datalink.md): the source of truth for what
+// data link (src-tauri/crates/datalink): the source of truth for what
 // reaches the phone
 export type LinkKind = "wired" | "wifi" | "bluetooth";
 export interface TransportId {

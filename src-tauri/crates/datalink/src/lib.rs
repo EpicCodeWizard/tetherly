@@ -1,6 +1,6 @@
 //! The general PC to phone data layer. Features ask [`Link::global`] for a channel to a named
 //! service; it rides the best transport that is up (wired, wifi or Bluetooth) and moves when that
-//! changes. Contract: `app/docs/datalink.md`.
+//! changes.
 //!
 //! Modules: [`wire`] (preamble and frames), [`transport`] (the [`Transport`] trait and the three
 //! kinds), [`session`] (control session, keepalive, channel mux), [`channel`], [`speed`] (the

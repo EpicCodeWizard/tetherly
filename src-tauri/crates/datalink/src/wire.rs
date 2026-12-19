@@ -1,4 +1,4 @@
-//! The wire format of `app/docs/datalink.md`: the preamble, the phone's one-byte answer and the
+//! The data link's wire format: the preamble, the phone's one-byte answer and the
 //! control frames. Same bytes on every transport.
 
 use serde::{Deserialize, Serialize};

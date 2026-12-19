@@ -1,6 +1,5 @@
 //! The coordination protocol over the USB link: newline-delimited JSON objects on the
-//! phone app's usbmux port 47130 (a plain TCP socket in tests). The contract text is in
-//! app\docs\setup-architecture.md, section "Network link (P2P) probe".
+//! phone app's usbmux port 47130 (a plain TCP socket in tests).
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

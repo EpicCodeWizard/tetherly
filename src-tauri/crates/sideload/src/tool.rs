@@ -3,14 +3,14 @@
 //!
 //! | Verb | Does |
 //! |---|---|
-//! | `make-ipa [--app <Tetherly.app>] [--ios <ios-app>] [--out <ipa>]` | Packs the xtool build into the IPA and writes `<ipa>.json` (the stamp) |
-//! | `stamp [--ios <ios-app>] [--ipa <ipa>]` | Writes the stamp of an IPA that was made elsewhere |
-//! | `hash [--ios <ios-app>]` | Logs the hash of the iOS sources |
-//! | `check [--ios <ios-app>] [--ipa <ipa>]` | Exit 0 when the IPA matches the sources |
+//! | `make-ipa [--app <Tetherly.app>] [--ios <tetherly-ios>] [--out <ipa>]` | Packs the xtool build into the IPA and writes `<ipa>.json` (the stamp) |
+//! | `stamp [--ios <tetherly-ios>] [--ipa <ipa>]` | Writes the stamp of an IPA that was made elsewhere |
+//! | `hash [--ios <tetherly-ios>]` | Logs the hash of the iOS sources |
+//! | `check [--ios <tetherly-ios>] [--ipa <ipa>]` | Exit 0 when the IPA matches the sources |
 //!
 //! The exe has no console: every result line goes to `sideload.log` and the exit code is 0 (ok),
-//! 1 (failed) or 2 (bad options). Defaults point into the source tree and only work in a
-//! developer build.
+//! 1 (failed) or 2 (bad options). Defaults point into the source tree (the iOS sources in
+//! `TETHERLY_IOS_DIR` or `../tetherly-ios`) and only work in a developer build.
 
 use crate::ipa;
 use std::path::PathBuf;
@@ -19,8 +19,9 @@ fn flag(args: &[String], name: &str) -> Option<PathBuf> {
     args.windows(2).find(|w| w[0] == name).map(|w| PathBuf::from(&w[1]))
 }
 
+/// The desktop repo's root.
 fn tree() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("..").join("..")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("..")
 }
 
 pub fn run(args: &[String]) -> i32 {
@@ -30,8 +31,8 @@ pub fn run(args: &[String]) -> i32 {
         say("usage: --tool sideload make-ipa|stamp|hash|check".into());
         return 2;
     };
-    let ios = flag(rest, "--ios").unwrap_or_else(|| tree().join("ios-app"));
-    let ipa_path = flag(rest, "--ipa").or_else(|| flag(rest, "--out")).unwrap_or_else(|| tree().join("app").join("src-tauri").join("resources").join("ios").join("Tetherly.ipa"));
+    let ios = flag(rest, "--ios").unwrap_or_else(|| ipa_stamp::ios_root(&tree()));
+    let ipa_path = flag(rest, "--ipa").or_else(|| flag(rest, "--out")).unwrap_or_else(|| tree().join("src-tauri").join("resources").join("ios").join("Tetherly.ipa"));
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     let result: Result<String, String> = match verb.as_str() {
         "make-ipa" => {

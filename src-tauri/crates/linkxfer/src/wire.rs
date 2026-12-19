@@ -1,6 +1,5 @@
-//! LXF1 datagram wire format (big endian). The spec with byte layouts is in
-//! `app/docs/setup-architecture.md`, section "Route model and transport"; the Swift twin is
-//! `LinkXferWire.swift`; shared vectors are in `ios-app/protocol/test-vectors/linkxfer`.
+//! LXF1 datagram wire format (big endian). The Swift twin is `LinkXferWire.swift` in tetherly-ios;
+//! shared vectors are in tetherly-ios' `protocol/test-vectors/linkxfer`.
 
 pub const VER: u8 = 1;
 pub const T_SYM: u8 = 1;

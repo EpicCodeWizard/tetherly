@@ -5,8 +5,6 @@
 //! Every call is async and cancellable (a `CancellationToken`), takes a progress sink that gets
 //! [`Progress`] events (the same pattern as `linkprobe`: serde, tagged by `kind`, with the log line
 //! of each event in `log_line`) and writes `%LOCALAPPDATA%\Tetherly\logs\sideload.log`.
-//! The documentation, outcomes and suggested UI text are in `app\docs\setup-architecture.md`,
-//! section "Installing the iPhone app (sideload)".
 //!
 //! | Call | Does |
 //! |---|---|

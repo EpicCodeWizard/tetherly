@@ -10,8 +10,7 @@
 //!   scheme for that class; the result is a [`LinkPlan`]. There are no cutoffs: a lossy or slow
 //!   path loses on its expected value, and can still win a class where its numbers fit (a low
 //!   rate class on a path whose tail is short, bulk on a fast path with random loss that FEC and
-//!   selective repeat repair). The math is in `app/docs/setup-architecture.md`, "Route model and
-//!   transport".
+//!   selective repeat repair).
 //!
 //! `chosen` (the control link the profile stores and reconnects with) is the best Message path that
 //! is reliable, else the best Message path; `media` is the live video path when it is not `chosen`.

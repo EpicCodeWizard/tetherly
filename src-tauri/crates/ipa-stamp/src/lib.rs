@@ -18,9 +18,11 @@ use std::path::{Path, PathBuf};
 pub const FORMAT: u32 = 1;
 pub const SIDECAR: &str = "Tetherly.ipa.json";
 pub const ALLOW_ENV: &str = "TETHERLY_ALLOW_STALE_IPA";
-/// Set for `app/scripts/build-ios.mjs` (tauri's beforeBuildCommand): no iOS build, the IPA that is
+/// Set for `scripts/build-ios.mjs` (tauri's beforeBuildCommand): no iOS build, the IPA that is
 /// there is bundled with a warning, like [`ALLOW_ENV`].
 pub const SKIP_ENV: &str = "TETHERLY_SKIP_IOS_BUILD";
+/// Names the tetherly-ios checkout; without it, [`ios_root`] uses a sibling of the desktop repo.
+pub const IOS_DIR_ENV: &str = "TETHERLY_IOS_DIR";
 const ROOT_FILES: &[&str] = &["Package.swift", "xtool.yml", "Info.plist", "Share-Info.plist"];
 const ROOT_DIRS: &[&str] = &["Sources", "Resources"];
 const SKIP_DIRS: &[&str] = &[".build", ".git", "xtool", ".swiftpm"];
@@ -154,9 +156,9 @@ pub fn problem(v: &Verdict) -> Option<String> {
     let short = |h: &str| h[..12.min(h.len())].to_string();
     match v {
         Verdict::Fresh(_) => None,
-        Verdict::Missing => Some("resources/ios/Tetherly.ipa is missing. `pnpm tauri build` builds it (app/scripts/build-ios.mjs, xtool in WSL); run `pnpm build:ios` in app/ to build it alone.".into()),
-        Verdict::Unstamped(e) => Some(format!("resources/ios/Tetherly.ipa has no readable stamp ({e}). Run `pnpm build:ios --force` in app/.")),
-        Verdict::Stale { stamped, current } => Some(format!("resources/ios/Tetherly.ipa is stale: built from iOS sources {}, but ios-app is now {}. Run `pnpm build:ios` in app/.", short(stamped), short(current))),
+        Verdict::Missing => Some("resources/ios/Tetherly.ipa is missing. `pnpm tauri build` builds it (scripts/build-ios.mjs); run `pnpm build:ios` to build it alone.".into()),
+        Verdict::Unstamped(e) => Some(format!("resources/ios/Tetherly.ipa has no readable stamp ({e}). Run `pnpm build:ios --force`.")),
+        Verdict::Stale { stamped, current } => Some(format!("resources/ios/Tetherly.ipa is stale: built from iOS sources {}, but the tetherly-ios sources are now {}. Run `pnpm build:ios`.", short(stamped), short(current))),
     }
 }
 
@@ -310,5 +312,14 @@ mod tests {
         write_stamp(&a, &ipa, "1.0", "2026-11-14T00:00:00Z").unwrap();
         assert!(place_copy(&ipa, &dir).unwrap());
         assert_eq!(std::fs::read(dir.join("Tetherly.ipa")).unwrap(), b"zip2");
+    }
+}
+
+/// The iOS sources for a desktop checkout at `repo_root`: `TETHERLY_IOS_DIR`, else
+/// `<repo_root>/../tetherly-ios`.
+pub fn ios_root(repo_root: &Path) -> PathBuf {
+    match std::env::var_os(IOS_DIR_ENV) {
+        Some(d) => PathBuf::from(d),
+        None => repo_root.join("..").join("tetherly-ios"),
     }
 }

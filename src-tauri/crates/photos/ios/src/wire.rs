@@ -1,5 +1,5 @@
 //! Frame: type u8, length u32 BE, payload. Type 1 is one JSON object, type 2 raw bytes that
-//! belong to the JSON message before it. Same as `ios-app/Sources/PhotosWire`.
+//! belong to the JSON message before it. Same as `Sources/PhotosWire` in tetherly-ios.
 
 use serde_json::Value;
 use std::io;

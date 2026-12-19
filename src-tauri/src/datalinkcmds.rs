@@ -1,5 +1,4 @@
-//! Tauri commands and the event for the data link (`datalink` crate, contract in
-//! `app\docs\datalink.md`). The onboarding UI is the owner's; these are what it calls.
+//! Tauri commands and the event for the data link (`datalink` crate). The onboarding UI is the owner's; these are what it calls.
 //!
 //! Commands: `datalink_connect {transport: "wired" | "bluetooth"}` and `datalink_status`, both
 //! returning `datalink::Status`, and `datalink_probe` (the manual probe: every wifi method and

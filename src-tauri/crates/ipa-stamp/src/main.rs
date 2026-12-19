@@ -1,7 +1,7 @@
 //! `ipa-stamp hash <ios-root>` prints the source hash.
 //! `ipa-stamp write <ios-root> <ipa> [bundle-version]` writes `<ipa>.json`.
 //! `ipa-stamp check <ios-root> <ipa>` exits 0 when fresh, 1 when missing, unstamped or stale.
-//! CI: `cargo run -p ipa-stamp -- write ios-app app/src-tauri/resources/ios/Tetherly.ipa 1.0`.
+//! CI (tetherly-ios): `ipa-stamp write . Tetherly.ipa 1.0`.
 //! A build and CI tool: it is not part of tetherly.exe and never shipped.
 
 use ipa_stamp::*;

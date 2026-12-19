@@ -1,7 +1,6 @@
 //! Connectivity watcher (Windows side): the OS event sources, the checks behind the three facts,
 //! the automatic profile check, and the Tauri commands and events. The logic and the decision
-//! table are in `linkprobe::watch`; the contract is in `app\docs\setup-architecture.md`, section
-//! "Connectivity watcher and prompts".
+//! table are in `linkprobe::watch`.
 //!
 //! Event sources: usbmux `Listen` (attach and detach), the Bluetooth radio's `StateChanged`, the
 //! paired iPhone's `ConnectionStatusChanged` and the Tetherly advertisement, and IP Helper

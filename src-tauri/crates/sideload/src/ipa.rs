@@ -3,7 +3,7 @@
 //! The IPA is the unsigned (or ad hoc signed) `Payload/Tetherly.app` that `xtool` builds, with its
 //! extension in `PlugIns`. Impactor re-signs every bundle with the user's own certificate, so the
 //! bundled file needs no signature. Bundle ids are never changed here: they are read from the
-//! IPA's own Info.plists, which come from `ios-app\xtool.yml`.
+//! IPA's own Info.plists, which come from tetherly-ios' `xtool.yml`.
 
 use crate::config::{SideloadConfig, BUNDLED_IPA};
 use std::io::{Read, Seek, Write};
@@ -288,12 +288,15 @@ mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
 
-    /// The bundle ids in `ios-app\xtool.yml` are the ones a build of the app carries; this fails
+    /// The bundle ids in tetherly-ios' `xtool.yml` are the ones a build of the app carries; this fails
     /// when someone changes them there, because the sideload record keys and the docs mention them.
     #[test]
     fn ios_config_bundle_ids_are_the_expected_two() {
-        let yml = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../ios-app/xtool.yml");
-        let Ok(text) = std::fs::read_to_string(&yml) else { return }; // not in a source checkout
+        let yml = ipa_stamp::ios_root(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")).join("xtool.yml");
+        let Ok(text) = std::fs::read_to_string(&yml) else {
+            eprintln!("skipped: no tetherly-ios checkout at {} (set TETHERLY_IOS_DIR)", yml.display());
+            return;
+        };
         let ids: Vec<&str> = text.lines().filter_map(|l| l.trim().trim_start_matches("- ").strip_prefix("bundleID:")).map(str::trim).collect();
         assert_eq!(ids, vec!["com.epiccodewizard.clipbridge.dev", "com.epiccodewizard.clipbridge.dev.share"]);
     }

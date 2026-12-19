@@ -1,4 +1,4 @@
-//! The "photos" service of the Tetherly iPhone app (`ios-app/Sources/PhotosFeature`), spoken over
+//! The "photos" service of the Tetherly iPhone app (`Sources/PhotosFeature` in tetherly-ios), spoken over
 //! the data link. [`wire`] is the framing, [`rpc`] a request/reply connection over one channel.
 //!
 //! Channels and ops (JSON `op` from the PC, `t` from the phone, `rid` pairs them):

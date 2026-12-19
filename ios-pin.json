@@ -1,0 +1,12 @@
+{
+  "repo": "EpicCodeWizard/tetherly-ios",
+  "tag": "v0.1.0",
+  "ipa": {
+    "url": "https://github.com/EpicCodeWizard/tetherly-ios/releases/download/v0.1.0/Tetherly.ipa",
+    "sha256": ""
+  },
+  "stamp": {
+    "url": "https://github.com/EpicCodeWizard/tetherly-ios/releases/download/v0.1.0/Tetherly.ipa.json",
+    "sha256": ""
+  }
+}
