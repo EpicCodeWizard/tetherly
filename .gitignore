@@ -7,6 +7,67 @@ dist/
 *.log
 *.pdb
 
+# prebuilt binaries: CI builds them from source or fetches a pinned upstream release
+*.dll
+*.lib
+*.exe
+*.sys
+*.a
+*.so
+*.dylib
+*.obj
+*.o
+*.msi
+*.cab
+*.cat
+*.ipa
+*.zip
+*.7z
+
+# third-party sources fetched by scripts/fetch-deps.sh
+/src-tauri/crates/microphone/ios/opus/
+/src-tauri/crates/*/windows/native/ds_filter/third_party/baseclasses/
+/src-tauri/crates/airplay/windows/third_party/playfair/
+/src-tauri/crates/sideload/vendor/
+
+# native build trees and fetched upstream sources
+**/native/**/build/
+**/cmake-build*/
+**/CMakeFiles/
+**/CMakeCache.txt
+**/third_party/ffmpeg/
+**/third_party/ffmpeg-build/
+**/third_party/jpeg-build/
+**/third_party/libjpeg-turbo/
+**/third_party/libde265/
+**/third_party/libde265-build/
+**/third_party/.jpeg-obj/
+/src-tauri/crates/image-utils/native/vips/
+/src-tauri/crates/image-utils/native/download/
+/src-tauri/crates/image-utils/native/fpnge/
+/src-tauri/crates/image-utils/native/libheif/
+/src-tauri/crates/image-utils/native/libde265/
+/src-tauri/crates/image-utils/native/out/
+/src-tauri/crates/image-utils/native/imaging/
+/src-tauri/crates/files/windows/third_party/winfsp/
+/src-tauri/crates/screen-mirror/windows/third_party/libusb-win32-1.4.0.2/
+/src-tauri/crates/microphone/windows/native/cpp_ref/
+/src-tauri/resources/ios/*.ipa
+/src-tauri/resources/ios/*.ipa.json
+
+# runtime caches and state written next to the crates during development
+/src-tauri/crates/screen-mirror/windows/tools/driver/
+/src-tauri/crates/notifications/windows/app-icons.json
+/src-tauri/crates/notifications/windows/icons/
+**/wsl/
+
+# licensed fonts kept out of the repo (the UI falls back to Segoe UI)
+/fonts/
+/src/assets/fonts/sf-pro/
+
+# a tetherly-ios checkout placed inside this one (CI does this)
+/tetherly-ios/
+
 # hidden files, except the ones the build needs
 .*
 !.gitignore
@@ -15,19 +76,13 @@ dist/
 !.cargo/
 !.github/
 
-# notes
+# local notes and assistant files: README.md is the only tracked Markdown
 *.md
 !README.md
-!LICENSE.md
-!CHANGELOG.md
-!CONTRIBUTING.md
-!SECURITY.md
-!**/third_party/**/*.md
-
-# old crates kept only for reference during the restructure, and all local notes
-src-tauri/crates/_old/
+CLAUDE.md
+.claude/
 docs/
-# WSL helper tools (device-status's usbip/WSL scripts), local only
-**/wsl/
-/src-tauri/resources/ios/*.ipa
-/src-tauri/resources/ios/*.ipa.json
+src-tauri/crates/_old/
+
+# crash dumps from msys tools
+*.stackdump
