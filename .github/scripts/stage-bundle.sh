@@ -31,10 +31,6 @@ opt  "$rel/resources" "$bin/resources" "build.rs copies it"
 opt  "$rel/third_party" "$bin/third_party" "build.rs copies it"
 opt  "$rel/imaging" "$bin/imaging" "x64 only: cbpng build, see image-utils/native/build.bat"
 
-# the iPhone app the sideload step installs: <exe folder>\ios\Tetherly.ipa
-need "$repo/src-tauri/resources/ios/Tetherly.ipa" "$bin/ios/Tetherly.ipa"
-need "$repo/src-tauri/resources/ios/Tetherly.ipa.json" "$bin/ios/Tetherly.ipa.json"
-
 # libusb-win32 libusb0.dll: upstream binary, pinned by the workflow (LIBUSB_DIR)
 libusb_dir=${LIBUSB_DIR:?LIBUSB_DIR must point at the upstream libusb-win32 bin/ folder}
 case "$arch" in

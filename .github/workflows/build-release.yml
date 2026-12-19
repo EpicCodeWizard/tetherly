@@ -1,7 +1,7 @@
 name: 'build'
 
-# Windows x64 and x86 builds of Tetherly with the iPhone app pinned in ios-pin.json, published as
-# a GitHub release. Nothing prebuilt comes from the repo: native parts are built here from source
+# Windows x64 and x86 builds of Tetherly, published as a GitHub release. The iPhone app is not
+# bundled: it comes from TestFlight. Nothing prebuilt comes from the repo: native parts are built here from source
 # or fetched from a pinned upstream release (.github/scripts/fetch-verified.sh).
 
 on:
@@ -45,7 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: read the version and the pinned iPhone app
+      - name: read the version and the pinned iOS sources
         id: v
         run: |
           pkg=$(node -p "require('./package.json').version")
@@ -91,7 +91,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # the iOS sources at the pinned tag: the protocol test vectors, and the IPA stamp check
+      # the iOS sources at the tag in ios-pin.json: the protocol test vectors and libopus
       - uses: actions/checkout@v4
         with:
           repository: EpicCodeWizard/tetherly-ios
@@ -115,9 +115,6 @@ jobs:
 
       - name: install frontend dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: download the pinned iPhone app (SHA-256 checked)
-        run: node scripts/build-ios.mjs --pinned
 
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -259,11 +256,6 @@ jobs:
           workspaces: src-tauri
           key: ${{ matrix.target }}
 
-      - name: the IPA matches the pinned iOS sources
-        shell: bash
-        working-directory: src-tauri
-        run: cargo run --locked --quiet -p ipa-stamp -- check "$TETHERLY_IOS_DIR" resources/ios/Tetherly.ipa
-
       - name: workspace build (dist profile)
         shell: bash
         working-directory: src-tauri
@@ -368,7 +360,7 @@ jobs:
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Tetherly v${VERSION}" \
-              --notes "See the assets to download this version and install. The iPhone app inside is tetherly-ios $(jq -r .tag ios-pin.json)."
+              --notes "Download the installer below. The iPhone app is on TestFlight: see the README."
           fi
           gh release upload "$TAG" bundles/* --clobber
 
