@@ -425,6 +425,21 @@ impl ProfileStore {
         })
     }
 
+    /// The phone was removed from this PC: every profile (each holds that phone's link, tokens and
+    /// keys) goes, and an old `link.json` with it so it is not migrated back. The global transport
+    /// setting stays. Returns how many profiles there were.
+    pub fn forget_all(&self) -> Result<usize, String> {
+        if let Some(l) = &self.legacy {
+            let _ = std::fs::remove_file(l);
+        }
+        self.modify(|f| {
+            let n = f.profiles.len();
+            f.profiles.clear();
+            f.active = None;
+            Ok(n)
+        })
+    }
+
     // ------------------------------------------------------------------ the API the app binds
 
     pub fn summaries(&self) -> Vec<ProfileSummary> {
@@ -518,6 +533,11 @@ pub fn delete_profile(id: &str) -> Result<(), String> {
 
 pub fn set_active(id: &str) -> Result<ProfileSummary, String> {
     ProfileStore::system().set_active(id).map(|p| p.summary(true))
+}
+
+/// See [`ProfileStore::forget_all`].
+pub fn forget_all() -> Result<usize, String> {
+    ProfileStore::system().forget_all()
 }
 
 #[cfg(test)]
@@ -615,6 +635,25 @@ mod tests {
         again.delete(&q.id).unwrap();
         assert_eq!(again.active_id(), Some(p.id.clone()), "the active profile falls back to another one");
         assert!(again.delete(&q.id).is_err());
+        let _ = std::fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn forget_all_drops_every_profile_and_keeps_the_transport_setting() {
+        let d = tmp("forget");
+        let s = store_in(&d, key(Some("{A}"), None, None, "x"));
+        s.upsert(profile("Home", key(Some("{A}"), None, None, "Home"), 10), true).unwrap();
+        s.upsert(profile("Work", key(Some("{B}"), None, None, "Work"), 20), false).unwrap();
+        let t = TransportChoice::Wired;
+        s.set_default_transport(t).unwrap();
+        std::fs::write(d.join("link.json"), b"{}").unwrap();
+        assert_eq!(s.forget_all().unwrap(), 2);
+        let again = store_in(&d, key(Some("{A}"), None, None, "x"));
+        assert!(again.profiles().is_empty());
+        assert_eq!(again.active_id(), None);
+        assert_eq!(again.default_transport(), t);
+        assert!(!d.join("link.json").exists(), "the old link is not migrated back");
+        assert!(!std::fs::read_to_string(d.join("profiles.json")).unwrap().contains("a2V5"), "no key left");
         let _ = std::fs::remove_dir_all(d);
     }
 

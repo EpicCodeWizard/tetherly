@@ -1,5 +1,6 @@
-//! The speed test of one transport's real data path: service `_speed`, PC to phone for 2 s, then
-//! phone to PC for 2 s, both counted by the receiver. The slower direction is the transport's rank.
+//! The speed test of one transport's real data path (the cable, a Wi-Fi method or Bluetooth): 5 s
+//! in all, nothing before or after it. Service `_speed`, PC to phone for 2.5 s, then phone to PC
+//! for 2.5 s, both counted by the receiver. The slower direction is the transport's rank.
 
 use crate::session::Session;
 use crate::wire::{self, Priority, Speed, SpeedDir};
@@ -8,7 +9,22 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-pub const PHASE: Duration = Duration::from_secs(2);
+/// One direction's window; the phone counts the upload over the same window (older phone builds
+/// count 2 s, which only shortens the test).
+pub const PHASE: Duration = Duration::from_millis(2500);
+/// On a slow link (Bluetooth) the upload keeps at most this much queued ahead of the carrier, so
+/// the test measures the link without flooding it: a ping or another channel's data never waits
+/// behind seconds of test data. The carrier's own window comes on top (a few chunks).
+pub const LOW_INFLIGHT: usize = 8 * 1024;
+
+/// The upload's write size and how much it may keep queued, by link class.
+pub fn up_pacing(class: crate::Class) -> (usize, Option<usize>) {
+    match class {
+        crate::Class::High => (64 * 1024, None),
+        crate::Class::Low => (wire::MAX_FRAME_LOW, Some(LOW_INFLIGHT)),
+    }
+}
+
 /// How long either phase may take before the test gives up (a slow start, a lost report).
 const PHASE_LIMIT: Duration = Duration::from_secs(6);
 
@@ -27,13 +43,19 @@ fn mbps(bytes: u64, ms: u64) -> f64 {
 pub async fn run(s: &Arc<Session>) -> Result<SpeedResult, String> {
     let (mut ch, rx) = s.open(wire::SPEED_SERVICE, Priority::Bulk, true).await.map_err(|e| e.to_string())?;
     let mut rx = rx.ok_or("no speed reports")?;
-    // up: send until the phone reports what it took in its 2 s window
-    let block = vec![0x5Au8; 64 * 1024];
+    // up: send until the phone reports what it took in its window
+    let (size, cap) = up_pacing(s.tid.kind.class());
+    let block = vec![0x5Au8; size];
     let up = {
         let send = async {
             loop {
                 if ch.write_all(&block).await.is_err() {
                     std::future::pending::<()>().await;
+                }
+                if let Some(cap) = cap {
+                    while s.queued() > cap {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
                 }
             }
         };
@@ -51,7 +73,7 @@ pub async fn run(s: &Arc<Session>) -> Result<SpeedResult, String> {
             _ = send => unreachable!(),
         }
     };
-    // down: count 2 s from the first byte the phone sends
+    // down: count one window from the first byte the phone sends
     let mut buf = vec![0u8; 64 * 1024];
     let deadline = Instant::now() + PHASE_LIMIT;
     let mut first: Option<Instant> = None;
@@ -78,4 +100,18 @@ pub async fn run(s: &Arc<Session>) -> Result<SpeedResult, String> {
         return Err("the phone sent nothing in the download phase".into());
     }
     Ok(SpeedResult { up_mbps: u, down_mbps: d, mbps: u.min(d) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slow_link_is_not_flooded() {
+        let (size, cap) = up_pacing(crate::Class::Low);
+        assert!(size <= wire::MAX_FRAME_LOW);
+        // about half a second of Bluetooth at its usual 15 KB/s
+        assert!(cap.is_some_and(|c| c <= 8 * 1024));
+        assert_eq!(up_pacing(crate::Class::High).1, None);
+    }
 }

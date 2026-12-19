@@ -449,6 +449,10 @@ pub enum Trigger {
     /// The phone app started or stopped answering on the cable: the cable fact and the wireless
     /// link (the phone answers its saved links only while the app runs) can both have changed.
     PhoneApp,
+    /// The data link brought a link up, lost it, failed one or ended a workflow: it is the
+    /// source of truth for what reaches the phone, so every fact is re-checked against it (no
+    /// automatic check: the data link's own Wi-Fi workflow does that job).
+    DataLink,
 }
 
 impl Trigger {
@@ -459,6 +463,7 @@ impl Trigger {
             Trigger::Usb => Scope { wired: true, ..Scope::default() },
             Trigger::Bluetooth => Scope { bluetooth: true, ..Scope::default() },
             Trigger::Network => Scope { wifi: true, ..Scope::default() },
+            Trigger::DataLink => Scope { wired: true, bluetooth: true, wifi: true, auto: false },
             Trigger::PhoneApp => Scope { wired: true, wifi: true, ..Scope::default() },
         }
     }
@@ -471,6 +476,7 @@ impl Trigger {
             Trigger::Network => "network",
             Trigger::JobEnded => "profile job ended",
             Trigger::PhoneApp => "phone app",
+            Trigger::DataLink => "data link",
         }
     }
 }

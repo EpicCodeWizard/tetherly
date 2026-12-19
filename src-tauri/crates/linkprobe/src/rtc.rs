@@ -136,6 +136,24 @@ pub async fn offer(eng: Arc<Engine>, set: Set, opts: &RtcOpts) -> Result<(Rtc, S
     Ok((Rtc { pc }, sdp))
 }
 
+/// How long a webrtc test waits for its session: the offer and the answer come in `rtc`
+/// messages after the blobs, once gathered, so the test's turn may come first.
+pub const SESSION_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
+/// Waits until `slot` holds a session (true) or [`SESSION_WAIT`] passed or `cancel` fired.
+pub async fn wait_session(slot: &tokio::sync::Mutex<Option<Rtc>>, cancel: &tokio_util::sync::CancellationToken) -> bool {
+    let until = tokio::time::Instant::now() + SESSION_WAIT;
+    loop {
+        if slot.lock().await.is_some() {
+            return true;
+        }
+        if tokio::time::Instant::now() >= until || cancel.is_cancelled() {
+            return false;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+}
+
 pub async fn set_answer(rtc: &Rtc, sdp: &str) -> Result<(), String> {
     let a = RTCSessionDescription::answer(sdp.to_string()).map_err(|e| e.to_string())?;
     rtc.pc.set_remote_description(a).await.map_err(|e| e.to_string())

@@ -29,7 +29,8 @@ use tokio_util::sync::CancellationToken;
 struct PhoneState {
     results: BTreeMap<MethodId, (Option<PhoneDir>, Option<PhoneDir>)>,
     metrics: HashMap<MethodId, Measured>,
-    done: bool,
+    /// How many `done` messages the phone sent (one per run).
+    done: usize,
 }
 
 struct Shared {
@@ -128,11 +129,11 @@ pub async fn connect_typed(t: &Transport) -> Result<tokio::net::TcpStream, Conne
             use usb::usbmux::KeyOrder;
             let c = UsbmuxClient::new(None, ident("Tetherly", KeyOrder::TypeFirst, Layout::Compact), Duration::from_secs(5));
             let devs = c.list_devices().await.map_err(|e| match &e {
-                // nothing answers on 127.0.0.1:27015: Apple Devices is not installed or not running
+                // nothing answers on csmuxd's port: no phone on Tetherly's driver yet
                 usb::usbmux::aio::UsbmuxError::Io(io) if io.kind() == std::io::ErrorKind::ConnectionRefused => {
-                    ConnectError::ServiceMissing("Apple Mobile Device Service is not running: install Apple Devices to use the cable".into())
+                    ConnectError::ServiceMissing("The cable service (csmuxd) is not running: plug the iPhone in and accept the driver prompt".into())
                 }
-                _ => ConnectError::NoPhone(format!("Apple Mobile Device Service: {e}")),
+                _ => ConnectError::NoPhone(format!("csmuxd: {e}")),
             })?;
             let dev = match device_id {
                 Some(id) => devs.iter().find(|d| d.device_id == *id),
@@ -175,6 +176,8 @@ pub enum OpenError {
     PhoneLocked(String),
     /// The phone is on the cable but does not trust this PC.
     NotTrusted(String),
+    /// The supplied coordination stream ([`ProbeOpts::coord`]) could not be opened.
+    NoLink(String),
 }
 
 impl OpenError {
@@ -185,7 +188,8 @@ impl OpenError {
             | OpenError::NoBluetooth(m)
             | OpenError::ServiceMissing(m)
             | OpenError::PhoneLocked(m)
-            | OpenError::NotTrusted(m) => m.clone(),
+            | OpenError::NotTrusted(m)
+            | OpenError::NoLink(m) => m.clone(),
             OpenError::Neither { cable, bluetooth } => format!("no cable and Bluetooth not reachable (cable: {cable}; Bluetooth: {bluetooth})"),
         }
     }
@@ -206,6 +210,9 @@ async fn open_ble(opts: &ProbeOpts) -> Result<Stream, String> {
 /// Opens the control channel on the transport `opts.choice` allows. Auto tries Bluetooth first
 /// (when a connector is set) and falls back to the cable.
 pub async fn open(opts: &ProbeOpts) -> Result<(Stream, UsedTransport), OpenError> {
+    if let Some(c) = &opts.coord {
+        return c.open().await.map(|s| (s, UsedTransport::DataLink)).map_err(OpenError::NoLink);
+    }
     match opts.choice {
         TransportChoice::Wired => open_cable(&opts.transport).await.map(|s| (s, UsedTransport::Cable)).map_err(wired_err),
         TransportChoice::Bluetooth => open_ble(opts).await.map(|s| (s, UsedTransport::Bluetooth)).map_err(OpenError::NoBluetooth),
@@ -256,7 +263,8 @@ fn phase(p: &ProgressFn, ph: Phase, msg: impl Into<String>) {
 }
 
 /// Every engine event: to the phone as `result`, to the UI as progress, server metrics kept.
-fn spawn_pump<S>(mut rx: mpsc::UnboundedReceiver<Event>, conn: Arc<Conn<S>>, progress: ProgressFn, side: &'static str, log: Arc<Mutex<Vec<String>>>)
+/// Each method the PC's own test reached the phone with goes to `works` the moment it does.
+fn spawn_pump<S>(mut rx: mpsc::UnboundedReceiver<Event>, conn: Arc<Conn<S>>, progress: ProgressFn, side: &'static str, log: Arc<Mutex<Vec<String>>>, works: mpsc::UnboundedSender<MethodId>)
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
@@ -279,8 +287,13 @@ where
                         relay: (status == Status::Relay).then_some(true),
                     };
                     let _ = conn.send(&m).await;
+                    // either direction: a method the phone reached the PC with is tried too
+                    if status == Status::Ok {
+                        let _ = works.send(id.clone());
+                    }
                     emit(&progress, Progress::Method { side: side.into(), set: id.set, method: id.name, dir, status, detail, iface });
                 }
+                Event::Attempt { id, state } => emit(&progress, Progress::Attempt { set: id.set, method: id.name, state }),
                 Event::Log(s) => {
                     log.lock().unwrap().push(s.clone());
                     emit(&progress, Progress::Log { line: s });
@@ -294,18 +307,30 @@ fn phone_dir(ok: bool, relay: Option<bool>, detail: String, iface: Option<String
     PhoneDir { ok, relay: relay.unwrap_or(false), detail, iface }
 }
 
-/// Reads the phone's messages: results and metrics land in `shared`, the rest in the channel.
-fn spawn_reader<S>(conn: Arc<Conn<S>>, shared: Arc<Shared>, progress: ProgressFn) -> mpsc::UnboundedReceiver<Msg>
+/// What the coordination runs over, for messages ("the phone closed {this}").
+fn carrier_text(via: UsedTransport) -> &'static str {
+    match via {
+        UsedTransport::Cable => "the USB link",
+        UsedTransport::Bluetooth => "the Bluetooth link",
+        UsedTransport::DataLink => "the probe channel",
+    }
+}
+
+/// Reads the phone's messages: results and metrics land in `shared`, blobs and WebRTC offers in
+/// the second channel (they come any time during the run, and a wait for an ack must not eat
+/// them), the rest in the first.
+fn spawn_reader<S>(conn: Arc<Conn<S>>, shared: Arc<Shared>, progress: ProgressFn, via: UsedTransport) -> (mpsc::UnboundedReceiver<Msg>, mpsc::UnboundedReceiver<Msg>)
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
     let (tx, rx) = mpsc::unbounded_channel();
+    let (xtx, xrx) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         loop {
             let m = match conn.recv().await {
                 Ok(Some(m)) => m,
                 _ => {
-                    let _ = tx.send(Msg::Error { msg: "the phone closed the USB link".into() });
+                    let _ = tx.send(Msg::Error { msg: format!("the phone closed {}", carrier_text(via)) });
                     shared.notify.notify_waiters();
                     break;
                 }
@@ -345,8 +370,11 @@ where
                     }
                 }
                 Msg::Done { .. } => {
-                    shared.phone.lock().unwrap().done = true;
+                    shared.phone.lock().unwrap().done += 1;
                     shared.notify.notify_waiters();
+                }
+                m @ (Msg::Blob { .. } | Msg::Rtc { .. }) => {
+                    let _ = xtx.send(m);
                 }
                 other => {
                     let _ = tx.send(other);
@@ -354,7 +382,7 @@ where
             }
         }
     });
-    rx
+    (rx, xrx)
 }
 
 /// Older phone builds may leave out `set`: a name that exists in one set only is unambiguous;
@@ -374,7 +402,7 @@ async fn wait_msg<F: Fn(&Msg) -> bool>(rx: &mut mpsc::UnboundedReceiver<Msg>, t:
     loop {
         match tokio::time::timeout_at(end, rx.recv()).await {
             Err(_) => return Err("the phone did not answer in time".into()),
-            Ok(None) => return Err("the USB link closed".into()),
+            Ok(None) => return Err("the coordination channel closed".into()),
             Ok(Some(Msg::Error { msg })) => return Err(msg),
             Ok(Some(m)) if f(&m) => return Ok(m),
             Ok(Some(_)) => {}
@@ -388,7 +416,7 @@ struct PcSide {
 }
 
 /// The whole PC flow on an open coordination stream.
-pub async fn run<S>(opts: ProbeOpts, stream: S, progress: ProgressFn, cancel: CancellationToken) -> ProbeReport
+pub async fn run<S>(opts: ProbeOpts, stream: S, via: UsedTransport, progress: ProgressFn, cancel: CancellationToken) -> ProbeReport
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
 {
@@ -397,12 +425,16 @@ where
     let shared = Arc::new(Shared { phone: Mutex::default(), notify: Notify::new() });
     let (etx, erx) = mpsc::unbounded_channel();
     let eng_cancel = cancel.child_token();
+    // a run dropped mid-way (superseded by a newer one) still stops its listeners and mDNS
+    // advertisement: left running they answered the next run's tests with this run's token
+    let _stop = eng_cancel.clone().drop_guard();
     let eng = Engine::new(Role::Pc, None, etx, eng_cancel.clone());
     let log = Arc::new(Mutex::new(Vec::new()));
-    spawn_pump(erx, conn.clone(), progress.clone(), "pc", log.clone());
-    let msgs = spawn_reader(conn.clone(), shared.clone(), progress.clone());
+    let (wtx, wrx) = mpsc::unbounded_channel();
+    spawn_pump(erx, conn.clone(), progress.clone(), "pc", log.clone(), wtx);
+    let (msgs, xmsgs) = spawn_reader(conn.clone(), shared.clone(), progress.clone(), via);
     let mut side: Option<PcSide> = None;
-    let flow = flow(&opts, &conn, &shared, &eng, msgs, &progress, &mut side);
+    let flow = flow(&opts, &conn, &shared, &eng, msgs, xmsgs, wrx, &progress, &mut side);
     let res = tokio::select! {
         r = flow => r,
         _ = cancel.cancelled() => Err(FlowEnd::Cancelled),
@@ -421,12 +453,15 @@ enum FlowEnd {
 
 type FlowOk = (Selection, BTreeMap<MethodId, Metrics>, Option<StoredLink>, Option<Profile>);
 
+#[allow(clippy::too_many_arguments)]
 async fn flow<S>(
     opts: &ProbeOpts,
     conn: &Arc<Conn<S>>,
     shared: &Arc<Shared>,
     eng: &Arc<Engine>,
     mut msgs: mpsc::UnboundedReceiver<Msg>,
+    mut xmsgs: mpsc::UnboundedReceiver<Msg>,
+    mut works: mpsc::UnboundedReceiver<MethodId>,
     progress: &ProgressFn,
     side_out: &mut Option<PcSide>,
 ) -> Result<FlowOk, FlowEnd>
@@ -456,94 +491,102 @@ where
     };
 
     phase(progress, Phase::Exchanging, "exchanging connection details");
-    let mut same: Option<Arc<Same>> = None;
-    let blob = wait_msg(&mut msgs, opts.blob_timeout, |m| matches!(m, Msg::Blob { side, .. } if side == "phone")).await;
-    let Ok(Msg::Blob { data, .. }) = blob else {
-        diff_setup.abort();
-        return Err(fail("the phone sent no connection details".into()));
-    };
-    // {"same": .., "diff": ..}; a flat info object counts for both sets
-    let (same_info, diff_info) = if data.get("t").is_some() {
-        (data.clone(), data.clone())
-    } else {
-        (data["same"].clone(), data["diff"].clone())
-    };
-    let mut pc_blob = serde_json::json!({});
-    if same_info.is_object() {
-        let ips: Vec<std::net::Ipv4Addr> = same_info["ips4"].as_array().into_iter().flatten().filter_map(|x| x["a"].as_str()?.parse().ok()).collect();
-        let ips6: Vec<std::net::Ipv6Addr> = same_info["ips6"].as_array().into_iter().flatten().filter_map(|x| x["a"].as_str()?.parse().ok()).collect();
-        // the phone has Wi-Fi addresses in its blob: it is on a network the PC can also be on
-        let phone_on_wifi = !ips.is_empty() || !ips6.is_empty();
-        pc_blob["same"] = match netinfo::pick_shared_any(&table, &ips, &ips6, phone_on_wifi).map(|(a, h)| (a.clone(), h)) {
-            Some((sh, how)) => {
-                eng.log(format!("shared network: {}/{} (index {}), {}", sh.tag(), sh.prefix, sh.index, how.text()));
-                let s = Same::start(eng.clone(), so.clone(), Some(cert.clone()), sh, &table).await;
-                s.set_peer(same_info.clone());
-                let mut answer = None;
-                if let Some(off) = same_info["rtc_offer"].as_str().filter(|s| !s.is_empty()) {
-                    match crate::rtc::answer(eng.clone(), Set::Same, off, &s.rtc_opts()).await {
-                        Ok((r, sdp)) => {
-                            *s.rtc.lock().await = Some(r);
-                            answer = Some(sdp);
-                        }
-                        Err(e) => eng.log(format!("[webrtc same] answer failed: {e}")),
-                    }
-                }
-                let b = s.blob(answer);
-                same = Some(s);
-                b
-            }
-            None => {
-                eng.log(format!("no adapter on this PC shares a network with the phone (IPv4 {ips:?}, IPv6 {ips6:?})"));
-                if let Some(t) = same_info["token"].as_str() {
-                    eng.set_peer_token(Set::Same, t);
-                }
-                serde_json::json!({"t": "info", "from": "win", "token": eng.token, "host": so.host, "ips4": [], "ips6": [],
-                    "ports": so.same_ports.to_json(false), "cert": cert.pin, "rtc_answer": null})
-            }
-        };
-    }
-    let _ = diff_setup.await;
-    if diff_info.is_object() {
-        diff.set_peer(diff_info.clone());
-        let mut answer = None;
-        if let Some(off) = diff_info["rtc_offer"].as_str().filter(|s| !s.is_empty()) {
-            match crate::rtc::answer(eng.clone(), Set::Diff, off, &diff.rtc_opts()).await {
-                Ok((r, sdp)) => {
-                    *diff.rtc.lock().await = Some(r);
-                    answer = Some(sdp);
-                }
-                Err(e) => eng.log(format!("[webrtc diff] answer failed: {e}")),
-            }
+    // the phone sends each set's details the moment that set is ready: the same-network ones
+    // within a second or two, the cross-network ones after its STUN and port mapping, WebRTC
+    // offers on their own. Each set starts testing as soon as both sides' details for it are in.
+    let first = match tokio::time::timeout(opts.blob_timeout, xmsgs.recv()).await {
+        Ok(Some(Msg::Blob { side, data })) if side == "phone" => data,
+        Ok(Some(_)) | Err(_) => {
+            diff_setup.abort();
+            return Err(fail("the phone sent no connection details".into()));
         }
-        pc_blob["diff"] = diff.blob(answer);
-    }
-    conn.send(&Msg::Blob { side: "pc".into(), data: pc_blob }).await.map_err(|e| fail(e.to_string()))?;
-    *side_out = Some(PcSide { same: same.clone(), diff: diff.clone() });
-
-    phase(progress, Phase::Probing, "trying every method");
-    let t0 = unix_ms();
-    conn.send(&Msg::Clock { pc_ms: t0, phone_ms: None }).await.map_err(|e| fail(e.to_string()))?;
-    if let Ok(Msg::Clock { phone_ms: Some(p), .. }) = wait_msg(&mut msgs, Duration::from_secs(5), |m| matches!(m, Msg::Clock { .. })).await {
-        let t1 = unix_ms();
-        eng.log(format!("clock: phone - pc = {} ms (round trip {} ms)", p as i64 - (t0 + (t1 - t0) / 2) as i64, t1 - t0));
-    }
-    let secs = opts.secs;
-    let at = unix_ms();
-    conn.send(&Msg::Run { id: 1, set: "all".into(), secs, at_ms: Some(at) }).await.map_err(|e| fail(e.to_string()))?;
-    eng.log(format!("run 1 started at {at} (unix ms)"));
-    let window = Duration::from_secs(secs.saturating_sub(10).clamp(15, 90));
-    let s2 = same.clone();
-    let d2 = diff.clone();
-    let probe_all = async move {
-        let a = async {
-            if let Some(s) = s2 {
-                s.run_out().await
-            }
-        };
-        tokio::join!(a, d2.run_out(window));
+        Ok(None) => {
+            diff_setup.abort();
+            // the reader's reason (the carrier closed) is the useful one
+            let why = match msgs.try_recv() {
+                Ok(Msg::Error { msg }) => msg,
+                _ => "the coordination channel closed".to_string(),
+            };
+            return Err(fail(why));
+        }
     };
-    let _ = tokio::time::timeout(Duration::from_secs(secs + 30), probe_all).await;
+    let secs = opts.secs;
+    let window = Duration::from_secs(secs.saturating_sub(10).clamp(15, 90));
+    // the testing queue runs the PC's tests a few at a time, so the whole takes longer than one
+    // window: bounded well past it (a test that waits its turn still ends on its own timeouts)
+    let bound = Duration::from_secs(secs * 3 + 30);
+    let mut ex = Exchange {
+        conn: conn.clone(),
+        eng: eng.clone(),
+        so: so.clone(),
+        cert: cert.clone(),
+        table: table.clone(),
+        diff: diff.clone(),
+        diff_setup: Some(diff_setup),
+        same: None,
+        same_seen: false,
+        diff_seen: false,
+        runs: tokio::task::JoinSet::new(),
+        sent: 0,
+        secs,
+        window,
+        bound,
+    };
+    phase(progress, Phase::Probing, "trying every method");
+    ex.blob(first).await.map_err(fail)?;
+    let t0 = unix_ms();
+    let _ = conn.send(&Msg::Clock { pc_ms: t0, phone_ms: None }).await;
+    // each method that works is announced the moment its test passes, while the others are
+    // still tested: the app speed tests it now, not after the whole availability phase
+    let mut found = Found { early: None, announced: Default::default(), want_early: !listing && phone_profiles && opts.profile.is_some(), first_same: None, first_ok: None };
+    let started = tokio::time::Instant::now();
+    // the phone's cross-network details are waited for this long at most
+    let diff_by = started + window;
+    let mut cut_early = false;
+    loop {
+        // the early end: a method that carries data works (either set), the rest get a grace
+        let cut = opts.early_end.zip(found.first_ok).map(|(g, at)| at + g);
+        if cut.is_some_and(|c| tokio::time::Instant::now() >= c) {
+            cut_early = !ex.runs.is_empty() || !ex.diff_seen;
+            break;
+        }
+        let waiting_diff = !ex.diff_seen && tokio::time::Instant::now() < diff_by;
+        if ex.runs.is_empty() && !waiting_diff {
+            break;
+        }
+        let next = [cut, waiting_diff.then_some(diff_by), Some(started + bound)].into_iter().flatten().min().unwrap_or(started + bound);
+        if tokio::time::Instant::now() >= started + bound {
+            break;
+        }
+        let ctx = WorksCtx { opts, conn, shared, eng, same: ex.same.as_ref(), diff: &diff, cert: &cert, table: &table, progress };
+        tokio::select! {
+            Some(_) = ex.runs.join_next(), if !ex.runs.is_empty() => {}
+            Some(id) = works.recv() => on_works(&ctx, id, &mut found, &mut msgs).await?,
+            m = xmsgs.recv() => match m {
+                Some(Msg::Blob { side, data }) if side == "phone" => ex.blob(data).await.map_err(fail)?,
+                Some(Msg::Rtc { set, sdp }) => ex.rtc(&set, sdp).await,
+                Some(_) => {}
+                None => {
+                    let why = match msgs.try_recv() {
+                        Ok(Msg::Error { msg }) => msg,
+                        _ => "the coordination channel closed".to_string(),
+                    };
+                    return Err(fail(why));
+                }
+            },
+            _ = tokio::time::sleep_until(next) => {}
+        }
+    }
+    if cut_early {
+        eng.log(format!("a method that carries data works: the probing phase ends early ({} s after it)", opts.early_end.unwrap_or_default().as_secs()));
+    } else if !ex.diff_seen {
+        eng.log("the phone sent no cross-network details in time".to_string());
+    }
+    // tests still going stop here; the phone ends its own when its window ends
+    ex.runs.abort_all();
+    while ex.runs.join_next().await.is_some() {}
+    let same = ex.same.clone();
+    *side_out = Some(PcSide { same: same.clone(), diff: diff.clone() });
     if same.is_none() {
         for m in METHODS.iter().filter(|m| m.set == Set::Same) {
             if so.wants(&MethodId::new(Set::Same, m.name)) {
@@ -551,25 +594,54 @@ where
             }
         }
     }
+    let ctx = WorksCtx { opts, conn, shared, eng, same: same.as_ref(), diff: &diff, cert: &cert, table: &table, progress };
     conn.send(&Msg::Done { id: 1 }).await.map_err(|e| fail(e.to_string()))?;
-    // late PINGs and the phone's own results
-    let end = tokio::time::Instant::now() + opts.done_timeout;
-    while !shared.phone.lock().unwrap().done && tokio::time::Instant::now() < end {
-        let _ = tokio::time::timeout_at(end, shared.notify.notified()).await;
+    // late PINGs and the phone's own results; cut short, only a moment (its window runs on)
+    let wait = if cut_early { Duration::from_secs(1) } else { opts.done_timeout };
+    let end = tokio::time::Instant::now() + wait;
+    while shared.phone.lock().unwrap().done < ex.sent && tokio::time::Instant::now() < end {
+        tokio::select! {
+            _ = tokio::time::timeout_at(end, shared.notify.notified()) => {}
+            Some(id) = works.recv() => on_works(&ctx, id, &mut found, &mut msgs).await?,
+        }
     }
-    tokio::time::sleep(Duration::from_millis(500)).await;
+    tokio::time::sleep(Duration::from_millis(if cut_early { 100 } else { 500 })).await;
+    while let Ok(id) = works.try_recv() {
+        on_works(&ctx, id, &mut found, &mut msgs).await?;
+    }
     if listing {
         let empty = Selection { kind: select::SelectionKind::NetworkUnavailable, chosen: None, media: None, ranking: vec![], plan: None };
         return Ok((empty, BTreeMap::new(), None, None));
     }
 
-    phase(progress, Phase::Measuring, "measuring the methods that worked");
     let cands = candidates(eng, shared, &so);
+    // the phone gets this run's profile (its token) before the measurement, so each method can
+    // carry data links as soon as its first figure is in; the final profile replaces it. Sent
+    // already when a method worked mid-run.
+    let mut early: Option<String> = found.early.take();
+    if let (Some(d), true, true, None) = (&opts.profile, phone_profiles, opts.measure_secs > 0, &early) {
+        let first = cands.iter().find(|c| select::usable(c) && dialed(eng, &c.id).is_some());
+        if let Some(c) = first {
+            let link = stored_link(eng, shared, same.as_ref(), &diff, &cert, &table, &c.id, None, None, None);
+            let p = crate::profiles::build_profile(d, Some(link)).await;
+            conn.send(&Msg::Profile(p.wire(true))).await.map_err(|e| fail(e.to_string()))?;
+            match wait_msg(&mut msgs, Duration::from_secs(5), |m| matches!(m, Msg::ProfileAck { id, .. } if *id == p.id)).await {
+                Ok(Msg::ProfileAck { ok: true, .. }) => {
+                    early = Some(d.id.clone());
+                    emit(progress, Progress::Profile { profile: p });
+                }
+                Ok(Msg::ProfileAck { detail, .. }) => eng.log(format!("the phone did not store the early profile: {detail}")),
+                Ok(_) => {}
+                Err(e) => eng.log(format!("the phone did not acknowledge the early profile: {e}")),
+            }
+        }
+    }
+    phase(progress, Phase::Measuring, "measuring the methods that worked");
     let t_measure = std::time::Instant::now();
     let mut metrics = BTreeMap::new();
     if opts.measure_secs > 0 {
         let mode = opts.mode.unwrap_or(if opts.measure_secs <= 2 { MeasureMode::Quick } else { MeasureMode::Standard });
-        metrics = measure_all(conn, shared, eng, same.as_ref(), &cands, mode, opts.measure_secs, progress).await;
+        metrics = measure_all(conn, shared, eng, same.as_ref(), &cands, mode, opts.measure_secs, progress, early.as_deref()).await;
     }
     let measure_s = t_measure.elapsed().as_secs_f64();
     let cands: Vec<Candidate> = cands.into_iter().map(|mut c| {
@@ -578,7 +650,17 @@ where
     }).collect();
 
     phase(progress, Phase::Choosing, "choosing the link");
-    let sel = select::select_with(&cands, None, measure_s);
+    let mut sel = select::select_with(&cands, None, measure_s);
+    // nothing measured: every path models alike, so the first same-network method that worked
+    // is the choice (a direct path on the shared network beats a punched one)
+    if metrics.is_empty() {
+        if let Some((first, _)) = &found.first_same {
+            if sel.chosen.as_ref().is_some_and(|c| c.set != Set::Same) {
+                sel.chosen = Some(first.clone());
+                sel.media = None;
+            }
+        }
+    }
     let link = sel.chosen.as_ref().map(|id| stored_link(eng, shared, same.as_ref(), &diff, &cert, &table, id, sel.media.as_ref(), metrics.get(id), sel.plan.clone()));
     let choose = Msg::Choose {
         method: Some(sel.chosen.as_ref().map(|x| x.name.clone()).unwrap_or_else(|| "none".into())),
@@ -609,6 +691,257 @@ where
         profile = Some(p);
     }
     Ok((sel, metrics, link, profile))
+}
+
+/// What the run announced of the methods that worked so far.
+struct Found {
+    /// This run's profile id once the phone holds it (its token opens data links).
+    early: Option<String>,
+    announced: std::collections::HashSet<MethodId>,
+    /// A full run whose phone stores profiles: the first method that works sends the profile.
+    want_early: bool,
+    /// The first same-network method that can carry data the PC reached, and when: it starts the
+    /// early end, and is the choice when nothing was measured.
+    first_same: Option<(MethodId, tokio::time::Instant)>,
+    /// When the first method that can carry data worked, in either set: it starts the early end.
+    first_ok: Option<tokio::time::Instant>,
+}
+
+/// The exchange as it goes on during the run: each set starts the moment both sides' details for
+/// it are in (the PC's blob for that set, then its `run`), WebRTC offers are answered as they come.
+struct Exchange<S> {
+    conn: Arc<Conn<S>>,
+    eng: Arc<Engine>,
+    so: Arc<SideOpts>,
+    cert: Cert,
+    table: Vec<Adapter>,
+    diff: Arc<Diff>,
+    diff_setup: Option<tokio::task::JoinHandle<()>>,
+    same: Option<Arc<Same>>,
+    same_seen: bool,
+    diff_seen: bool,
+    /// The PC's own tests of each set started (they end on their own timeouts).
+    runs: tokio::task::JoinSet<()>,
+    /// `run` messages sent (the phone answers each with `done`).
+    sent: usize,
+    secs: u64,
+    window: Duration,
+    bound: Duration,
+}
+
+impl<S> Exchange<S>
+where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+{
+    /// A blob from the phone: `{"same": ..}`, `{"diff": ..}`, both, or a flat info object (both).
+    async fn blob(&mut self, data: serde_json::Value) -> Result<(), String> {
+        let flat = data.get("t").is_some();
+        let same_info = if flat { data.clone() } else { data["same"].clone() };
+        let diff_info = if flat { data.clone() } else { data["diff"].clone() };
+        if same_info.is_object() && !self.same_seen {
+            self.same_seen = true;
+            self.start_same(same_info.clone()).await?;
+        }
+        if diff_info.is_object() && !self.diff_seen {
+            self.diff_seen = true;
+            self.start_diff(diff_info.clone());
+        }
+        // an offer inside a blob is answered like one sent on its own
+        for (set, info) in [("same", &same_info), ("diff", &diff_info)] {
+            if let Some(off) = info["rtc_offer"].as_str().filter(|s| !s.is_empty()) {
+                self.rtc(set, off.to_string()).await;
+            }
+        }
+        Ok(())
+    }
+
+    async fn start_same(&mut self, info: serde_json::Value) -> Result<(), String> {
+        let (eng, so, table) = (&self.eng, &self.so, &self.table);
+        let ips: Vec<std::net::Ipv4Addr> = info["ips4"].as_array().into_iter().flatten().filter_map(|x| x["a"].as_str()?.parse().ok()).collect();
+        let ips6: Vec<std::net::Ipv6Addr> = info["ips6"].as_array().into_iter().flatten().filter_map(|x| x["a"].as_str()?.parse().ok()).collect();
+        // the phone has Wi-Fi addresses in its blob: it is on a network the PC can also be on
+        let phone_on_wifi = !ips.is_empty() || !ips6.is_empty();
+        // no adapter seen sharing the phone's network: every method is still tested for real,
+        // over the PC's primary adapter (a routed or misreported network may still carry them)
+        let pick = netinfo::pick_shared_any(table, &ips, &ips6, phone_on_wifi).map(|(a, h)| (a.clone(), Some(h))).or_else(|| {
+            let p = netinfo::primary_adapter(table).or_else(|| table.iter().find(|a| a.ip.is_ipv4()).cloned())?;
+            eng.log(format!("no adapter on this PC shares a network with the phone (IPv4 {ips:?}, IPv6 {ips6:?}): testing over {} anyway", p.tag()));
+            Some((p, None))
+        });
+        let blob = match pick {
+            Some((sh, how)) => {
+                if let Some(how) = how {
+                    eng.log(format!("shared network: {}/{} (index {}), {}", sh.tag(), sh.prefix, sh.index, how.text()));
+                }
+                let s = Same::start(eng.clone(), so.clone(), Some(self.cert.clone()), sh, table).await;
+                s.set_peer(info);
+                let b = s.blob(None);
+                self.same = Some(s);
+                b
+            }
+            None => {
+                eng.log(format!("no adapter on this PC shares a network with the phone (IPv4 {ips:?}, IPv6 {ips6:?})"));
+                if let Some(t) = info["token"].as_str() {
+                    eng.set_peer_token(Set::Same, t);
+                }
+                serde_json::json!({"t": "info", "from": "win", "token": eng.token, "host": so.host, "ips4": [], "ips6": [],
+                    "ports": so.same_ports.to_json(false), "cert": self.cert.pin, "rtc_answer": null})
+            }
+        };
+        self.conn.send(&Msg::Blob { side: "pc".into(), data: serde_json::json!({ "same": blob }) }).await.map_err(|e| e.to_string())?;
+        let at = unix_ms();
+        self.conn.send(&Msg::Run { id: 1, set: "same".into(), secs: self.secs, at_ms: Some(at) }).await.map_err(|e| e.to_string())?;
+        self.sent += 1;
+        eng.log(format!("same-network run started at {at} (unix ms)"));
+        if let Some(s) = self.same.clone() {
+            let bound = self.bound;
+            self.runs.spawn(async move {
+                let _ = tokio::time::timeout(bound, s.run_out()).await;
+            });
+        }
+        Ok(())
+    }
+
+    /// The cross-network set starts once the PC's own STUN and port mapping are done too; the
+    /// same-network tests go on meanwhile.
+    fn start_diff(&mut self, info: serde_json::Value) {
+        let (conn, diff, eng) = (self.conn.clone(), self.diff.clone(), self.eng.clone());
+        let setup = self.diff_setup.take();
+        let (secs, window, bound) = (self.secs, self.window, self.bound);
+        self.sent += 1;
+        self.runs.spawn(async move {
+            if let Some(h) = setup {
+                let _ = h.await;
+            }
+            diff.set_peer(info);
+            if conn.send(&Msg::Blob { side: "pc".into(), data: serde_json::json!({ "diff": diff.blob(None) }) }).await.is_err() {
+                return;
+            }
+            let at = unix_ms();
+            if conn.send(&Msg::Run { id: 2, set: "diff".into(), secs, at_ms: Some(at) }).await.is_err() {
+                return;
+            }
+            eng.log(format!("cross-network run started at {at} (unix ms)"));
+            let _ = tokio::time::timeout(bound, diff.run_out(window)).await;
+        });
+    }
+
+    /// The phone's WebRTC offer for `set`: answered off the run's path (gathering takes seconds),
+    /// the answer sent as soon as it is ready.
+    async fn rtc(&mut self, set: &str, offer: String) {
+        let Some(set) = Set::parse(set) else { return };
+        let (opts, same) = match set {
+            Set::Same => match &self.same {
+                Some(s) => (s.rtc_opts(), Some(s.clone())),
+                None => return,
+            },
+            Set::Diff => (self.diff.rtc_opts(), None),
+        };
+        let (conn, eng, diff) = (self.conn.clone(), self.eng.clone(), self.diff.clone());
+        tokio::spawn(async move {
+            match crate::rtc::answer(eng.clone(), set, &offer, &opts).await {
+                Ok((r, sdp)) => {
+                    match &same {
+                        Some(s) => *s.rtc.lock().await = Some(r),
+                        None => *diff.rtc.lock().await = Some(r),
+                    }
+                    let _ = conn.send(&Msg::Rtc { set: set.as_str().into(), sdp }).await;
+                }
+                Err(e) => eng.log(format!("[webrtc {}] answer failed: {e}", set.as_str())),
+            }
+        });
+    }
+}
+
+struct WorksCtx<'a, S> {
+    opts: &'a ProbeOpts,
+    conn: &'a Arc<Conn<S>>,
+    shared: &'a Arc<Shared>,
+    eng: &'a Arc<Engine>,
+    same: Option<&'a Arc<Same>>,
+    diff: &'a Arc<Diff>,
+    cert: &'a Cert,
+    table: &'a [Adapter],
+    progress: &'a ProgressFn,
+}
+
+/// `id` passed its availability test on the PC: [`Progress::Works`] with where it reached the
+/// phone, at once. The first reliable one of a full run sends the phone this run's profile;
+/// from then on each one is [`Progress::Usable`] too (no figure yet), so the app brings it up
+/// and queues its speed test while the other methods are still tested.
+async fn on_works<S>(c: &WorksCtx<'_, S>, id: MethodId, f: &mut Found, _msgs: &mut mpsc::UnboundedReceiver<Msg>) -> Result<(), FlowEnd>
+where
+    S: AsyncRead + AsyncWrite + Send + 'static,
+{
+    if f.announced.contains(&id) {
+        return Ok(());
+    }
+    // the link is kept right around the OK; a moment for it
+    let mut peer = reached(c.eng, &id);
+    for _ in 0..10 {
+        if peer.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        peer = reached(c.eng, &id);
+    }
+    let Some(peer_addr) = peer else { return Ok(()) };
+    f.announced.insert(id.clone());
+    emit(c.progress, Progress::Works { set: id.set, method: id.name.clone(), peer_addr });
+    let reliable = id.info().is_some_and(|i| i.reliable);
+    if f.first_ok.is_none() && reliable {
+        f.first_ok = Some(tokio::time::Instant::now());
+    }
+    if f.first_same.is_none() && reliable && id.set == Set::Same {
+        f.first_same = Some((id.clone(), tokio::time::Instant::now()));
+    }
+    if f.early.is_none() && f.want_early && reliable {
+        f.want_early = false;
+        let d = c.opts.profile.as_ref().expect("want_early needs a profile");
+        let link = stored_link(c.eng, c.shared, c.same, c.diff, c.cert, c.table, &id, None, None, None);
+        let p = crate::profiles::build_profile(d, Some(link)).await;
+        // not waited for: over a busy Bluetooth link the ack took seconds behind the results.
+        // The phone accepts this run's token for data links from the blob already, so the
+        // method is usable now; the ack (or a refusal) comes on its own and changes nothing
+        c.conn.send(&Msg::Profile(p.wire(true))).await.map_err(|e| FlowEnd::Failed(e.to_string()))?;
+        f.early = Some(d.id.clone());
+        emit(c.progress, Progress::Profile { profile: p });
+        // every method announced before is usable now too
+        for m in f.announced.iter().filter(|m| **m != id) {
+            usable(c.progress, c.eng, m, f.early.as_deref(), &Metrics::default());
+        }
+    }
+    usable(c.progress, c.eng, &id, f.early.as_deref(), &Metrics::default());
+    Ok(())
+}
+
+/// Where the PC reached the phone with `id` in this run (the PC dialed and the phone answered).
+fn dialed(eng: &Arc<Engine>, id: &MethodId) -> Option<String> {
+    eng.link(id).filter(|_| eng.state(id).out_ok()).map(|l| l.addr)
+}
+
+/// Where the phone came from when it reached the PC with `id` (its PING arrived here): the PC
+/// dials that address back (the data link's own port), so a method that only worked inbound is
+/// tried too instead of dropped.
+fn inbound_peer(eng: &Arc<Engine>, id: &MethodId) -> Option<String> {
+    let via = eng.state(id).inbound?;
+    via.split(|c: char| c.is_whitespace() || c == ',').find_map(|w| {
+        let w = w.trim_matches(|c| c == '(' || c == ')');
+        w.parse::<std::net::SocketAddr>().ok().or_else(|| w.parse::<std::net::IpAddr>().ok().map(|ip| std::net::SocketAddr::new(ip, 0)))
+    })
+    .map(|a| a.to_string())
+}
+
+/// Where the PC can reach the phone with `id`: where it dialed it, else where the phone came from.
+fn reached(eng: &Arc<Engine>, id: &MethodId) -> Option<String> {
+    dialed(eng, id).or_else(|| inbound_peer(eng, id))
+}
+
+/// [`Progress::Usable`] for `id` once the phone holds this run's profile (`early`).
+fn usable(progress: &ProgressFn, eng: &Arc<Engine>, id: &MethodId, early: Option<&str>, m: &Metrics) {
+    let (Some(profile), true) = (early, id.info().is_some_and(|i| i.reliable)) else { return };
+    let Some(peer_addr) = reached(eng, id) else { return };
+    emit(progress, Progress::Usable { set: id.set, method: id.name.clone(), peer_addr, pc_token: eng.token.clone(), profile: profile.into(), metrics: m.clone() });
 }
 
 fn candidates(eng: &Arc<Engine>, shared: &Arc<Shared>, so: &SideOpts) -> Vec<Candidate> {
@@ -671,6 +1004,7 @@ async fn measure_all<S>(
     mode: MeasureMode,
     secs: u64,
     progress: &ProgressFn,
+    early: Option<&str>,
 ) -> BTreeMap<MethodId, Metrics>
 where
     S: AsyncRead + AsyncWrite + Send + 'static,
@@ -687,6 +1021,7 @@ where
         if crate::measure::ping_only(&c.id) || c.id.name == "icmp" {
             let m = measure_one(conn, shared, eng, same, &c.id, secs).await;
             emit(progress, Progress::Metrics { set: c.id.set, method: c.id.name.clone(), metrics: m.clone() });
+            usable(progress, eng, &c.id, early, &m);
             out.insert(c.id.clone(), m);
         } else {
             acc.insert(c.id.clone(), Acc { phone: Agg::default(), pc: Agg::default(), phone_v2: None, phone_legacy: None });
@@ -736,6 +1071,7 @@ where
             }
             let m = interim_metrics(&id, a);
             emit(progress, Progress::Metrics { set: id.set, method: id.name.clone(), metrics: m.clone() });
+            usable(progress, eng, &id, early, &m);
             out.insert(id.clone(), m);
         }
         if round + 1 == prune_after && round + 1 < rounds && alive.len() > 3 {
@@ -891,7 +1227,7 @@ fn build_report(
                 phone_out: pout,
                 phone_in: pin,
                 metrics: metrics.get(&id).cloned(),
-                peer_addr: eng.link(&id).filter(|_| st.out_ok()).map(|l| l.addr),
+                peer_addr: reached(eng, &id),
             }
         })
         .collect();

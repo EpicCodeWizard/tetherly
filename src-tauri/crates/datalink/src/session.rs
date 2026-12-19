@@ -20,6 +20,9 @@ use tokio_util::sync::CancellationToken;
 
 pub const PING_EVERY: Duration = Duration::from_secs(2);
 pub const MISSED_PONGS: u32 = 3;
+/// Set in the nonce of a check ping ([`Session::answers`]), clear in the keepalive's: the two never
+/// count for each other.
+const CHECK_BIT: u64 = 1 << 63;
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 const CONTROL: usize = 0;
@@ -56,6 +59,11 @@ impl Sched {
         lock(&self.q).pop()
     }
 
+    /// Bytes queued and not yet handed to the carrier.
+    fn queued(&self) -> usize {
+        lock(&self.q).q.iter().flat_map(|q| q.iter()).map(|f| f.len()).sum()
+    }
+
     /// Appends frames in scheduler order until `out` reaches `max` bytes: one carrier write for
     /// a burst instead of one per frame.
     fn pop_into(&self, out: &mut Vec<u8>, max: usize) {
@@ -86,8 +94,48 @@ impl Lanes {
     }
 }
 
+struct Out {
+    wr: WriteHalf<Carrier>,
+    /// Frames taken from the scheduler and not fully written yet.
+    buf: Vec<u8>,
+    pos: usize,
+    /// The writer task is waiting for the carrier to take more.
+    busy: bool,
+    /// The most taken from the scheduler at once ([`write_batch`]).
+    batch: usize,
+    /// Bytes the carrier took so far (the keepalive's sign of life on a slow link).
+    sent: Arc<AtomicU64>,
+}
+
+impl Out {
+    /// Writes queued frames until the queue is empty (Ready) or the carrier is full (Pending).
+    fn drive(&mut self, sched: &Sched, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        loop {
+            if self.pos == self.buf.len() {
+                self.buf.clear();
+                self.pos = 0;
+                sched.pop_into(&mut self.buf, self.batch);
+                if self.buf.is_empty() {
+                    return Poll::Ready(Ok(()));
+                }
+            }
+            match Pin::new(&mut self.wr).poll_write(cx, &self.buf[self.pos..]) {
+                Poll::Ready(Ok(0)) => return Poll::Ready(Err(io::ErrorKind::WriteZero.into())),
+                Poll::Ready(Ok(n)) => {
+                    self.pos += n;
+                    self.sent.fetch_add(n as u64, Ordering::Relaxed);
+                }
+                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                Poll::Pending => return Poll::Pending,
+            }
+        }
+    }
+}
+
 struct Chan {
     lane: usize,
+    /// Has its own stream: that stream's end is the close, not a `close` frame.
+    stream: bool,
     tx: Mutex<Tx>,
     rx: Mutex<Inbox>,
     speed: Option<mpsc::UnboundedSender<wire::Speed>>,
@@ -96,6 +144,9 @@ struct Chan {
     status: watch::Sender<ChannelStatus>,
     /// The pacer registration of a realtime channel, given up when the channel ends.
     rt: Mutex<Option<Arc<Realtime>>>,
+    /// An internal service (`_probe`, `_speed`): it belongs to this transport, so a switch of
+    /// the active link does not move it (the probe's coordination and a speed test run on).
+    pinned: bool,
 }
 
 /// Send side of a multiplexed channel: the phone's credit and the writer waiting on it. An own
@@ -203,11 +254,24 @@ pub struct Session {
     services: watch::Sender<Vec<String>>,
     /// The transport's speed figure; channels and the phone (frame `link`) follow it.
     link: watch::Sender<LinkSpeed>,
+    /// The phone's own interfaces, from frame `net` (None until the phone sent one).
+    phone_net: watch::Sender<Option<wire::PhoneNet>>,
+    /// The phone's last answer to a Bluetooth request (frame `pair_bt_state`).
+    pair_bt: watch::Sender<Option<wire::PairBluetoothState>>,
     sched: Sched,
+    /// The carrier's write side. Whoever finds it free sends what is queued: the feature's own
+    /// thread for a small frame (no task hop), the writer task when the carrier is full.
+    out: Mutex<Out>,
     chans: Mutex<HashMap<u32, Arc<Chan>>>,
     pending: Mutex<HashMap<u32, oneshot::Sender<Reply>>>,
     next_ch: AtomicU32,
     last_pong: AtomicU64,
+    /// Frames read from the phone so far: any frame shows the link is alive.
+    rx_frames: AtomicU64,
+    /// Bytes the carrier took so far (see [`Out::sent`]).
+    tx_bytes: Arc<AtomicU64>,
+    /// The last pong to a check ping ([`Session::answers`]); kept apart from the keepalive's.
+    check_pong: watch::Sender<u64>,
     pub down: CancellationToken,
     reason: Mutex<Option<String>>,
     /// Shares this transport between realtime and the rest; the link sets its speed.
@@ -227,10 +291,14 @@ impl Session {
         };
         let tid = transport.id();
         let fut = async {
-            wire::handshake(&mut c, wire::KIND_CONTROL, &token, 0, 0).await?;
+            // preamble and hello in one write: the phone keeps what follows the preamble for the
+            // session, so the answer byte and hello_ack come back in one round trip
             let hello = wire::Hello { v: wire::VERSION, pc_id: pc_id.into(), phone_id, transport: tid.kind.as_str().into(), session: id };
-            c.write_all(&wire::encode_json(ty::HELLO, 0, &hello)).await?;
+            let mut first = wire::preamble(wire::KIND_CONTROL, &token, 0, 0).to_vec();
+            first.extend_from_slice(&wire::encode_json(ty::HELLO, 0, &hello));
+            c.write_all(&first).await?;
             c.flush().await?;
+            wire::answer(&mut c).await?;
             loop {
                 let f = wire::read_frame(&mut c).await?;
                 match f.ty {
@@ -243,6 +311,9 @@ impl Session {
         let ack = tokio::time::timeout(HELLO_TIMEOUT, fut).await.map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "the phone did not answer hello"))??;
         let guess = class_guess(tid.kind);
         let pacer = Arc::new(Pacer::new(guess));
+        let (rd, wr) = tokio::io::split(c);
+        let tx_bytes = Arc::new(AtomicU64::new(0));
+        let batch = write_batch(tid.kind.class());
         let link = watch::channel(LinkSpeed { bytes_per_sec: guess, class: tid.kind.class(), measured: false }).0;
         let s = Arc::new(Session {
             tid,
@@ -251,18 +322,23 @@ impl Session {
             phone_id: ack.phone_id,
             services: watch::channel(ack.services).0,
             link,
+            phone_net: watch::channel(None).0,
+            pair_bt: watch::channel(None).0,
             sched: Sched::default(),
+            out: Mutex::new(Out { wr, buf: Vec::with_capacity(WRITE_BATCH + wire::MAX_FRAME_HIGH + 9), pos: 0, busy: false, batch, sent: tx_bytes.clone() }),
             chans: Mutex::default(),
             pending: Mutex::default(),
             next_ch: AtomicU32::new(1),
             last_pong: AtomicU64::new(0),
+            rx_frames: AtomicU64::new(0),
+            tx_bytes,
+            check_pong: watch::channel(0).0,
             down: CancellationToken::new(),
             reason: Mutex::new(None),
             pacer,
         });
         s.send_link();
-        let (rd, wr) = tokio::io::split(c);
-        tokio::spawn(s.clone().writer(wr));
+        tokio::spawn(s.clone().writer());
         tokio::spawn(s.clone().reader(rd));
         tokio::spawn(s.clone().keepalive());
         Ok(s)
@@ -275,6 +351,22 @@ impl Session {
     /// Changes on every `services` frame that alters the list.
     pub fn services_watch(&self) -> watch::Receiver<Vec<String>> {
         self.services.subscribe()
+    }
+
+    /// Changes on every `net` frame that alters what the phone reported.
+    pub fn phone_net_watch(&self) -> watch::Receiver<Option<wire::PhoneNet>> {
+        self.phone_net.subscribe()
+    }
+
+    /// Asks the phone to bring the Bluetooth link up (frame `pair_bt`). Its answers arrive on
+    /// [`Session::pair_bt_watch`]; subscribe before sending.
+    pub fn pair_bluetooth(&self, req: &wire::PairBluetooth) {
+        self.push(CONTROL, wire::encode_json(ty::PAIR_BT, 0, req));
+    }
+
+    /// Changes on every `pair_bt_state` frame from the phone.
+    pub fn pair_bt_watch(&self) -> watch::Receiver<Option<wire::PairBluetoothState>> {
+        self.pair_bt.subscribe()
     }
 
     pub fn link_speed(&self) -> LinkSpeed {
@@ -300,7 +392,7 @@ impl Session {
 
     fn send_link(&self) {
         let l = self.link_speed();
-        self.sched.push(CONTROL, wire::encode_json(ty::LINK, 0, &wire::LinkFigure { bytes_per_sec: l.bytes_per_sec, measured: l.measured }));
+        self.push(CONTROL, wire::encode_json(ty::LINK, 0, &wire::LinkFigure { bytes_per_sec: l.bytes_per_sec, measured: l.measured }));
     }
 
     pub fn reason(&self) -> String {
@@ -323,18 +415,32 @@ impl Session {
 
     /// Ends every open channel: `moved` when another transport took over.
     pub fn end_channels(&self, status: ChannelStatus) {
-        let chans: Vec<(u32, Arc<Chan>)> = lock(&self.chans).drain().collect();
+        self.end_where(status, |_| true);
+    }
+
+    /// The active link moved away: the features' channels end `Moved`, the pinned ones (the
+    /// probe's coordination, a speed test) run on over this transport.
+    pub fn move_features(&self) {
+        self.end_where(ChannelStatus::Moved, |c| !c.pinned);
+    }
+
+    fn end_where(&self, status: ChannelStatus, which: impl Fn(&Chan) -> bool) {
+        let chans: Vec<(u32, Arc<Chan>)> = {
+            let mut m = lock(&self.chans);
+            let ids: Vec<u32> = m.iter().filter(|(_, c)| which(c)).map(|(id, _)| *id).collect();
+            ids.into_iter().filter_map(|id| m.remove(&id).map(|c| (id, c))).collect()
+        };
         for (id, c) in chans {
             c.end(status);
             if !self.down.is_cancelled() {
-                self.sched.push(CONTROL, wire::encode(ty::CLOSE, id, &[]));
+                self.push(CONTROL, wire::encode(ty::CLOSE, id, &[]));
             }
         }
     }
 
     /// Clean shutdown: `bye`, then the carrier closes once the writer has sent it.
     pub fn bye(self: &Arc<Self>, reason: &str) {
-        self.sched.push(CONTROL, wire::encode_json(ty::BYE, 0, &wire::Bye { reason: reason.into() }));
+        self.push(CONTROL, wire::encode_json(ty::BYE, 0, &wire::Bye { reason: reason.into() }));
         let s = self.clone();
         let reason = reason.to_string();
         tokio::spawn(async move {
@@ -344,22 +450,50 @@ impl Session {
         });
     }
 
-    async fn writer(self: Arc<Self>, mut wr: WriteHalf<Carrier>) {
-        let mut out = Vec::with_capacity(WRITE_BATCH + wire::MAX_FRAME_HIGH + 9);
-        loop {
-            loop {
-                out.clear();
-                self.sched.pop_into(&mut out, WRITE_BATCH);
-                if out.is_empty() {
-                    break;
-                }
-                if let Err(e) = wr.write_all(&out).await {
-                    self.set_down(format!("write failed: {e}"), ChannelStatus::Moved);
-                    return;
-                }
+    /// Queues a frame and sends it at once from the calling thread when the carrier is free.
+    fn push(&self, lane: usize, frame: Vec<u8>) {
+        self.sched.push(lane, frame);
+        self.send_now();
+    }
+
+    /// Sends what is queued without waiting: never blocks, and leaves the rest to the writer task
+    /// (woken by the push) when the carrier is busy, full or in use elsewhere.
+    fn send_now(&self) {
+        if self.down.is_cancelled() {
+            return;
+        }
+        let Ok(mut o) = self.out.try_lock() else { return };
+        // the writer task waits on the carrier's readiness: polling here would replace its waker
+        if o.busy {
+            return;
+        }
+        let mut cx = Context::from_waker(Waker::noop());
+        match o.drive(&self.sched, &mut cx) {
+            Poll::Ready(Ok(())) => {}
+            Poll::Pending => {
+                // full: hand over to the writer task, which polls with a waker of its own
+                o.busy = true;
+                drop(o);
+                self.sched.ready.notify_one();
             }
-            if wr.flush().await.is_err() {
-                self.set_down("write failed", ChannelStatus::Moved);
+            Poll::Ready(Err(e)) => {
+                drop(o);
+                self.set_down(format!("write failed: {e}"), ChannelStatus::Moved);
+            }
+        }
+    }
+
+    async fn writer(self: Arc<Self>) {
+        loop {
+            let r = std::future::poll_fn(|cx| {
+                let mut o = lock(&self.out);
+                let r = o.drive(&self.sched, cx);
+                o.busy = r.is_pending();
+                r
+            })
+            .await;
+            if let Err(e) = r {
+                self.set_down(format!("write failed: {e}"), ChannelStatus::Moved);
                 return;
             }
             tokio::select! {
@@ -367,14 +501,9 @@ impl Session {
                 _ = self.down.cancelled() => break,
             }
         }
-        loop {
-            out.clear();
-            self.sched.pop_into(&mut out, WRITE_BATCH);
-            if out.is_empty() || wr.write_all(&out).await.is_err() {
-                break;
-            }
-        }
-        let _ = wr.shutdown().await;
+        // the last frames (bye), then the carrier closes
+        let _ = tokio::time::timeout(Duration::from_secs(2), std::future::poll_fn(|cx| lock(&self.out).drive(&self.sched, cx))).await;
+        let _ = std::future::poll_fn(|cx| Pin::new(&mut lock(&self.out).wr).poll_shutdown(cx)).await;
     }
 
     async fn reader(self: Arc<Self>, rd: ReadHalf<Carrier>) {
@@ -386,7 +515,10 @@ impl Session {
                 _ = self.down.cancelled() => return,
             };
             match f {
-                Ok(f) => self.dispatch(f),
+                Ok(f) => {
+                    self.rx_frames.fetch_add(1, Ordering::Relaxed);
+                    self.dispatch(f)
+                }
                 Err(e) => {
                     let why = if e.kind() == io::ErrorKind::UnexpectedEof { "the phone closed the link".to_string() } else { format!("read failed: {e}") };
                     self.set_down(why, ChannelStatus::Moved);
@@ -399,15 +531,20 @@ impl Session {
     fn dispatch(&self, f: Frame) {
         let ch = f.channel;
         match f.ty {
-            ty::PING => self.sched.push(CONTROL, wire::encode(ty::PONG, 0, &f.payload)),
+            ty::PING => self.push(CONTROL, wire::encode(ty::PONG, 0, &f.payload)),
             ty::PONG => {
                 if let Ok(b) = <[u8; 8]>::try_from(f.payload.as_slice()) {
-                    self.last_pong.store(u64::from_be_bytes(b), Ordering::SeqCst);
+                    let n = u64::from_be_bytes(b);
+                    if n & CHECK_BIT != 0 {
+                        self.check_pong.send_replace(n);
+                    } else {
+                        self.last_pong.store(n, Ordering::SeqCst);
+                    }
                 }
             }
             ty::BYE => self.set_down(format!("the phone said bye ({})", bye_reason(&f.payload)), ChannelStatus::Moved),
             // the PC opens channels; a phone-side open has nothing to land on here
-            ty::OPEN => self.sched.push(CONTROL, wire::encode_json(ty::OPEN_ERR, ch, &wire::OpenErr { code: "unknown".into(), msg: "the PC accepts no channels".into() })),
+            ty::OPEN => self.push(CONTROL, wire::encode_json(ty::OPEN_ERR, ch, &wire::OpenErr { code: "unknown".into(), msg: "the PC accepts no channels".into() })),
             ty::OPEN_OK => {
                 if let Some(tx) = lock(&self.pending).remove(&ch) {
                     let _ = tx.send(Reply::Ok);
@@ -429,6 +566,9 @@ impl Session {
                 let c = lock(&self.chans).remove(&ch);
                 if let Some(c) = c {
                     let _ = c.status.send(ChannelStatus::Closed);
+                    if c.stream {
+                        return;
+                    }
                     // the feature reads what is queued, then the end
                     let r = {
                         let mut ib = lock(&c.rx);
@@ -464,6 +604,20 @@ impl Session {
                     });
                 }
             }
+            ty::NET => {
+                if let Ok(n) = serde_json::from_slice::<wire::PhoneNet>(&f.payload) {
+                    self.phone_net.send_if_modified(|cur| {
+                        let changed = cur.as_ref() != Some(&n);
+                        *cur = Some(n);
+                        changed
+                    });
+                }
+            }
+            ty::PAIR_BT_STATE => {
+                if let Ok(st) = serde_json::from_slice::<wire::PairBluetoothState>(&f.payload) {
+                    let _ = self.pair_bt.send_replace(Some(st));
+                }
+            }
             ty::SPEED => {
                 if let (Some(c), Ok(s)) = (lock(&self.chans).get(&ch).cloned(), serde_json::from_slice::<wire::Speed>(&f.payload)) {
                     if let Some(tx) = &c.speed {
@@ -481,30 +635,58 @@ impl Session {
         let mut nonce: u64 = rand::random::<u64>() | 1;
         let mut sent: Option<u64> = None;
         let mut missed = 0u32;
+        let low = self.tid.kind.class() == crate::Class::Low;
+        let (mut rx_seen, mut tx_seen) = (0u64, 0u64);
         loop {
             tokio::select! {
                 _ = tick.tick() => {}
                 _ = self.down.cancelled() => return,
             }
+            let (rx, tx) = (self.rx_frames.load(Ordering::Relaxed), self.tx_bytes.load(Ordering::Relaxed));
             if let Some(n) = sent {
-                if self.last_pong.load(Ordering::SeqCst) == n {
-                    missed = 0;
-                } else {
-                    missed += 1;
-                    if missed >= MISSED_PONGS {
-                        self.set_down("no answer to three pings", ChannelStatus::Moved);
-                        return;
-                    }
+                let pong = self.last_pong.load(Ordering::SeqCst) == n;
+                let (m, dead) = keepalive_tick(missed, pong, rx != rx_seen, tx != tx_seen, low);
+                missed = m;
+                if dead {
+                    self.set_down("no answer to three pings", ChannelStatus::Moved);
+                    return;
                 }
             }
-            nonce = nonce.wrapping_add(1);
+            (rx_seen, tx_seen) = (rx, tx);
+            nonce = nonce.wrapping_add(1) & !CHECK_BIT;
             sent = Some(nonce);
-            self.sched.push(CONTROL, wire::encode(ty::PING, 0, &nonce.to_be_bytes()));
+            self.push(CONTROL, wire::encode(ty::PING, 0, &nonce.to_be_bytes()));
         }
     }
 
+    /// Bytes queued for the phone and not yet taken by the carrier (the speed test keeps this
+    /// small on a slow link).
+    pub fn queued(&self) -> usize {
+        let unsent = self.out.try_lock().map(|o| o.buf.len() - o.pos).unwrap_or(0);
+        self.sched.queued() + unsent
+    }
+
+    /// One ping now, apart from the keepalive: whether the phone answers within `within` (a
+    /// workflow's "is the phone reachable over this link" step). False when the session is down.
+    pub async fn answers(&self, within: Duration) -> bool {
+        if self.down.is_cancelled() {
+            return false;
+        }
+        let nonce = rand::random::<u64>() | CHECK_BIT;
+        let mut rx = self.check_pong.subscribe();
+        let frames = self.rx_frames.load(Ordering::Relaxed);
+        self.push(CONTROL, wire::encode(ty::PING, 0, &nonce.to_be_bytes()));
+        let pong = tokio::select! {
+            r = tokio::time::timeout(within, rx.wait_for(|n| *n == nonce)) => matches!(r, Ok(Ok(_))),
+            _ = self.down.cancelled() => return false,
+        };
+        // a busy slow link (Bluetooth carrying the probe's coordination) may queue the pong
+        // behind data: frames that kept arriving mean the phone is there
+        pong || self.rx_frames.load(Ordering::Relaxed) != frames
+    }
+
     pub fn send_speed(&self, channel: u32, s: wire::Speed) {
-        self.sched.push(CONTROL, wire::encode_json(ty::SPEED, channel, &s));
+        self.push(CONTROL, wire::encode_json(ty::SPEED, channel, &s));
     }
 
     /// Phone to feature: one `data` payload into the channel's inbox, credit for it while it fits
@@ -528,7 +710,7 @@ impl Session {
             r.count(n as usize);
         }
         if grant > 0 {
-            self.sched.push(CONTROL, wire::encode(ty::CREDIT, id, &(grant as u32).to_be_bytes()));
+            self.push(CONTROL, wire::encode(ty::CREDIT, id, &(grant as u32).to_be_bytes()));
         }
     }
 
@@ -544,12 +726,14 @@ impl Session {
         let kill = CancellationToken::new();
         let chan = Arc::new(Chan {
             lane: priority.lane(),
+            stream,
             tx: Mutex::new(Tx { credit: if stream { 0 } else { wire::INITIAL_WINDOW as u64 }, ..Tx::default() }),
             rx: Mutex::default(),
             speed: speed_tx,
             kill: kill.clone(),
             status,
             rt: Mutex::new(None),
+            pinned: service.starts_with('_'),
         });
         // registered before `open` goes out: the phone may send data (or `speed`, `close`) right
         // behind its `open_ok`, and the reader dispatches it before this task wakes
@@ -567,7 +751,7 @@ impl Session {
         };
         let (tx, rx) = oneshot::channel();
         lock(&self.pending).insert(id, tx);
-        self.sched.push(CONTROL, wire::encode_json(ty::OPEN, id, &wire::Open { service: service.into(), priority, stream }));
+        self.push(CONTROL, wire::encode_json(ty::OPEN, id, &wire::Open { service: service.into(), priority, stream }));
         let reply = tokio::select! {
             r = tokio::time::timeout(OPEN_TIMEOUT, rx) => r,
             _ = self.down.cancelled() => { unregister(); abort(&pre); return Err(OpenError::NoTransport) }
@@ -606,7 +790,7 @@ impl Session {
                     if let Some(r) = lock(&chan.rt).take() {
                         r.close();
                     }
-                    self.sched.push(CONTROL, wire::encode(ty::CLOSE, id, &[]));
+                    self.push(CONTROL, wire::encode(ty::CLOSE, id, &[]));
                     return Err(OpenError::Io(e.to_string()));
                 }
             };
@@ -656,6 +840,27 @@ pub fn class_guess(kind: crate::Kind) -> u64 {
 
 /// The writer gathers queued frames up to this much per carrier write.
 const WRITE_BATCH: usize = 64 * 1024;
+
+/// How much the writer takes from the scheduler at once. On a slow link (Bluetooth, about 15 KB/s)
+/// one frame: a 64 KB batch would hold a ping for seconds behind bulk data it already committed.
+pub(crate) fn write_batch(class: crate::Class) -> usize {
+    match class {
+        crate::Class::High => WRITE_BATCH,
+        crate::Class::Low => 1,
+    }
+}
+
+/// One keepalive tick: the missed count after it, and whether the session is dead. Any frame
+/// from the phone shows the link is alive, and on a slow link so does the carrier taking bytes
+/// (Bluetooth writes are acknowledged by the phone): a pong stuck behind a speed test or bulk data
+/// is not a dead link.
+pub(crate) fn keepalive_tick(missed: u32, pong: bool, rx_moved: bool, tx_moved: bool, low: bool) -> (u32, bool) {
+    if pong || rx_moved || (low && tx_moved) {
+        return (0, false);
+    }
+    let m = missed + 1;
+    (m, m >= MISSED_PONGS)
+}
 const READ_BUF: usize = 64 * 1024;
 
 fn broken() -> io::Error {
@@ -682,7 +887,7 @@ impl MuxIo {
         }
         if lock(&self.s.chans).remove(&self.id).is_some() {
             let _ = self.c.status.send(ChannelStatus::Closed);
-            self.s.sched.push(self.c.lane, wire::encode(ty::CLOSE, self.id, &[]));
+            self.s.push(self.c.lane, wire::encode(ty::CLOSE, self.id, &[]));
         }
         let r = {
             let mut ib = lock(&self.c.rx);
@@ -721,7 +926,7 @@ impl AsyncRead for MuxIo {
             ib.read_into(buf)
         };
         if grant > 0 {
-            me.s.sched.push(CONTROL, wire::encode(ty::CREDIT, me.id, &(grant as u32).to_be_bytes()));
+            me.s.push(CONTROL, wire::encode(ty::CREDIT, me.id, &(grant as u32).to_be_bytes()));
         }
         Poll::Ready(Ok(()))
     }
@@ -752,7 +957,7 @@ impl AsyncWrite for MuxIo {
             tx.credit -= t as u64;
             t
         };
-        me.s.sched.push(me.c.lane, wire::encode(ty::DATA, me.id, &buf[..take]));
+        me.s.push(me.c.lane, wire::encode(ty::DATA, me.id, &buf[..take]));
         if let Some(r) = &me.rt {
             r.count(take);
         }
@@ -972,6 +1177,45 @@ fn bye_reason(p: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_starved_pong_on_a_slow_link_is_not_a_dead_link() {
+        // a speed test floods Bluetooth: no pong for many ticks, but the phone keeps taking bytes
+        let mut missed = 0;
+        for _ in 0..10 {
+            let (m, dead) = keepalive_tick(missed, false, false, true, true);
+            assert!(!dead);
+            missed = m;
+        }
+        // or keeps sending (the download phase)
+        assert_eq!(keepalive_tick(2, false, true, false, true), (0, false));
+        // silence both ways: dead after three ticks, as before
+        let mut missed = 0;
+        let mut dead = false;
+        for _ in 0..MISSED_PONGS {
+            (missed, dead) = keepalive_tick(missed, false, false, false, true);
+        }
+        assert!(dead);
+        // a fast link: bytes the kernel took prove nothing, only the phone's own frames do
+        assert_eq!(keepalive_tick(2, false, false, true, false), (3, true));
+        assert_eq!(keepalive_tick(2, true, false, false, false), (0, false));
+    }
+
+    #[test]
+    fn a_slow_link_commits_one_frame_at_a_time() {
+        let s = Sched::default();
+        for _ in 0..8 {
+            s.push(3, vec![0; wire::MAX_FRAME_LOW + 9]);
+        }
+        let mut out = Vec::new();
+        s.pop_into(&mut out, write_batch(crate::Class::Low));
+        assert_eq!(out.len(), wire::MAX_FRAME_LOW + 9, "one bulk frame, so a ping waits for at most that");
+        // a ping queued now goes before the remaining bulk
+        s.push(CONTROL, vec![9]);
+        assert_eq!(s.pop(), Some(vec![9]));
+        assert_eq!(s.queued(), 7 * (wire::MAX_FRAME_LOW + 9));
+        assert!(write_batch(crate::Class::High) >= 64 * 1024);
+    }
 
     #[test]
     fn interactive_and_bulk_are_not_starved() {

@@ -895,7 +895,7 @@ impl Same {
     }
 
     async fn t_webrtc(self: &Arc<Self>, m: &'static str) {
-        if self.rtc.lock().await.is_none() {
+        if !crate::rtc::wait_session(&self.rtc, &self.eng.cancel).await {
             return self.eng.fail(&id(m), "no WebRTC session (no offer or answer)");
         }
         let end = tokio::time::Instant::now() + Duration::from_secs(45);
@@ -926,7 +926,7 @@ impl Same {
         }
     }
 
-    /// Every outbound test of this set at once.
+    /// Every outbound test of this set, through the PC's testing queue ([`Engine::queue`]).
     pub async fn run_out(self: &Arc<Self>) {
         let role = self.eng.role;
         let mut futs: Vec<BoxFut<()>> = Vec::new();
@@ -971,15 +971,18 @@ impl Same {
                     continue;
                 }
             };
-            let me = self.clone();
-            futs.push(Box::pin(async move {
-                // one failing method never stops the others
-                let h = tokio::spawn(f);
-                if let Err(e) = h.await {
-                    me.eng.fail(&id(m), format!("internal error: {e}"));
+            // every test reports, whatever hangs: one that never ends is a failure of its own
+            // (never silence), with a bound well past its own timeouts
+            let bound = if matches!(m, "webrtc" | "webrtcu") { Duration::from_secs(75) } else { Duration::from_secs(20) };
+            let eng = self.eng.clone();
+            let f: BoxFut<()> = Box::pin(async move {
+                if tokio::time::timeout(bound, f).await.is_err() {
+                    eng.fail(&id(m), format!("the test did not end within {} s", bound.as_secs()));
                 }
-            }));
+            });
+            futs.push(self.eng.queue(id(m), f));
         }
+        // the testing queue: a few at a time, in registry order
         futures_util::future::join_all(futs).await;
     }
 }

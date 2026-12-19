@@ -9,7 +9,9 @@ use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader, ReadHalf, WriteHalf};
 use tokio::sync::Mutex;
 
-pub const VERSION: u32 = 1;
+/// 2: each set's details come in their own `blob` the moment that set is ready, and the WebRTC
+/// offer and answer in `rtc` messages, so no side waits for the slowest set before probing.
+pub const VERSION: u32 = 2;
 /// The `profiles` capability the hello messages carry.
 pub const PROFILES_VERSION: u32 = 1;
 
@@ -32,6 +34,11 @@ pub enum Msg {
         side: String,
         /// `{"same": <info>, "diff": <info>}`; a flat info object counts for both sets.
         data: Value,
+    },
+    /// A WebRTC offer (phone) or answer (PC) for `set`, sent once gathered; off the blob's path.
+    Rtc {
+        set: String,
+        sdp: String,
     },
     Clock {
         pc_ms: u64,

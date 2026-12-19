@@ -110,6 +110,53 @@ impl NetworkKey {
     }
 }
 
+/// The network's identity for caches keyed per network (the data link's per-method speeds and
+/// probe results): the gateway's MAC and the subnet, with the kind and the SSID alongside. Unlike
+/// [`NetworkKey::matches`] it never goes by the Network List Manager's profile (one profile can
+/// span many routers) or by a name: two networks called "Home" behind different routers, or on
+/// different subnets, are different networks here. Hashed, so no MAC or SSID is stored. None when
+/// neither the gateway's MAC nor the subnet is known.
+pub fn identity(f: &NetworkFacts) -> Option<String> {
+    if f.gateway_mac.is_none() && f.subnet.is_none() {
+        return None;
+    }
+    let kind = match f.kind.unwrap_or(NetKind::Unknown) {
+        NetKind::Wifi => "wifi",
+        NetKind::Wired => "wired",
+        NetKind::Hotspot => "hotspot",
+        NetKind::Unknown => "unknown",
+    };
+    let mac = f.gateway_mac.as_deref().unwrap_or("").to_ascii_lowercase();
+    Some(digest(&["identity", kind, f.ssid.as_deref().unwrap_or(""), &mac, f.subnet.as_deref().unwrap_or("")]))
+}
+
+/// [`identity`] of the network on the default route (or of the adapter owning `local_ip`). No
+/// Network List Manager call: only the adapter table, the SSID and the gateway's neighbor entry.
+pub fn current_identity(local_ip: Option<IpAddr>) -> Option<String> {
+    let table = netinfo::adapters();
+    let a = local_ip.and_then(|ip| table.iter().find(|a| a.ip == ip).cloned()).or_else(|| netinfo::primary_adapter(&table))?;
+    let f = NetworkFacts {
+        kind: Some(if a.is_wifi_direct() {
+            NetKind::Hotspot
+        } else if a.ieee80211 {
+            NetKind::Wifi
+        } else {
+            NetKind::Wired
+        }),
+        ssid: if a.is_wifi() { netinfo::ssid_of(&a.guid) } else { None },
+        gateway_mac: match a.gateway {
+            Some(IpAddr::V4(g)) => netinfo::neighbor_mac(g, a.index),
+            _ => None,
+        },
+        subnet: match a.ip {
+            IpAddr::V4(ip) => Some(netinfo::subnet_of(ip, a.prefix)),
+            IpAddr::V6(_) => None,
+        },
+        ..Default::default()
+    };
+    identity(&f)
+}
+
 fn digest(parts: &[&str]) -> String {
     let mut h = Sha256::new();
     h.update(b"tetherly-network-v1");
@@ -295,11 +342,26 @@ mod tests {
         assert_eq!(none.matches(&none), None, "a key with nothing to compare matches nothing");
     }
 
+    #[test]
+    fn identity_is_router_and_subnet_not_name() {
+        let home = |mac: &str, subnet: &str| NetworkFacts { kind: Some(NetKind::Wifi), ssid: Some("Home".into()), nlm_name: Some("Home".into()), gateway_mac: Some(mac.into()), subnet: Some(subnet.into()), ..Default::default() };
+        let a = identity(&home("AA:BB:CC:00:00:01", "192.168.1.0/24")).unwrap();
+        assert_eq!(identity(&home("aa:bb:cc:00:00:01", "192.168.1.0/24")).unwrap(), a, "the MAC's case does not matter");
+        assert_ne!(identity(&home("AA:BB:CC:00:00:02", "192.168.1.0/24")).unwrap(), a, "same SSID, another router");
+        assert_ne!(identity(&home("AA:BB:CC:00:00:01", "192.168.2.0/24")).unwrap(), a, "same router MAC, another subnet");
+        // the NLM id never decides: one Windows profile can span routers
+        let mut x = home("AA:BB:CC:00:00:01", "192.168.1.0/24");
+        x.nlm_id = Some("{abc}".into());
+        assert_eq!(identity(&x).unwrap(), a);
+        assert_eq!(identity(&NetworkFacts { ssid: Some("Home".into()), ..Default::default() }), None, "a name alone is no identity");
+        assert!(!a.contains("aa:bb") && a.len() == 64);
+    }
+
     /// Read-only: asks Windows about this PC's network. Never fails.
     #[test]
     fn reads_this_pcs_network() {
         let k = current_network();
         assert_eq!(k.version, KEY_VERSION);
-        eprintln!("{k:?}");
+        eprintln!("{k:?} identity {:?}", current_identity(None));
     }
 }

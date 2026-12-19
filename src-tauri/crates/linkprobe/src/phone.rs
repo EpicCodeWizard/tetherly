@@ -5,10 +5,9 @@ use crate::coord::{unix_ms, Conn, Msg, WireProfile};
 use crate::diff::Diff;
 use crate::engine::{Dir, Engine, Event, Role, Status};
 use crate::methods::{MethodId, Set};
-use crate::rtc::{self, Rtc};
+use crate::rtc;
 use crate::same::Same;
 use crate::side::SideOpts;
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -163,7 +162,7 @@ where
                             })
                             .await;
                     }
-                    Event::Log(_) => {}
+                    Event::Log(_) | Event::Attempt { .. } => {}
                 }
             }
         });
@@ -175,21 +174,7 @@ where
         None => None,
     };
     let diff = Diff::start(eng.clone(), so.clone(), None, &table).await;
-    diff.setup().await;
     let mut out = PhoneOutcome::default();
-    let mut rtcs: HashMap<Set, Rtc> = HashMap::new();
-    let mut offers: HashMap<Set, String> = HashMap::new();
-    if let Some(s) = &same {
-        if let Ok((r, sdp)) = rtc::offer(eng.clone(), Set::Same, &s.rtc_opts()).await {
-            *s.rtc.lock().await = None;
-            rtcs.insert(Set::Same, r);
-            offers.insert(Set::Same, sdp);
-        }
-    }
-    if let Ok((r, sdp)) = rtc::offer(eng.clone(), Set::Diff, &diff.rtc_opts()).await {
-        rtcs.insert(Set::Diff, r);
-        offers.insert(Set::Diff, sdp);
-    }
     let mut pending = Some(first);
     loop {
         let m = match pending.take() {
@@ -206,42 +191,66 @@ where
         match m {
             Msg::Hello { .. } => {
                 let _ = conn.send(&phone_hello()).await;
-                let mut data = serde_json::json!({});
+                // each set's details go the moment they are ready, the offers on their own
                 if let Some(s) = &same {
-                    data["same"] = s.blob(offers.get(&Set::Same).cloned());
+                    let _ = conn.send(&Msg::Blob { side: "phone".into(), data: serde_json::json!({ "same": s.blob(None) }) }).await;
+                    let (conn, eng, s) = (conn.clone(), eng.clone(), s.clone());
+                    tokio::spawn(async move {
+                        if let Ok((r, sdp)) = rtc::offer(eng, Set::Same, &s.rtc_opts()).await {
+                            *s.rtc.lock().await = Some(r);
+                            let _ = conn.send(&Msg::Rtc { set: "same".into(), sdp }).await;
+                        }
+                    });
                 }
-                data["diff"] = diff.blob(offers.get(&Set::Diff).cloned());
-                let _ = conn.send(&Msg::Blob { side: "phone".into(), data }).await;
+                let (conn, eng, diff) = (conn.clone(), eng.clone(), diff.clone());
+                tokio::spawn(async move {
+                    diff.setup().await;
+                    let _ = conn.send(&Msg::Blob { side: "phone".into(), data: serde_json::json!({ "diff": diff.blob(None) }) }).await;
+                    if let Ok((r, sdp)) = rtc::offer(eng, Set::Diff, &diff.rtc_opts()).await {
+                        *diff.rtc.lock().await = Some(r);
+                        let _ = conn.send(&Msg::Rtc { set: "diff".into(), sdp }).await;
+                    }
+                });
             }
             Msg::Blob { side, data } if side == "pc" => {
                 if let (Some(s), true) = (&same, data["same"].is_object()) {
                     s.set_peer(data["same"].clone());
-                    if let (Some(a), Some(r)) = (data["same"]["rtc_answer"].as_str(), rtcs.remove(&Set::Same)) {
-                        let _ = rtc::set_answer(&r, a).await;
-                        *s.rtc.lock().await = Some(r);
-                    }
                 }
                 if data["diff"].is_object() {
                     diff.set_peer(data["diff"].clone());
-                    if let (Some(a), Some(r)) = (data["diff"]["rtc_answer"].as_str(), rtcs.remove(&Set::Diff)) {
-                        let _ = rtc::set_answer(&r, a).await;
-                        *diff.rtc.lock().await = Some(r);
+                }
+            }
+            Msg::Rtc { set, sdp } => {
+                let slot = match Set::parse(&set) {
+                    Some(Set::Same) => same.as_ref().map(|s| &s.rtc),
+                    Some(Set::Diff) => Some(&diff.rtc),
+                    None => None,
+                };
+                if let Some(slot) = slot {
+                    if let Some(r) = slot.lock().await.as_ref() {
+                        let _ = rtc::set_answer(r, &sdp).await;
                     }
                 }
             }
             Msg::Clock { pc_ms, .. } => {
                 let _ = conn.send(&Msg::Clock { pc_ms, phone_ms: Some(unix_ms()) }).await;
             }
-            Msg::Run { id, secs, .. } => {
+            Msg::Run { id, secs, set, .. } => {
                 let (conn, same, diff) = (conn.clone(), same.clone(), diff.clone());
+                let (do_same, do_diff) = (set != "diff", set != "same");
                 tokio::spawn(async move {
                     let window = Duration::from_secs(secs.saturating_sub(10).clamp(15, 90));
                     let a = async {
-                        if let Some(s) = same {
+                        if let (Some(s), true) = (same, do_same) {
                             s.run_out().await
                         }
                     };
-                    tokio::join!(a, diff.run_out(window));
+                    let b = async {
+                        if do_diff {
+                            diff.run_out(window).await
+                        }
+                    };
+                    tokio::join!(a, b);
                     let _ = conn.send(&Msg::Done { id }).await;
                 });
             }

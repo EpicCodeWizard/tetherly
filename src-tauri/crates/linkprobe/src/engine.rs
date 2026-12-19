@@ -146,7 +146,70 @@ impl Metrics {
 pub enum Event {
     /// A direction finished (out) or a PING arrived (in).
     Result { id: MethodId, dir: Dir, status: Status, detail: String, iface: Option<String> },
+    /// A method's place in the testing queue changed (the PC only: [`Engine::queue`]).
+    Attempt { id: MethodId, state: Attempt },
     Log(String),
+}
+
+/// How many availability tests the PC runs at once: every method in parallel (the owner's spec),
+/// so a slow one (a hole punch, a multicast timeout) never holds up a fast one. More than the
+/// registry has; the queue stays for its order and its progress events.
+pub const TEST_SLOTS: usize = 64;
+
+/// A method's place in the testing queue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Attempt {
+    /// Waiting for one of the [`TEST_SLOTS`].
+    Queued,
+    /// Its availability test runs now.
+    Testing,
+    /// Its test ended (its result is the method's `Result`).
+    Done,
+}
+
+/// The testing queue: at most `slots` tests in flight, the others waiting in the order they
+/// asked (tokio's semaphore is fair). Counts what runs now and the most that ever ran at once.
+pub struct Slots {
+    sem: Arc<tokio::sync::Semaphore>,
+    gauge: Arc<Mutex<(usize, usize)>>,
+}
+
+/// One slot of [`Slots`], given back when dropped.
+pub struct Slot {
+    _permit: tokio::sync::OwnedSemaphorePermit,
+    gauge: Arc<Mutex<(usize, usize)>>,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.gauge.lock().unwrap_or_else(|e| e.into_inner()).0 -= 1;
+    }
+}
+
+impl Slots {
+    pub fn new(slots: usize) -> Slots {
+        Slots { sem: Arc::new(tokio::sync::Semaphore::new(slots)), gauge: Arc::default() }
+    }
+
+    /// Waits for a slot, behind every caller that asked before.
+    pub async fn take(&self) -> Slot {
+        let permit = self.sem.clone().acquire_owned().await.expect("the semaphore is never closed");
+        let mut g = self.gauge.lock().unwrap_or_else(|e| e.into_inner());
+        g.0 += 1;
+        g.1 = g.1.max(g.0);
+        Slot { _permit: permit, gauge: self.gauge.clone() }
+    }
+
+    /// Tests in flight now.
+    pub fn running(&self) -> usize {
+        self.gauge.lock().unwrap_or_else(|e| e.into_inner()).0
+    }
+
+    /// The most tests that were in flight at once.
+    pub fn peak(&self) -> usize {
+        self.gauge.lock().unwrap_or_else(|e| e.into_inner()).1
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -274,6 +337,8 @@ pub struct Engine {
     events: mpsc::UnboundedSender<Event>,
     epoch: Instant,
     pub cancel: CancellationToken,
+    /// The PC's testing queue ([`Engine::queue`]).
+    pub slots: Slots,
 }
 
 impl Engine {
@@ -293,6 +358,34 @@ impl Engine {
             events,
             epoch: Instant::now(),
             cancel,
+            slots: Slots::new(TEST_SLOTS),
+        })
+    }
+
+    /// Runs `test`, the availability test of `id`, through the testing queue: on the PC it waits
+    /// for one of the [`TEST_SLOTS`] behind every test queued before it (reported queued, then
+    /// testing, then done); the phone's side runs at once, as the phone app does. Await the
+    /// returned futures together in the order made (`join_all` polls them in order, and the
+    /// queue is first come, first served).
+    pub fn queue(self: &Arc<Self>, id: MethodId, test: crate::BoxFut<()>) -> crate::BoxFut<()> {
+        let pc = self.role == Role::Pc;
+        if pc {
+            let _ = self.events.send(Event::Attempt { id: id.clone(), state: Attempt::Queued });
+        }
+        let me = self.clone();
+        Box::pin(async move {
+            let slot = if pc { Some(me.slots.take().await) } else { None };
+            if pc {
+                let _ = me.events.send(Event::Attempt { id: id.clone(), state: Attempt::Testing });
+            }
+            // one failing test never stops the others
+            if let Err(e) = tokio::spawn(test).await {
+                me.fail(&id, format!("internal error: {e}"));
+            }
+            drop(slot);
+            if pc {
+                let _ = me.events.send(Event::Attempt { id, state: Attempt::Done });
+            }
         })
     }
 

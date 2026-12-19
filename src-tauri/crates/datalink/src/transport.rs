@@ -98,6 +98,19 @@ pub trait Transport: Send + Sync {
     }
     /// Cancelled by the transport's own down event (cable out, BLE link lost, address gone).
     fn gone(&self) -> CancellationToken;
+    /// A new transport to the same place, for the repair of a dropped one (None: not repairable).
+    fn fresh(&self) -> Option<Arc<dyn Transport>> {
+        None
+    }
+    /// The PC address it is bound to (wifi), so it goes at once when the PC loses that address.
+    fn local_ip(&self) -> Option<IpAddr> {
+        None
+    }
+    /// The phone address it dials (wifi), so an address with no route is skipped until the
+    /// network changes.
+    fn remote(&self) -> Option<SocketAddr> {
+        None
+    }
 }
 
 // ---------------------------------------------------------------------- wired
@@ -118,10 +131,19 @@ impl Wired {
         Ok(Wired { device_id: d.device_id, gone: CancellationToken::new() })
     }
 
+    /// A phone usbmux just reported attached.
+    pub fn on(device_id: i64) -> Wired {
+        Wired { device_id, gone: CancellationToken::new() }
+    }
+
     async fn connect(device_id: i64) -> io::Result<Carrier> {
         match usbmux_client().connect(device_id, DATA_PORT).await {
             Ok((0, Some(s))) => Ok(Box::new(s)),
-            Ok((n, _)) => Err(io::Error::new(io::ErrorKind::ConnectionRefused, format!("Tetherly is not listening on the cable (usbmux result {n}): open it on the iPhone"))),
+            // usbmuxd results: 2 BADDEV (the device id is gone: re-plugged or its driver
+            // changed), 3 CONNREFUSED (nothing listens on the phone's port)
+            Ok((2, _)) => Err(io::Error::new(io::ErrorKind::NotFound, "the iPhone left usbmux (usbmux result 2): it was re-plugged or its driver changed")),
+            Ok((3, _)) => Err(io::Error::new(io::ErrorKind::ConnectionRefused, "Tetherly is not listening on the cable (usbmux result 3): open it on the iPhone")),
+            Ok((n, _)) => Err(io::Error::new(io::ErrorKind::ConnectionRefused, format!("usbmux refused the connection (result {n})"))),
             Err(e) => Err(io::Error::other(format!("usbmux: {e}"))),
         }
     }
@@ -142,6 +164,10 @@ impl Transport for Wired {
     }
     fn gone(&self) -> CancellationToken {
         self.gone.clone()
+    }
+    fn fresh(&self) -> Option<Arc<dyn Transport>> {
+        // detached: usbmux no longer has the device, nothing to repair
+        (!self.gone.is_cancelled()).then(|| Arc::new(Wired::on(self.device_id)) as Arc<dyn Transport>)
     }
 }
 
@@ -184,10 +210,47 @@ impl Wifi {
 
     async fn connect(t: WifiTarget) -> io::Result<Carrier> {
         let pin = t.if_index.filter(|_| t.local_ip.is_some_and(|l| !l.is_loopback()));
-        let s = linkprobe::net::connect_bound(t.addr, t.local_ip, pin, Duration::from_secs(4)).await?;
+        // a link-local IPv6 address needs the PC's interface: without a scope the connect fails
+        // at once, so each interface with a link-local address of its own is tried
+        let scopes = link_local_scopes(&t);
+        if !scopes.is_empty() {
+            let mut last = io::Error::new(io::ErrorKind::AddrNotAvailable, "no interface with a link-local IPv6 address");
+            for (scope, _) in scopes {
+                let mut a = t.addr;
+                if let SocketAddr::V6(v6) = &mut a {
+                    v6.set_scope_id(scope);
+                }
+                match linkprobe::net::connect_bound(a, None, Some(scope), Duration::from_secs(3)).await {
+                    Ok(s) => {
+                        let _ = s.set_nodelay(true);
+                        return Ok(Box::new(s));
+                    }
+                    Err(e) => last = io::Error::new(e.kind(), format!("{a}: {e}")),
+                }
+            }
+            return Err(last);
+        }
+        let s = linkprobe::net::connect_bound(t.addr, t.local_ip, pin, Duration::from_secs(4)).await.map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", t.addr)))?;
         let _ = s.set_nodelay(true);
         Ok(Box::new(s))
     }
+}
+
+/// For a link-local IPv6 target with no interface of its own (scope 0 and no saved interface): the
+/// PC's interfaces that have a link-local IPv6 address, Wi-Fi first, with that address.
+fn link_local_scopes(t: &WifiTarget) -> Vec<(u32, IpAddr)> {
+    let SocketAddr::V6(v6) = t.addr else { return vec![] };
+    if (v6.ip().segments()[0] & 0xffc0) != 0xfe80 || v6.scope_id() != 0 || t.if_index.is_some() {
+        return vec![];
+    }
+    let mut v: Vec<(bool, u32, IpAddr)> = linkprobe::netinfo::adapters()
+        .into_iter()
+        .filter(|a| matches!(a.ip, IpAddr::V6(ip) if (ip.segments()[0] & 0xffc0) == 0xfe80))
+        .map(|a| (!a.ieee80211, a.index, a.ip))
+        .collect();
+    v.sort();
+    v.dedup_by_key(|x| x.1);
+    v.into_iter().map(|(_, i, ip)| (i, ip)).collect()
 }
 
 /// The preamble token: SHA-256 of the profile's PC token text.
@@ -215,12 +278,21 @@ impl Transport for Wifi {
     fn gone(&self) -> CancellationToken {
         self.gone.clone()
     }
+    fn fresh(&self) -> Option<Arc<dyn Transport>> {
+        Some(Arc::new(Wifi { target: self.target.clone(), token: self.token, gone: CancellationToken::new() }))
+    }
+    fn local_ip(&self) -> Option<IpAddr> {
+        self.target.local_ip
+    }
+    fn remote(&self) -> Option<SocketAddr> {
+        Some(self.target.addr)
+    }
 }
 
 // ---------------------------------------------------------------------- bluetooth
 
-/// The GATT data pair (`8B1F5A03`/`8B1F5A04`). One carrier per GATT subscription, no extra
-/// streams: the raw byte stream is cut into chunks of ATT MTU - 3, one write or notification each.
+/// The data pair of the PC's link service (`8B1F5A33`/`8B1F5A34`, the phone app connects to the
+/// PC). One carrier per phone open, no extra streams: the raw byte stream is cut into chunks of ATT MTU - 3, one write or notification each.
 pub struct Bluetooth {
     name_hint: String,
     gone: CancellationToken,
@@ -233,7 +305,9 @@ impl Bluetooth {
     }
 
     async fn connect(hint: String, gone: CancellationToken) -> io::Result<Carrier> {
-        let (central, rx) = tokio::task::spawn_blocking(move || bluetooth::datalink::connect(&hint, Duration::from_secs(8)))
+        // never pairs: the phone connects to the PC on setup's bond
+        let notes: bluetooth::bond::Notes = Arc::new(|n| crate::link::Link::global().pairing_note(n));
+        let (central, rx) = tokio::task::spawn_blocking(move || bluetooth::datalink::connect(&hint, Duration::from_secs(8), &notes))
             .await
             .map_err(io::Error::other)?
             .map_err(|e| io::Error::new(io::ErrorKind::NotConnected, e))?;
@@ -241,7 +315,8 @@ impl Bluetooth {
         let _ = central.on_disconnect(move || g.cancel());
         let chunk = central.mtu().max(23) - 3;
         let central = Arc::new(central);
-        let (app, mine) = tokio::io::duplex(64 * 1024);
+        // a few chunks of buffer only: what sits here is ahead of every ping (see `ble_window`)
+        let (app, mine) = tokio::io::duplex(ble_window(chunk));
         let (mut rd, mut wr) = tokio::io::split(mine);
         // notifications: a blocking receiver that ends when the Central is dropped
         let (ntx, mut nrx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
@@ -266,7 +341,7 @@ impl Bluetooth {
             g.cancel();
         });
         // writes with response, one at a time, on a thread of their own (WinRT joins block)
-        let (wtx, mut wrx) = tokio::sync::mpsc::channel::<Vec<u8>>(8);
+        let (wtx, mut wrx) = tokio::sync::mpsc::channel::<Vec<u8>>(2);
         let g = gone.clone();
         std::thread::Builder::new()
             .name("datalink-ble-tx".into())
@@ -297,6 +372,12 @@ impl Bluetooth {
     }
 }
 
+/// The Bluetooth carrier's buffer: four chunks (at least 1 KB). At about 15 KB/s every byte
+/// buffered below the session's scheduler delays a ping, so this stays well under a second.
+pub fn ble_window(chunk: usize) -> usize {
+    (chunk * 4).max(1024)
+}
+
 impl Transport for Bluetooth {
     fn id(&self) -> TransportId {
         TransportId::of(Kind::Bluetooth)
@@ -317,5 +398,8 @@ impl Transport for Bluetooth {
     }
     fn gone(&self) -> CancellationToken {
         self.gone.clone()
+    }
+    fn fresh(&self) -> Option<Arc<dyn Transport>> {
+        Some(Arc::new(Bluetooth::new(&self.name_hint)))
     }
 }

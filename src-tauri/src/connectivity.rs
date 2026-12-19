@@ -5,7 +5,10 @@
 //!
 //! Event sources: usbmux `Listen` (attach and detach), the Bluetooth radio's `StateChanged`, the
 //! paired iPhone's `ConnectionStatusChanged` and the Tetherly advertisement, and IP Helper
-//! interface and address change notifications. Checks run at startup and once per event.
+//! interface and address change notifications. Checks run at startup and once per event. The
+//! `Listen` session stays open: when csmuxd restarts it is reopened on its own (0.5 s,
+//! 1 s, 2 s, then every 5 s until usbmux takes it), and the iPhone the new session reports is an
+//! event, since it may have been attached while nobody listened.
 //!
 //! "Cable" is the phone on the cable with Tetherly answering. While Tetherly answers, the PC holds
 //! one connection to it; the phone closing it (app closed or suspended, cable out) is the event.
@@ -56,6 +59,17 @@ struct WinEnv {
 }
 
 static USB_LISTENING: AtomicBool = AtomicBool::new(false);
+/// The usbmux in use moved (Apple's service and csmuxd, [`usb::usbmux::port`]): the `Listen`
+/// session reopens on the new one at once.
+static USBMUX_MOVED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// The usbmux port changed (a driver switch): the watcher's `Listen` follows it now, and the
+/// cable is checked again.
+pub fn usbmux_moved() {
+    USBMUX_MOVED.notify_one();
+    drop_hold();
+    trigger(Trigger::Usb);
+}
 
 /// How often the PC tries the phone app while the phone is on the cable and Tetherly is closed.
 const CABLE_POLL: Duration = Duration::from_millis(100);
@@ -66,9 +80,89 @@ static CABLE_POLLING: AtomicBool = AtomicBool::new(false);
 /// The phone's own network as it reported it on the held connection: 0 unknown, 1 up, 2 down
 /// (no Wi-Fi and no cellular). The phone sends it on every change; the PC has no event of its own.
 static PHONE_NET: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// The phone's network as last reported on any held connection (0 never): a held connection
+/// that comes back (after every probe, which takes the port over) repeats the same line, and only
+/// a different value is a change.
+static PHONE_NET_LAST: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// The watcher is connecting to the phone's coordination port now (see [`coord_free`]).
+static COORD_CONNECTING: AtomicBool = AtomicBool::new(false);
+
+/// Nothing of the watcher's is connecting to the phone's coordination port. The phone keeps one
+/// coordination session (a new connection replaces the old), so the probe waits for this after
+/// taking the job lock, and the watcher, which sets the flag before it looks at the lock, drops a
+/// connection it made after a job started.
+pub fn coord_free() -> bool {
+    !COORD_CONNECTING.load(Ordering::SeqCst)
+}
+
+/// Connects to the phone's coordination port unless a profile job holds it, never racing a job
+/// that starts meanwhile (see [`coord_free`]).
+async fn coord_connect(c: &usb::usbmux::aio::UsbmuxClient, device: i64) -> Option<tokio::net::TcpStream> {
+    COORD_CONNECTING.store(true, Ordering::SeqCst);
+    let r = if job_running() { None } else { c.connect(device, linkprobe::methods::consts::COORD_PORT).await.ok() };
+    let s = match r {
+        Some((0, Some(s))) if !job_running() => Some(s),
+        _ => None,
+    };
+    COORD_CONNECTING.store(false, Ordering::SeqCst);
+    s
+}
+
+/// The longest the wireless check waits for the data link's search (nothing up yet, launch or
+/// total loss) to end. With anything up the data link answers at once.
+const LINK_SETTLE: Duration = Duration::from_secs(15);
 
 /// The last cable check saw the phone on USB (with or without Tetherly answering).
 static USB_PRESENT: AtomicBool = AtomicBool::new(false);
+
+/// The data link has a transport of `kind` up: it is the source of truth for what reaches the
+/// phone, so a fact it has up is up here too (the watcher's own checks can lag or miss it).
+fn link_has(kind: datalink::Kind) -> bool {
+    datalink::Link::get().is_some_and(|l| l.status().transports.iter().any(|t| t.transport.as_ref().is_some_and(|t| t.kind == kind)))
+}
+
+/// The phone may be reached over `kind` now: never before setup completes, the cable alone in
+/// wired mode (the data link's hold, which pairflow sets). The watcher connects to nothing else.
+fn may_reach(kind: datalink::Kind) -> bool {
+    datalink::Link::get().is_some_and(|l| l.allowed(kind))
+}
+
+/// What the data link says of Bluetooth now, for the watcher's Bluetooth fact.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct BtLook {
+    /// The data link's Bluetooth transport is up.
+    up: bool,
+    /// An LE pairing is in flight (it waits on the user: no "connect Bluetooth" meanwhile).
+    pairing: bool,
+    /// A run of the Bluetooth workflow or a Bluetooth bring-up is going now.
+    in_flight: bool,
+}
+
+fn bt_look() -> BtLook {
+    let pairing = bluetooth::bond::pairing_now();
+    let Some(l) = datalink::Link::get() else { return BtLook { pairing, ..BtLook::default() } };
+    let s = l.status();
+    let bt = |t: &datalink::TransportId| t.kind == datalink::Kind::Bluetooth;
+    BtLook {
+        up: s.transports.iter().any(|t| t.transport.as_ref().is_some_and(bt)),
+        pairing: pairing || s.bluetooth_pairing.is_some(),
+        in_flight: s.connecting.iter().any(bt) || s.workflows.iter().any(|w| w.workflow == datalink::Workflow::Bluetooth && w.running),
+    }
+}
+
+/// The Bluetooth fact as far as the data link settles it: Some(true) up or pairing; `last` (the
+/// answer before) while a run or bring-up is in flight, which is no change of state; None: ask
+/// the OS whether the phone answers. A run in flight used to count as "up": every run flipped the
+/// fact, the decision and the "connect Bluetooth" prompt on and off again, twice a second.
+fn bt_settled(look: BtLook, last: bool) -> Option<bool> {
+    if look.up || look.pairing {
+        return Some(true);
+    }
+    if look.in_flight {
+        return Some(last);
+    }
+    None
+}
 
 fn holding() -> bool {
     CABLE_HOLD.lock().unwrap_or_else(|e| e.into_inner()).is_some()
@@ -108,8 +202,13 @@ fn hold(stream: tokio::net::TcpStream) {
                             let v = serde_json::from_slice::<serde_json::Value>(&line).unwrap_or_default();
                             if v["t"] == "phone_net" {
                                 let up = v["up"].as_bool().unwrap_or(true);
-                                PHONE_NET.store(if up { 1 } else { 2 }, Ordering::SeqCst);
-                                trigger(Trigger::Network);
+                                let now = if up { 1 } else { 2 };
+                                PHONE_NET.store(now, Ordering::SeqCst);
+                                // the same line again on a held connection that came back is
+                                // no change (it re-ran the Wi-Fi workflow after every probe)
+                                if PHONE_NET_LAST.swap(now, Ordering::SeqCst) != now {
+                                    trigger(Trigger::Network);
+                                }
                             }
                             line.clear();
                         }
@@ -154,9 +253,12 @@ fn start_cable_poll() {
             if job_running() {
                 continue;
             }
+            if !may_reach(datalink::Kind::Wired) {
+                break;
+            }
             let devs = c.list_devices().await.unwrap_or_default();
             let Some(d) = devs.iter().find(|d| d.is_usb()) else { break };
-            if let Ok((0, Some(s))) = c.connect(d.device_id, linkprobe::methods::consts::COORD_PORT).await {
+            if let Some(s) = coord_connect(&c, d.device_id).await {
                 hold(s);
                 trigger(Trigger::PhoneApp);
                 break;
@@ -173,33 +275,71 @@ fn usbmux_client() -> usb::usbmux::aio::UsbmuxClient {
     UsbmuxClient::new(None, ident("Tetherly", KeyOrder::TypeFirst, Layout::Compact), Duration::from_secs(5))
 }
 
-/// Opens the usbmux `Listen` session if none is open: every attach or detach after that is an
-/// event. When the session ends (Apple Mobile Device Service stopped) it is not reopened on a
-/// timer; the next evaluation, from any event, opens it again.
+/// Opens the usbmux `Listen` session and keeps it open for the process (one task; a no-op while
+/// it runs): every attach or detach is an event. When the session ends or usbmux refuses it
+/// (csmuxd stopped or restarting) it is reopened after [`LISTEN_BACKOFF`]
+/// until usbmux takes it. Every cable check makes its own usbmux connections, so none of them
+/// outlives a restart.
 fn ensure_usb_listen() {
     if USB_LISTENING.swap(true, Ordering::SeqCst) {
         return;
     }
     tauri::async_runtime::spawn(async move {
-        let c = usbmux_client();
-        if let Ok(mut s) = c.listen().await {
-            // the session first reports the phones already attached; only later ones are news
+        use usb::usbmux::aio::{UsbmuxClient, UsbmuxEvent};
+        let mut fails = 0usize;
+        let mut reopen = false;
+        loop {
+            // made each time: the driver mode (Apple's service or csmuxd) may have changed
+            let c = usbmux_client();
+            let Ok(mut s) = c.listen().await else {
+                tokio::select! {
+                    _ = tokio::time::sleep(LISTEN_BACKOFF[fails.min(LISTEN_BACKOFF.len() - 1)]) => fails += 1,
+                    _ = USBMUX_MOVED.notified() => fails = 0,
+                }
+                continue;
+            };
+            fails = 0;
+            // the session first reports the phones already attached: at launch the first
+            // evaluation covers them; after a reopen they are news (their attach was missed)
             let mut seen_any = false;
-            while let Ok(Some(e)) = usb::usbmux::aio::UsbmuxClient::next_event(&mut s).await {
+            loop {
+                let e = tokio::select! {
+                    e = UsbmuxClient::next_event(&mut s) => e,
+                    // the other usbmux serves now: this session watches the wrong one
+                    _ = USBMUX_MOVED.notified() => break,
+                };
+                let Ok(Some(e)) = e else { break };
                 let news = match &e {
-                    usb::usbmux::aio::UsbmuxEvent::Attached(d) => d.is_usb() && seen_any,
-                    usb::usbmux::aio::UsbmuxEvent::Detached(_) => true,
+                    UsbmuxEvent::Attached(d) => d.is_usb() && (seen_any || reopen),
+                    UsbmuxEvent::Detached(_) => true,
                 };
                 seen_any = true;
                 if news {
                     trigger(Trigger::Usb);
                 }
             }
+            // usbmux stopped or restarted: the phone may be gone, or back soon. A held
+            // connection went through the old service, so it is not trusted any more.
+            drop_hold();
             trigger(Trigger::Usb);
+            reopen = true;
         }
-        USB_LISTENING.store(false, Ordering::SeqCst);
     });
 }
+
+/// The cable check's reason in `connectivity.log`, only when it changes.
+fn log_cable_reason(why: &str) {
+    static LAST: Mutex<String> = Mutex::new(String::new());
+    let mut g = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if *g != why {
+        *g = why.to_string();
+        drop(g);
+        crate::wired::note("cable_check", why);
+    }
+}
+
+/// The waits before reopening `Listen` after it ended or was refused; the last repeats.
+const LISTEN_BACKOFF: [Duration; 4] = [Duration::from_millis(500), Duration::from_secs(1), Duration::from_secs(2), Duration::from_secs(5)];
 
 impl Env for WinEnv {
     /// The phone is on the cable and Tetherly answers on it: a local usbmux connection to the
@@ -212,8 +352,20 @@ impl Env for WinEnv {
         }
         Box::pin(async move {
             let c = usbmux_client();
-            let devs = c.list_devices().await.unwrap_or_default();
+            let listed = c.list_devices().await;
+            let no_mux = listed.is_err();
+            let devs = listed.unwrap_or_default();
             USB_PRESENT.store(devs.iter().any(|d| d.is_usb()), Ordering::SeqCst);
+            // before setup completes (and not in wired mode) the cable is not used: no
+            // connection to the phone over it
+            if !may_reach(datalink::Kind::Wired) {
+                drop_hold();
+                log_cable_reason("the cable is not used until setup is complete");
+                if let Some(e) = ENV.get() {
+                    e.last_wired.store(false, Ordering::SeqCst);
+                }
+                return false;
+            }
             let v = match devs.iter().find(|d| d.is_usb()) {
                 None => {
                     drop_hold();
@@ -221,17 +373,45 @@ impl Env for WinEnv {
                 }
                 // the held connection is still open: Tetherly answers
                 Some(_) if holding() => true,
-                Some(d) => match c.connect(d.device_id, linkprobe::methods::consts::COORD_PORT).await {
-                    Ok((0, Some(s))) => {
+                Some(d) => match coord_connect(&c, d.device_id).await {
+                    Some(s) => {
                         hold(s);
                         true
                     }
-                    _ => {
+                    // a job took the port meanwhile: its answer stands
+                    None if job_running() => ENV.get().is_some_and(|e| e.last_wired.load(Ordering::SeqCst)),
+                    None => {
                         start_cable_poll();
                         false
                     }
                 },
             };
+            let linked = link_has(datalink::Kind::Wired);
+            let why = if v {
+                "Tetherly answers on the cable"
+            } else if linked {
+                "the data link's cable transport is up"
+            } else if no_mux {
+                if usb::usbmux::serving() == usb::usbmux::Mode::Apple {
+                    "Apple's usbmux is not running (127.0.0.1:27015)"
+                } else {
+                    "csmuxd is not serving usbmux (127.0.0.1:27016)"
+                }
+            } else if !USB_PRESENT.load(Ordering::SeqCst) {
+                "usbmux lists no iPhone on USB"
+            } else {
+                "the iPhone is on USB but Tetherly does not answer on it (not open on the iPhone)"
+            };
+            let mux = usb::csmuxd::attach_error();
+            let why_full;
+            let why = if !v && !linked && !mux.is_empty() {
+                why_full = format!("{why} (csmuxd: {mux})");
+                why_full.as_str()
+            } else {
+                why
+            };
+            log_cable_reason(why);
+            let v = v || linked;
             if let Some(e) = ENV.get() {
                 e.last_wired.store(v, Ordering::SeqCst);
             }
@@ -244,8 +424,13 @@ impl Env for WinEnv {
             let v = self.last_ble.load(Ordering::SeqCst);
             return Box::pin(async move { v });
         }
+        let last = self.last_ble.load(Ordering::SeqCst);
+        let settled = bt_settled(bt_look(), last);
         Box::pin(async move {
-            let v = tauri::async_runtime::spawn_blocking(|| bluetooth::coord::reachable_now(PHONE_NAME_HINT)).await.unwrap_or(false);
+            let v = match settled {
+                Some(v) => v,
+                None => tauri::async_runtime::spawn_blocking(|| bluetooth::coord::reachable_now(PHONE_NAME_HINT)).await.unwrap_or(false),
+            };
             if let Some(e) = ENV.get() {
                 e.last_ble.store(v, Ordering::SeqCst);
             }
@@ -254,17 +439,43 @@ impl Env for WinEnv {
     }
 
     fn wifi(&self) -> BoxFut<bool> {
-        // on the cable with Tetherly closed: nothing on the phone answers a saved link
-        let on_cable_closed = !holding() && !job_running() && USB_PRESENT.load(Ordering::SeqCst);
-        // the phone said it has neither Wi-Fi nor cellular
-        let phone_offline = holding() && PHONE_NET.load(Ordering::SeqCst) == 2;
-        if on_cable_closed || phone_offline {
+        // the data link decides: its Wi-Fi up is the answer. With another link up its Wi-Fi
+        // workflow is the one looking (its result is a data link event that checks again), so no
+        // ping and no wait here. Only while nothing is up is its search waited for (bounded, so
+        // the hard prompt does not flash meanwhile), then the saved profile link pinged.
+        // no saved link pinged before setup completes
+        if !may_reach(datalink::Kind::Wifi) {
             return Box::pin(async { false });
         }
-        Box::pin(async {
-            let found = tauri::async_runtime::spawn_blocking(|| ProfileStore::system().for_current_network()).await.ok().flatten();
-            let Some(link) = found.and_then(|(p, _)| p.link) else { return false };
-            matches!(linkprobe::revalidate(&link, &Default::default()).await, linkprobe::Revalidation::Valid { .. })
+        let Some(l) = datalink::Link::get() else { return saved_link_answers() };
+        let has_wifi = |s: &datalink::Status| s.transports.iter().any(|t| t.transport.as_ref().is_some_and(|t| t.kind == datalink::Kind::Wifi));
+        let s = l.status();
+        if has_wifi(&s) {
+            return Box::pin(async { true });
+        }
+        if !s.transports.is_empty() {
+            return Box::pin(async { false });
+        }
+        Box::pin(async move {
+            if l.status().reach == datalink::Reach::Searching {
+                let mut ev = l.events();
+                let searched = async {
+                    while l.status().reach == datalink::Reach::Searching {
+                        if matches!(ev.recv().await, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
+                            break;
+                        }
+                    }
+                };
+                let _ = tokio::time::timeout(LINK_SETTLE, searched).await;
+            }
+            let s = l.status();
+            if has_wifi(&s) {
+                return true;
+            }
+            if !s.transports.is_empty() {
+                return false;
+            }
+            saved_link_answers().await
         })
     }
 
@@ -274,8 +485,15 @@ impl Env for WinEnv {
 
     fn auto_check(&self, via: TransportChoice, cancel: CancellationToken) -> BoxFut<AutoCheck> {
         Box::pin(async move {
+            if !may_reach(datalink::Kind::Wifi) {
+                return AutoCheck::Skipped { reason: i18n::t("probe.backend.setupIncomplete").into() };
+            }
+            // the data link's Wi-Fi workflow probes and picks a profile on every change itself
+            if datalink::Link::get().is_some_and(|l| !l.status().transports.is_empty()) {
+                return AutoCheck::Skipped { reason: i18n::t("probe.backend.dataLinkChecksWifi").into() };
+            }
             let Ok((_guard, job)) = RunGuard::begin_quiet() else {
-                return AutoCheck::Skipped { reason: "another profile job is running".into() };
+                return AutoCheck::Skipped { reason: i18n::t("probe.backend.jobRunning").into() };
             };
             // a newer event or profile_cancel stops the listing
             let stop = job.clone();
@@ -316,9 +534,25 @@ impl Env for WinEnv {
                 let _ = store.mark_used(&p.id);
                 return AutoCheck::Activated { profile_id: p.id.clone(), name: p.name.clone(), method: link.method.to_string() };
             }
-            AutoCheck::NoneWork { message: format!("{} methods connect, but no saved profile works here", worked.len()) }
+            AutoCheck::NoneWork { message: i18n::tf("probe.backend.noneWork", &[("count", &worked.len())]) }
         })
     }
+}
+
+/// The current network's profile link answers one revalidate ping. False on the cable with
+/// Tetherly closed (nothing on the phone answers) and when the phone said it has no network.
+fn saved_link_answers() -> BoxFut<bool> {
+    let on_cable_closed = !holding() && !job_running() && USB_PRESENT.load(Ordering::SeqCst);
+    // the phone said it has neither Wi-Fi nor cellular
+    let phone_offline = holding() && PHONE_NET.load(Ordering::SeqCst) == 2;
+    if on_cable_closed || phone_offline {
+        return Box::pin(async { false });
+    }
+    Box::pin(async {
+        let found = tauri::async_runtime::spawn_blocking(|| ProfileStore::system().for_current_network()).await.ok().flatten();
+        let Some(link) = found.and_then(|(p, _)| p.link) else { return false };
+        matches!(linkprobe::revalidate(&link, &Default::default()).await, linkprobe::Revalidation::Valid { .. })
+    })
 }
 
 static ENV: OnceLock<Arc<WinEnv>> = OnceLock::new();
@@ -329,6 +563,8 @@ pub fn start(app: &AppHandle) {
     if WATCHER.get().is_some() {
         return;
     }
+    // every Bluetooth connect decision next to the watcher's lines
+    bluetooth::btlog::set_sink(|v| log_line(serde_json::json!({ "bluetooth": v })));
     let h = app.clone();
     let w = Watcher::new(Arc::new(move |e| {
         log_event(&e);
@@ -366,7 +602,18 @@ pub fn start(app: &AppHandle) {
 /// (what the watcher saw and decided, for checking prompts after the fact). Trimmed to the last
 /// half when it passes 1 MB.
 fn log_event(e: &WatchEvent) {
+    log_line(match e {
+        WatchEvent::State(s) => serde_json::json!({"state": s}),
+        WatchEvent::Modal(m) => serde_json::json!({"modal": m}),
+        WatchEvent::Note(n) => serde_json::json!({"note": n}),
+    });
+}
+
+/// One JSON line in `connectivity.log`, `ms` added. One writer at a time, so lines never mix.
+pub fn log_line(mut body: serde_json::Value) {
     use std::io::Write;
+    static LOG: Mutex<()> = Mutex::new(());
+    let _g = LOG.lock().unwrap_or_else(|e| e.into_inner());
     let Some(dir) = std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("Tetherly").join("logs")) else { return };
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("connectivity.log");
@@ -378,11 +625,9 @@ fn log_event(e: &WatchEvent) {
         let _ = std::fs::write(&path, &t[start..]);
     }
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let body = match e {
-        WatchEvent::State(s) => serde_json::json!({"ms": ms, "state": s}),
-        WatchEvent::Modal(m) => serde_json::json!({"ms": ms, "modal": m}),
-        WatchEvent::Note(n) => serde_json::json!({"ms": ms, "note": n}),
-    };
+    if let Some(o) = body.as_object_mut() {
+        o.insert("ms".into(), (ms as u64).into());
+    }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
         let _ = writeln!(f, "{body}");
     }
@@ -420,11 +665,89 @@ pub async fn connectivity_run_standard(app: AppHandle, name: Option<String>) -> 
     let w = WATCHER.get().ok_or("the connectivity watcher is not running")?;
     w.dismiss(SoftKind::RunStandard);
     let s = w.state();
-    let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| if s.network_label.is_empty() { "This network".into() } else { s.network_label.clone() });
+    let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| if s.network_label.is_empty() { i18n::t("probe.backend.thisNetwork").into() } else { s.network_label.clone() });
     let r = crate::linkprofiles::profile_create(app, name, Some(watch::check_transport(s.facts))).await?;
     // the transport only picks the channel for this run; the profile keeps following the setting
     if let Some(p) = &r.profile {
         let _ = linkprobe::profiles::set_profile_transport(&p.id, None);
     }
     Ok(r)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn the_bluetooth_fact_holds_while_a_run_is_in_flight() {
+        let look = |up, pairing, in_flight| BtLook { up, pairing, in_flight };
+        assert_eq!(bt_settled(look(true, false, true), false), Some(true), "up is up");
+        assert_eq!(bt_settled(look(false, true, false), false), Some(true), "a pairing waits on the user");
+        assert_eq!(bt_settled(look(false, false, true), false), Some(false), "a run is no change");
+        assert_eq!(bt_settled(look(false, false, true), true), Some(true), "a run is no change");
+        assert_eq!(bt_settled(look(false, false, false), true), None, "settled: the OS answers");
+    }
+
+    /// The log's steady state: Wi-Fi up, the phone not answering over Bluetooth, the Bluetooth
+    /// workflow's runs starting and ending (each start and end an event that re-checks). The fact
+    /// follows `bt_settled` as `WinEnv::bluetooth` does.
+    struct Steady {
+        in_flight: AtomicBool,
+        last: AtomicBool,
+        checks: AtomicUsize,
+    }
+
+    impl Env for Steady {
+        fn wired(&self) -> BoxFut<bool> {
+            Box::pin(async { false })
+        }
+        fn bluetooth(&self) -> BoxFut<bool> {
+            self.checks.fetch_add(1, Ordering::SeqCst);
+            let look = BtLook { in_flight: self.in_flight.load(Ordering::SeqCst), ..BtLook::default() };
+            // the phone does not answer: the OS says so whenever it is asked
+            let v = bt_settled(look, self.last.load(Ordering::SeqCst)).unwrap_or(false);
+            self.last.store(v, Ordering::SeqCst);
+            Box::pin(async move { v })
+        }
+        fn wifi(&self) -> BoxFut<bool> {
+            Box::pin(async { true })
+        }
+        fn network_label(&self) -> String {
+            "Home".into()
+        }
+        fn auto_check(&self, _via: TransportChoice, _cancel: CancellationToken) -> BoxFut<AutoCheck> {
+            Box::pin(async { AutoCheck::Skipped { reason: "test".into() } })
+        }
+    }
+
+    #[test]
+    fn a_steady_state_makes_no_repeated_decisions() {
+        let events: Arc<Mutex<Vec<WatchEvent>>> = Arc::default();
+        let sink = events.clone();
+        let w = Watcher::new(Arc::new(move |e| sink.lock().unwrap().push(e)));
+        let env = Steady { in_flight: AtomicBool::new(false), last: AtomicBool::new(false), checks: AtomicUsize::new(0) };
+        let rt = tokio::runtime::Builder::new_current_thread().enable_time().build().unwrap();
+        rt.block_on(w.evaluate(&env, "app opened", CancellationToken::new()));
+        let decisions = |ev: &[WatchEvent]| ev.iter().filter_map(|e| if let WatchEvent::State(s) = e { Some(s.decision) } else { None }).collect::<Vec<_>>();
+        let modals = |ev: &[WatchEvent]| ev.iter().filter(|e| matches!(e, WatchEvent::Modal(_))).count();
+        let first = events.lock().unwrap().clone();
+        let d = *decisions(&first).last().expect("a first decision");
+        assert!(d.connect_bluetooth && !d.hard, "{d:?}");
+        let shown = modals(&first);
+        events.lock().unwrap().clear();
+        // forty runs of the Bluetooth workflow: each start (a Bluetooth event) and end (a data
+        // link event) re-checks
+        for _ in 0..40 {
+            env.in_flight.store(true, Ordering::SeqCst);
+            rt.block_on(w.evaluate_scope(&env, Trigger::Bluetooth.text(), Trigger::Bluetooth.scope(), CancellationToken::new()));
+            env.in_flight.store(false, Ordering::SeqCst);
+            rt.block_on(w.evaluate_scope(&env, Trigger::DataLink.text(), Trigger::DataLink.scope(), CancellationToken::new()));
+        }
+        assert!(env.checks.load(Ordering::SeqCst) >= 80, "the fact was checked each time");
+        let ev = events.lock().unwrap().clone();
+        assert!(decisions(&ev).is_empty(), "no decision repeated or flipped: {:?}", decisions(&ev));
+        assert_eq!(modals(&ev), 0, "no prompt shown or hidden again (shown {shown} at first)");
+        assert_eq!(w.state().decision, d);
+    }
 }

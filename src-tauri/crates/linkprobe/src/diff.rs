@@ -20,6 +20,8 @@ use tokio::net::UdpSocket;
 use tokio::sync::oneshot;
 
 pub const MAGIC: [u8; 4] = [0x21, 0x12, 0xa4, 0x42];
+/// The shortest a queued punching test punches, however late its turn came.
+pub const MIN_PUNCH: Duration = Duration::from_secs(10);
 
 fn id(n: &str) -> MethodId {
     MethodId::new(Set::Diff, n)
@@ -663,21 +665,21 @@ impl Diff {
         Ok(v)
     }
 
-    async fn udp_punch(self: &Arc<Self>, window: Duration) {
-        let mut groups: BTreeMap<String, Vec<(String, BoxFut<_>)>> = BTreeMap::new();
-        for (a, typ) in self.peer_cands("udp") {
-            let m = format!("udp-{typ}");
-            let g = groups.entry(m.clone()).or_default();
+    /// UDP to each of the peer's candidates of type `typ` (method `udp-<typ>`).
+    async fn udp_punch(self: &Arc<Self>, typ: &str, window: Duration) {
+        let m = format!("udp-{typ}");
+        let mut items: Vec<(String, BoxFut<_>)> = Vec::new();
+        for (a, t) in self.peer_cands("udp") {
+            if t != typ {
+                continue;
+            }
             let Some(sock) = self.sock_for(&a) else { continue };
             let me = self.clone();
             let tx = LinkTx::Udp(sock, a);
-            g.push((a.to_string(), Box::pin(async move { me.dgram(m, tx, a.to_string(), window, Duration::from_millis(300)).await })));
+            let mm = m.clone();
+            items.push((a.to_string(), Box::pin(async move { me.dgram(mm, tx, a.to_string(), window, Duration::from_millis(300)).await })));
         }
-        let futs = groups.into_iter().filter(|(m, _)| self.opts.wants(&id(m))).map(|(m, items)| {
-            let me = self.clone();
-            async move { me.eng.multi(&id(&m), items, None).await }
-        });
-        futures_util::future::join_all(futs).await;
+        self.eng.multi(&id(&m), items, None).await
     }
 
     async fn udp_predict(self: &Arc<Self>, window: Duration) {
@@ -732,13 +734,17 @@ impl Diff {
         self.eng.multi(&id("udp-birthday"), items, None).await
     }
 
-    async fn tcp_direct(self: &Arc<Self>) {
-        let mut groups: BTreeMap<String, Vec<(String, BoxFut<_>)>> = BTreeMap::new();
-        for (a, typ) in self.peer_cands("tcp") {
-            let m = format!("tcp-{typ}");
+    /// TCP to each of the peer's candidates of type `typ` (method `tcp-<typ>`).
+    async fn tcp_direct(self: &Arc<Self>, typ: &str) {
+        let m = format!("tcp-{typ}");
+        let mut items: Vec<(String, BoxFut<_>)> = Vec::new();
+        for (a, t) in self.peer_cands("tcp") {
+            if t != typ {
+                continue;
+            }
             let me = self.clone();
             let mm = m.clone();
-            groups.entry(m).or_default().push((
+            items.push((
                 a.to_string(),
                 Box::pin(async move {
                     let mut last = None;
@@ -761,14 +767,13 @@ impl Diff {
                 }),
             ));
         }
-        let futs = groups.into_iter().filter(|(m, _)| self.opts.wants(&id(m))).map(|(m, items)| {
-            let me = self.clone();
-            async move { me.eng.multi(&id(&m), items, None).await }
-        });
-        futures_util::future::join_all(futs).await;
+        self.eng.multi(&id(&m), items, None).await
     }
 
-    async fn tcp_simopen(self: &Arc<Self>, window: Duration) {
+    /// TCP simultaneous open to the peer's public candidates: `low` primes with a low-TTL SYN
+    /// first (`tcp-lowttl`), else plain (`tcp-simopen`).
+    async fn tcp_simopen(self: &Arc<Self>, low: bool, window: Duration) {
+        let m = if low { "tcp-lowttl" } else { "tcp-simopen" };
         let mut targets: Vec<SocketAddr> = Vec::new();
         for (a, t) in self.peer_cands("tcp") {
             if matches!(t.as_str(), "pp" | "upnp" | "natpmp" | "pcp" | "public") && a.is_ipv4() && !targets.contains(&a) {
@@ -776,29 +781,25 @@ impl Diff {
             }
         }
         if targets.is_empty() {
-            self.eng.fail(&id("tcp-simopen"), "peer has no public TCP candidates");
-            self.eng.fail(&id("tcp-lowttl"), "peer has no public TCP candidates");
+            self.eng.fail(&id(m), "peer has no public TCP candidates");
             return;
         }
         let futs = targets.into_iter().map(|to| {
             let me = self.clone();
-            async move { me.simopen_loop(to, window).await }
+            async move { me.simopen_loop(to, window, low).await }
         });
         futures_util::future::join_all(futs).await;
-        self.eng.fail(&id("tcp-simopen"), "no simultaneous open within window");
-        self.eng.fail(&id("tcp-lowttl"), "no simultaneous open within window");
+        self.eng.fail(&id(m), "no simultaneous open within window");
     }
 
-    async fn simopen_loop(self: &Arc<Self>, to: SocketAddr, window: Duration) {
+    async fn simopen_loop(self: &Arc<Self>, to: SocketAddr, window: Duration, low: bool) {
         let end = tokio::time::Instant::now() + window;
-        let mut i = 0u32;
+        let m = if low { "tcp-lowttl" } else { "tcp-simopen" };
         while tokio::time::Instant::now() < end && !self.eng.cancel.is_cancelled() {
-            if *self.simopen_done.lock().unwrap() == (true, true) {
+            let done = *self.simopen_done.lock().unwrap();
+            if (low && done.1) || (!low && done.0) {
                 return;
             }
-            i += 1;
-            let low = i.is_multiple_of(2);
-            let m = if low { "tcp-lowttl" } else { "tcp-simopen" };
             let _ = self.simopen_once(m, to, low).await;
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
@@ -883,11 +884,11 @@ impl Diff {
         self.eng.multi(&id("quic-punch"), items, None).await
     }
 
-    async fn t_webrtc(self: &Arc<Self>, m: &'static str) {
-        if self.rtc.lock().await.is_none() {
+    async fn t_webrtc(self: &Arc<Self>, m: &'static str, wait: Duration) {
+        if !crate::rtc::wait_session(&self.rtc, &self.eng.cancel).await {
             return self.eng.fail(&id(m), "no WebRTC session (no offer or answer)");
         }
-        let end = tokio::time::Instant::now() + Duration::from_secs(60);
+        let end = tokio::time::Instant::now() + wait;
         let mut link = None;
         while tokio::time::Instant::now() < end && !self.eng.cancel.is_cancelled() {
             link = self.eng.link(&id(m));
@@ -915,47 +916,38 @@ impl Diff {
         }
     }
 
-    /// Every outbound test of this set at once, punching for `window`.
+    /// Every outbound test of this set, one per method in registry order, through the PC's
+    /// testing queue ([`Engine::queue`]). The phone punches for `window` from the run's start: a
+    /// test that waited its turn punches for what is left of it, never less than [`MIN_PUNCH`].
     pub async fn run_out(self: &Arc<Self>, window: Duration) {
-        let w = |n: &str| self.opts.wants(&id(n));
+        let end = tokio::time::Instant::now() + window;
+        let left = move || end.saturating_duration_since(tokio::time::Instant::now()).max(MIN_PUNCH);
+        let udp: Vec<String> = self.peer_cands("udp").into_iter().map(|x| x.1).collect();
+        let tcp: Vec<String> = self.peer_cands("tcp").into_iter().map(|x| x.1).collect();
+        let pc = self.eng.role == Role::Pc;
         let mut futs: Vec<BoxFut<()>> = Vec::new();
-        macro_rules! go {
-            ($e:expr) => {{
-                let f: BoxFut<()> = Box::pin($e);
-                futs.push(Box::pin(async move {
-                    let _ = tokio::spawn(f).await;
-                }));
-            }};
-        }
-        let me = self.clone();
-        go!(async move { me.udp_punch(window).await });
-        if w("udp-predict") {
-            let me = self.clone();
-            go!(async move { me.udp_predict(window).await });
-        }
-        if w("udp-birthday") {
-            let me = self.clone();
-            go!(async move { me.udp_birthday(window).await });
-        }
-        let me = self.clone();
-        go!(async move { me.tcp_direct().await });
-        if w("tcp-simopen") || w("tcp-lowttl") {
-            let me = self.clone();
-            go!(async move { me.tcp_simopen(window).await });
-        }
-        if w("quic-punch") {
-            let me = self.clone();
-            if self.eng.role == Role::Pc {
-                go!(async move { me.quic_punch_pc(window).await });
-            } else {
-                go!(async move { me.quic_punch_phone().await });
+        for info in crate::methods::METHODS.iter().filter(|x| x.set == Set::Diff) {
+            let m = info.name;
+            if !self.opts.wants(&id(m)) {
+                continue;
             }
-        }
-        for m in ["webrtc", "webrtcu"] {
-            if w(m) {
-                let me = self.clone();
-                go!(async move { me.t_webrtc(m).await });
-            }
+            let me = self.clone();
+            let f: BoxFut<()> = match m {
+                "udp-predict" => Box::pin(async move { me.udp_predict(left()).await }),
+                "udp-birthday" => Box::pin(async move { me.udp_birthday(left()).await }),
+                "tcp-simopen" => Box::pin(async move { me.tcp_simopen(false, left()).await }),
+                "tcp-lowttl" => Box::pin(async move { me.tcp_simopen(true, left()).await }),
+                "quic-punch" if pc => Box::pin(async move { me.quic_punch_pc(left()).await }),
+                "quic-punch" => Box::pin(async move { me.quic_punch_phone().await }),
+                "webrtc" | "webrtcu" => Box::pin(async move { me.t_webrtc(m, left()).await }),
+                _ => match m.split_once('-') {
+                    Some(("udp", typ)) if udp.iter().any(|t| t == typ) => Box::pin(async move { me.udp_punch(typ, left()).await }),
+                    Some(("tcp", typ)) if tcp.iter().any(|t| t == typ) => Box::pin(async move { me.tcp_direct(typ).await }),
+                    // the peer offered no candidate of this type: n/a below, no test to queue
+                    _ => continue,
+                },
+            };
+            futs.push(self.eng.queue(id(m), f));
         }
         futures_util::future::join_all(futs).await;
         for info in crate::methods::METHODS.iter().filter(|x| x.set == Set::Diff) {

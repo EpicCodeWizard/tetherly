@@ -43,8 +43,8 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 pub use linkxfer;
-pub use ble::{BleConnector, TransportChoice, UsedTransport};
-pub use engine::{DirResult, Metrics, Status};
+pub use ble::{BleConnector, CoordOpener, TransportChoice, UsedTransport};
+pub use engine::{Attempt, DirResult, Metrics, Status, TEST_SLOTS};
 pub use methods::{MethodId, Set};
 pub use select::{Selection, SelectionKind};
 pub use side::SideOpts;
@@ -104,8 +104,13 @@ pub struct ProbeOpts {
     /// None: Quick when `measure_secs` is 1 or 2, else Standard.
     pub mode: Option<MeasureMode>,
     pub hello_timeout: Duration,
-    /// How long to wait for the phone's blobs (the cross-network one needs STUN and port mapping).
+    /// How long to wait for the phone's first blob (its same-network details, sent within a
+    /// second or two; the cross-network ones follow on their own and never hold the run up).
     pub blob_timeout: Duration,
+    /// The early end: once a method that can carry data works (either set), the other tests get
+    /// this long and then the probing phase ends, instead of running the whole window. None: the
+    /// whole window (every method tested to its end).
+    pub early_end: Option<Duration>,
     /// How long to wait for the phone's `done` after the PC finished.
     pub done_timeout: Duration,
     /// Set: the run also builds a [`Profile`] for this id and name and sends it to the phone after
@@ -116,6 +121,9 @@ pub struct ProbeOpts {
     pub choice: TransportChoice,
     /// The PC's Bluetooth LE client (the app supplies it). None: the cable only.
     pub ble: Option<Arc<dyn BleConnector>>,
+    /// Set: the control session runs on the stream this supplies (the data link's `_probe`
+    /// channel, which reaches the phone over Wi-Fi too), `choice` and `ble` are not used.
+    pub coord: Option<Arc<dyn CoordOpener>>,
     pub side: SideOpts,
 }
 
@@ -127,15 +135,22 @@ impl Default for ProbeOpts {
             measure_secs: 5,
             mode: None,
             hello_timeout: Duration::from_secs(10),
-            blob_timeout: Duration::from_secs(45),
+            blob_timeout: Duration::from_secs(15),
+            early_end: Some(EARLY_GRACE),
             done_timeout: Duration::from_secs(30),
             profile: None,
             choice: TransportChoice::Auto,
             ble: None,
+            coord: None,
             side: SideOpts::default(),
         }
     }
 }
+
+/// [`ProbeOpts::early_end`] by default: long enough for the other same-network methods (they pass
+/// within a second or two when the network works) and the direct cross-network ones (tcp-host),
+/// short enough that the coordination channel is free again within seconds.
+pub const EARLY_GRACE: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -183,6 +198,20 @@ pub enum Progress {
     /// A result from either side ("pc" or "phone").
     Method { side: String, set: Set, method: String, dir: engine::Dir, status: Status, detail: String, #[serde(rename = "if")] iface: Option<String> },
     Metrics { set: Set, method: String, metrics: Metrics },
+    /// A method's place in the PC's testing queue (at most [`engine::TEST_SLOTS`] tests at once,
+    /// the rest waiting in order): queued, testing, done. Its result is the `Method` event.
+    Attempt { set: Set, method: String, state: engine::Attempt },
+    /// A method the PC reached the phone with (its availability test passed), the moment it did:
+    /// where it reached the phone. Sent once per method, before any measurement.
+    Works { set: Set, method: String, peer_addr: String },
+    /// A method the phone already accepts data links on (it holds this run's profile and token),
+    /// with its figure so far: the app can bring it up now instead of after the choice. Sent the
+    /// moment the method works (no figure yet: empty metrics), and again with each new figure.
+    Usable { set: Set, method: String, peer_addr: String, pc_token: String, profile: String, metrics: Metrics },
+    /// This run's profile, stored on the phone before the measurement (it carries the link token
+    /// and keys: the app keeps it, never shows it), so a run cut short still has a token to
+    /// resume with.
+    Profile { profile: crate::profiles::Profile },
     Log { line: String },
     Finished { outcome: Outcome, message: String },
 }
@@ -229,6 +258,32 @@ pub struct ProbeReport {
     pub finished_ms: u64,
 }
 
+impl MethodReport {
+    /// It reached the other side but the answer did not authenticate: a connection with no valid
+    /// PONG, an HTTP answer without one, a certificate the pin refused. The transport works and
+    /// the two sides' credentials disagree (a superseded run's listeners, a stale token): never
+    /// a result to cache as "does not work".
+    pub fn auth_mismatch(&self) -> bool {
+        if self.worked {
+            return false;
+        }
+        let texts = [
+            self.pc_out.as_ref().map(|d| d.detail.as_str()),
+            self.phone_out.as_ref().map(|d| d.detail.as_str()),
+            self.phone_in.as_ref().map(|d| d.detail.as_str()),
+        ];
+        texts.into_iter().flatten().any(|t| auth_text(t, self.reliable))
+    }
+}
+
+/// A failure text that means "reached, but the credentials disagree". `stream`: a reliable
+/// method, where "no PONG" comes after a connection (a datagram's is a plain timeout).
+pub fn auth_text(t: &str, stream: bool) -> bool {
+    let l = t.to_ascii_lowercase();
+    ["connected, no pong", "without pong", "open but no pong", "certificate", "-9808", "bad mac", "pin mismatch"].iter().any(|k| l.contains(k))
+        || (stream && l.contains("no pong") && !l.contains("timed out") && !l.contains("timeout"))
+}
+
 impl ProbeReport {
     pub fn worked(&self) -> Vec<&MethodReport> {
         self.methods.iter().filter(|m| m.worked).collect()
@@ -247,7 +302,7 @@ pub async fn probe(opts: ProbeOpts, progress: ProgressFn, cancel: CancellationTo
     match probe::open(&opts).await {
         Ok((s, via)) => {
             progress(Progress::Transport { via });
-            probe::run(opts, s, progress, cancel).await
+            probe::run(opts, s, via, progress, cancel).await
         }
         Err(e) => {
             let e = e.message();
@@ -341,5 +396,25 @@ pub async fn revalidate_or_probe(
     match &rep.link {
         Some(l) if rep.outcome == Outcome::LinkChosen => Ok(l.clone()),
         _ => Err(rep),
+    }
+}
+
+#[cfg(test)]
+mod auth_tests {
+    use super::auth_text;
+
+    #[test]
+    fn credential_mismatches_are_told_from_plain_failures() {
+        // reached, but the answer did not authenticate
+        assert!(auth_text("172.16.50.110:47001: connected, no PONG", true));
+        assert!(auth_text("HTTP 200 without PONG", true));
+        assert!(auth_text("-9808: bad certificate format", true));
+        assert!(auth_text("tetherly-win-bbc95f: connected, no PONG; tetherly-win-d5ab81: timeout", true));
+        assert!(auth_text("172.16.50.102:47001: no PONG", true));
+        // the network's own answer: cached as it is
+        assert!(!auth_text("172.16.50.102:47001: connect timed out", true));
+        assert!(!auth_text("172.16.50.102:47002: no PONG", false));
+        assert!(!auth_text("not available: needs entitlement com.apple.developer.networking.multicast", false));
+        assert!(!auth_text("no candidate addresses", true));
     }
 }

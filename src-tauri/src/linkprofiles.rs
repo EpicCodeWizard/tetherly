@@ -97,7 +97,7 @@ impl RunGuard {
     fn start(notify: bool) -> Result<(RunGuard, CancellationToken), String> {
         let mut g = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
         if g.is_some() {
-            return Err("another profile job is running".into());
+            return Err(i18n::t("probe.backend.jobRunning").into());
         }
         let t = CancellationToken::new();
         *g = Some(t.clone());
@@ -271,36 +271,40 @@ impl BluetoothSteps for AppBluetooth {
         use bluetooth::a2dp::api;
         let hint = self.hint();
 
-        ev(report, "radio", "Bluetooth is on", StepStatus::Started, "");
+        ev(report, "radio", i18n::t("probe.bt.radio.title"), StepStatus::Started, "");
+        // off: switched on (rate limited), then read again
+        if matches!(api::radio(), Ok(r) if r.state != api::RadioState::On) {
+            bluetooth::adapter::turn_on_if_off("link profile");
+        }
         match api::radio() {
-            Ok(r) if r.state == api::RadioState::On => ev(report, "radio", "Bluetooth is on", StepStatus::Ok, "on"),
-            Ok(r) => return Err(fail(report, "radio", "Bluetooth is on", format!("Bluetooth is {:?} on this PC: turn it on in Windows settings (Tetherly never switches it)", r.state))),
-            Err(e) => return Err(fail(report, "radio", "Bluetooth is on", e)),
+            Ok(r) if r.state == api::RadioState::On => ev(report, "radio", i18n::t("probe.bt.radio.title"), StepStatus::Ok, i18n::t("probe.bt.radio.on")),
+            Ok(r) => return Err(fail(report, "radio", i18n::t("probe.bt.radio.title"), i18n::tf("probe.bt.radio.state", &[("state", &format!("{:?}", r.state))]))),
+            Err(e) => return Err(fail(report, "radio", i18n::t("probe.bt.radio.title"), e)),
         }
 
-        ev(report, "find", "Find the phone", StepStatus::Started, "");
+        ev(report, "find", i18n::t("probe.bt.find.title"), StepStatus::Started, "");
         let find = |h: &str| -> Result<Option<api::DeviceRecord>, String> {
             Ok(api::devices(true)?.into_iter().find(|d| d.name.to_ascii_lowercase().contains(h)))
         };
-        let mut rec = find(&hint).map_err(|e| fail(report, "find", "Find the phone", e))?;
-        ev(report, "find", "Find the phone", StepStatus::Ok, rec.as_ref().map_or("not known to Windows yet".to_string(), |r| r.name.clone()));
+        let mut rec = find(&hint).map_err(|e| fail(report, "find", i18n::t("probe.bt.find.title"), e))?;
+        ev(report, "find", i18n::t("probe.bt.find.title"), StepStatus::Ok, rec.as_ref().map_or(i18n::t("probe.bt.find.unknown").to_string(), |r| r.name.clone()));
 
-        ev(report, "pair", "Pair with the phone", StepStatus::Started, "");
+        ev(report, "pair", i18n::t("probe.bt.pair.title"), StepStatus::Started, "");
         match &rec {
-            Some(r) if r.paired => ev(report, "pair", "Pair with the phone", StepStatus::Skipped, "already paired"),
+            Some(r) if r.paired => ev(report, "pair", i18n::t("probe.bt.pair.title"), StepStatus::Skipped, i18n::t("probe.bt.pair.already")),
             _ => {
                 let selector = rec.as_ref().map_or(format!("name:{hint}"), |r| format!("id:{}", r.id));
                 let opts = api::PairOptions { scan_secs: 15, accept: true, pin: None };
-                let name = api::pair(&selector, opts).map_err(|e| fail(report, "pair", "Pair with the phone", format!("{e}. Put the phone on Settings > Bluetooth and try again")))?;
-                ev(report, "pair", "Pair with the phone", StepStatus::Ok, format!("paired with {name}"));
-                rec = find(&hint).map_err(|e| fail(report, "pair", "Pair with the phone", e))?;
+                let name = api::pair(&selector, opts).map_err(|e| fail(report, "pair", i18n::t("probe.bt.pair.title"), i18n::tf("probe.bt.pair.failed", &[("error", &e)])))?;
+                ev(report, "pair", i18n::t("probe.bt.pair.title"), StepStatus::Ok, i18n::tf("probe.bt.pair.paired", &[("name", &name)]));
+                rec = find(&hint).map_err(|e| fail(report, "pair", i18n::t("probe.bt.pair.title"), e))?;
             }
         }
         let Some(rec) = rec else {
-            return Err(fail(report, "pair", "Pair with the phone", "the phone is still not listed after pairing".into()));
+            return Err(fail(report, "pair", i18n::t("probe.bt.pair.title"), i18n::t("probe.bt.pair.notListed").into()));
         };
 
-        ev(report, "connect", "Connect to the phone", StepStatus::Started, "");
+        ev(report, "connect", i18n::t("probe.bt.connect.title"), StepStatus::Started, "");
         let id = rec.id.clone();
         let connected = bluetooth::com::on_mta_thread(move || {
             let dev = bluetooth::devices::open_classic(&windows::core::HSTRING::from(id.as_str())).ok()?;
@@ -314,8 +318,8 @@ impl BluetoothSteps for AppBluetooth {
         })
         .flatten();
         match connected {
-            Some(true) => ev(report, "connect", "Connect to the phone", StepStatus::Ok, "connected"),
-            _ => return Err(fail(report, "connect", "Connect to the phone", "the phone is paired but not connected: unlock it and make sure Bluetooth is on".into())),
+            Some(true) => ev(report, "connect", i18n::t("probe.bt.connect.title"), StepStatus::Ok, i18n::t("probe.bt.connect.ok")),
+            _ => return Err(fail(report, "connect", i18n::t("probe.bt.connect.title"), i18n::t("probe.bt.connect.failed").into())),
         }
 
         // informational: freeing the Hands-Free channel needs administrator rights, so it is the
@@ -324,10 +328,10 @@ impl BluetoothSteps for AppBluetooth {
         ev(
             report,
             "channel",
-            "Phone calls channel",
+            i18n::t("probe.bt.channel.title"),
             if free { StepStatus::Ok } else { StepStatus::Skipped },
-            if free { detail } else { format!("{detail}: run Set up for Phone calls (needs administrator)") },
+            if free { detail } else { i18n::tf("probe.bt.channel.needsSetup", &[("detail", &detail)]) },
         );
-        Ok(format!("{} is paired and connected", rec.name))
+        Ok(i18n::tf("probe.bt.done", &[("name", &rec.name)]))
     }
 }

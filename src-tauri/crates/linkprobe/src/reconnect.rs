@@ -108,7 +108,8 @@ pub enum ReconnectOutcome {
     OnlyBluetoothAndWired { profile_id: String, message: String },
     /// Wired only, and no phone on the cable (or Apple's service is not answering).
     NoCable { message: String },
-    /// The cable is in but Apple Mobile Device Service is missing: "Install Apple Devices to use the cable".
+    /// The cable is in but the cable service (csmuxd) does not answer. The name is kept for the
+    /// wire; Apple Mobile Device Service is not used.
     AppleServiceMissing { message: String },
     /// The cable is in but the phone is locked or has not trusted this PC: "Unlock your iPhone and tap Trust".
     PhoneLocked { message: String },
@@ -238,7 +239,7 @@ async fn run(store: &ProfileStore, target: ReconnectTarget, opts: ReconnectOpts,
                 OpenError::NoBluetooth(_) => ReconnectOutcome::NoBluetooth { message },
                 OpenError::ServiceMissing(_) => ReconnectOutcome::AppleServiceMissing { message },
                 OpenError::PhoneLocked(_) | OpenError::NotTrusted(_) => ReconnectOutcome::PhoneLocked { message },
-                OpenError::Neither { .. } => ReconnectOutcome::NoCableNoBluetooth { message },
+                OpenError::Neither { .. } | OpenError::NoLink(_) => ReconnectOutcome::NoCableNoBluetooth { message },
             };
         }
     };
@@ -247,10 +248,12 @@ async fn run(store: &ProfileStore, target: ReconnectTarget, opts: ReconnectOpts,
     opts.probe.choice = match via {
         UsedTransport::Bluetooth => TransportChoice::Bluetooth,
         UsedTransport::Cable => TransportChoice::Wired,
+        UsedTransport::DataLink => TransportChoice::Auto,
     };
     e.step(S::Channel, T::Ok, match via {
         UsedTransport::Bluetooth => "connected over Bluetooth",
         UsedTransport::Cable => "connected over the cable",
+        UsedTransport::DataLink => "connected over the data link",
     });
 
     // 3. resend the profile and fresh tokens

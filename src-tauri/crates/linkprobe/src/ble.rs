@@ -1,10 +1,11 @@
 //! The coordination channel over Bluetooth LE, and the choice between it and the cable.
 //!
 //! The control session is the same newline JSON on both transports; only the byte pipe differs.
-//! Over Bluetooth the phone is the GATT peripheral (one service, a write-with-response
-//! characteristic PC to phone, a notify characteristic phone to PC, both encrypted) and the PC the
-//! central. The PC's GATT client is supplied by the app through [`BleConnector`] (it lives in the
-//! `bluetooth` crate: `bluetooth::coord`), so this crate keeps no Bluetooth dependency.
+//! Over Bluetooth the PC is the GATT peripheral (its link service: a notify characteristic PC to
+//! phone, a write-with-response characteristic phone to PC, both encrypted) and the phone app the
+//! central, on the bond setup made. The PC's side is supplied by the app through [`BleConnector`]
+//! (it lives in the `bluetooth` crate: `bluetooth::coord`, `bluetooth::link_gatt`), so this crate
+//! keeps no Bluetooth dependency.
 //!
 //! Framing, identical on the phone (`BLEFraming.swift`): a segment of the byte stream is
 //! `[len_hi, len_lo] + payload` (1..=65535, big endian); segments are cut into chunks of at most
@@ -17,11 +18,12 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 
-pub const SERVICE_UUID: &str = "8B1F5A00-6C2D-4E37-9A41-7D5E0C3B2F10";
-/// Write with response, encryption required: PC to phone.
-pub const PC_TO_PHONE_UUID: &str = "8B1F5A01-6C2D-4E37-9A41-7D5E0C3B2F10";
-/// Notify, encryption required: phone to PC.
-pub const PHONE_TO_PC_UUID: &str = "8B1F5A02-6C2D-4E37-9A41-7D5E0C3B2F10";
+/// The PC's link service (`bluetooth::link_gatt` has the same).
+pub const SERVICE_UUID: &str = "0000FFF1-0000-1000-8000-00805F9B34FB";
+/// Notify, encryption required: PC to phone.
+pub const PC_TO_PHONE_UUID: &str = "8B1F5A31-6C2D-4E37-9A41-7D5E0C3B2F10";
+/// Write with response, encryption required: phone to PC.
+pub const PHONE_TO_PC_UUID: &str = "8B1F5A32-6C2D-4E37-9A41-7D5E0C3B2F10";
 pub const MIN_MTU: usize = 23;
 pub const ATT_OVERHEAD: usize = 3;
 pub const MAX_SEGMENT: usize = 8192;
@@ -48,6 +50,15 @@ pub enum TransportChoice {
 pub enum UsedTransport {
     Bluetooth,
     Cable,
+    /// A channel of the PC to phone data link (any of its transports, Wi-Fi included), supplied
+    /// through [`ProbeOpts::coord`](crate::ProbeOpts::coord).
+    DataLink,
+}
+
+/// Supplies the coordination stream from outside this crate (the data link's `_probe` channel).
+/// Set: [`crate::probe::open`] uses it and nothing else.
+pub trait CoordOpener: std::fmt::Debug + Send + Sync {
+    fn open(&self) -> BoxFut<Result<Stream, String>>;
 }
 
 pub use crate::BoxFut;

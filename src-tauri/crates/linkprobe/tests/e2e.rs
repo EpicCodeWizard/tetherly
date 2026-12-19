@@ -49,6 +49,8 @@ struct Run {
     report: linkprobe::ProbeReport,
     phone: linkprobe::phone::PhoneOutcome,
     progress: Vec<Progress>,
+    /// When each progress event came, from the probe's start.
+    at: Vec<Duration>,
 }
 
 fn net_key(nlm: &str, label: &str) -> NetworkKey {
@@ -66,6 +68,10 @@ async fn run_pair(methods: Option<Vec<MethodId>>, secs: u64, measure_secs: u64, 
 }
 
 async fn run_pair_mode(methods: Option<Vec<MethodId>>, secs: u64, measure_secs: u64, mode: Option<linkprobe::MeasureMode>, draft: Option<ProfileDraft>, b: u16) -> Run {
+    run_pair_early(methods, secs, measure_secs, mode, draft, b, None).await
+}
+
+async fn run_pair_early(methods: Option<Vec<MethodId>>, secs: u64, measure_secs: u64, mode: Option<linkprobe::MeasureMode>, draft: Option<ProfileDraft>, b: u16, early_end: Option<Duration>) -> Run {
     let stun = fake_stun().await;
     let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = l.local_addr().unwrap().to_string();
@@ -81,18 +87,21 @@ async fn run_pair_mode(methods: Option<Vec<MethodId>>, secs: u64, measure_secs: 
         mode,
         hello_timeout: Duration::from_secs(20),
         blob_timeout: Duration::from_secs(30),
+        early_end,
         done_timeout: Duration::from_secs(30),
         profile: draft,
         choice: Default::default(),
         ble: None,
+        coord: None,
         side: SideOpts::loopback(b, vec![stun], methods, "fakepc"),
     };
-    let seen: Arc<Mutex<Vec<Progress>>> = Arc::default();
+    let seen: Arc<Mutex<Vec<(Progress, Duration)>>> = Arc::default();
     let s2 = seen.clone();
-    let report = linkprobe::probe(opts, Arc::new(move |p| s2.lock().unwrap().push(p)), CancellationToken::new()).await;
+    let t0 = std::time::Instant::now();
+    let report = linkprobe::probe(opts, Arc::new(move |p| s2.lock().unwrap().push((p, t0.elapsed()))), CancellationToken::new()).await;
     let phone = tokio::time::timeout(Duration::from_secs(30), phone).await.expect("phone ended").unwrap();
-    let progress = seen.lock().unwrap().clone();
-    Run { report, phone, progress }
+    let (progress, at) = seen.lock().unwrap().iter().cloned().unzip();
+    Run { report, phone, progress, at }
 }
 
 fn worked(r: &linkprobe::ProbeReport, set: Set, m: &str) -> bool {
@@ -226,6 +235,110 @@ async fn full_probe_against_fake_phone() {
     // the report is Tauri-ready
     let j = serde_json::to_value(rep).unwrap();
     assert_eq!(j["outcome"], "link_chosen");
+    // the testing queue: every test side by side (at most TEST_SLOTS)
+    let (mut now, mut peak) = (0usize, 0usize);
+    for p in &r.progress {
+        if let Progress::Attempt { state, .. } = p {
+            match state {
+                linkprobe::Attempt::Testing => now += 1,
+                linkprobe::Attempt::Done => now -= 1,
+                linkprobe::Attempt::Queued => {}
+            }
+            peak = peak.max(now);
+        }
+    }
+    assert!(peak <= linkprobe::TEST_SLOTS && peak > 1, "{peak} tests ran at once");
+    // a method that works is announced, and usable with this run's profile, while the others are
+    // still tested: before the probing phase ends, not after it
+    let measuring = r.progress.iter().position(|p| matches!(p, Progress::Phase { phase: linkprobe::Phase::Measuring, .. })).expect("a measuring phase");
+    let first_usable = r.progress.iter().position(|p| matches!(p, Progress::Usable { .. })).expect("a usable method");
+    // every test starts at once now: the first usable one comes while others are still running
+    let last_done = r.progress.iter().rposition(|p| matches!(p, Progress::Attempt { state: linkprobe::Attempt::Done, .. })).unwrap();
+    assert!(first_usable < last_done && first_usable < measuring, "usable at {first_usable}, last test ended at {last_done}");
+    assert!(r.progress.iter().position(|p| matches!(p, Progress::Works { .. })).unwrap() < first_usable);
+}
+
+/// The app's run: no measurement, the early end on. A same-network method that works is offered
+/// within seconds, the probing phase ends a grace after it instead of running the whole window,
+/// and the choice is that same-network method, not a punched one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn early_selection_ends_the_window_and_prefers_same_network() {
+    let t = std::time::Instant::now();
+    let grace = Duration::from_secs(3);
+    let r = run_pair_early(None, 60, 0, None, Some(draft("Early", "{EARLY}")), base_for(11), Some(grace)).await;
+    let took = t.elapsed();
+    let rep = &r.report;
+    assert_eq!(rep.outcome, Outcome::LinkChosen, "{}", rep.message);
+    // the whole window is 50 s; the early end stops well before it
+    assert!(took < Duration::from_secs(30), "the probe took {took:?}");
+    let chosen = rep.selection.as_ref().and_then(|s| s.chosen.clone()).expect("a choice");
+    assert_eq!(chosen.set, Set::Same, "chose {chosen}");
+    // the first usable method came before the probing phase ended
+    let usable = r.progress.iter().position(|p| matches!(p, Progress::Usable { set: Set::Same, .. })).expect("a usable same-network method");
+    let measuring = r.progress.iter().position(|p| matches!(p, Progress::Phase { phase: linkprobe::Phase::Measuring, .. })).expect("a measuring phase");
+    assert!(usable < measuring);
+    let probing = r.progress.iter().position(|p| matches!(p, Progress::Phase { phase: linkprobe::Phase::Probing, .. })).unwrap();
+    let works = r.progress.iter().position(|p| matches!(p, Progress::Works { set: Set::Same, .. })).unwrap();
+    eprintln!(
+        "timing: details in {:?}, first same-network method works {:?}, usable {:?}, whole run {took:?}",
+        r.at[probing], r.at[works], r.at[usable]
+    );
+    // loopback: the first method is reached within a couple of seconds of the start
+    assert!(r.at[usable] < Duration::from_secs(5), "first usable at {:?}", r.at[usable]);
+}
+
+/// The PC and the phone on different networks: no same-network method can work (they are still
+/// tested, and fail on their own), and the first cross-network method that carries data is
+/// offered at once and starts the early end, as a same-network one would.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_cross_network_methods_work_and_are_used_at_once() {
+    let ms = vec![
+        MethodId::new(Set::Same, "mcast4"),
+        MethodId::new(Set::Same, "bonjour"),
+        MethodId::new(Set::Diff, "tcp-host"),
+        MethodId::new(Set::Diff, "udp-host"),
+    ];
+    let t = std::time::Instant::now();
+    let r = run_pair_early(Some(ms), 60, 0, None, Some(draft("Away", "{AWAY}")), base_for(12), Some(Duration::from_secs(2))).await;
+    let took = t.elapsed();
+    let rep = &r.report;
+    assert_eq!(rep.outcome, Outcome::LinkChosen, "{}", rep.message);
+    assert!(!worked(rep, Set::Same, "mcast4") && !worked(rep, Set::Same, "bonjour"));
+    let chosen = rep.selection.as_ref().and_then(|s| s.chosen.clone()).expect("a choice");
+    assert_eq!(chosen, MethodId::new(Set::Diff, "tcp-host"));
+    let usable = r.progress.iter().position(|p| matches!(p, Progress::Usable { set: Set::Diff, .. })).expect("a usable cross-network method");
+    let measuring = r.progress.iter().position(|p| matches!(p, Progress::Phase { phase: linkprobe::Phase::Measuring, .. })).unwrap();
+    assert!(usable < measuring);
+    eprintln!("timing: cross-network method usable at {:?}, whole run {took:?}", r.at[usable]);
+    assert!(took < Duration::from_secs(30), "the early end did not start on a cross-network success: {took:?}");
+}
+
+/// A run dropped mid-way (superseded by a newer one) stops its listeners: the next run on the
+/// same ports is answered by its own engine, not by the dropped run's with the old token.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dropped_run_frees_its_listeners_for_the_next() {
+    let b = base_for(13);
+    {
+        let stun = fake_stun().await;
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap().to_string();
+        let stop = CancellationToken::new();
+        let s2 = stop.clone();
+        let phone_opts = SideOpts::loopback(b + 100, vec![stun.clone()], None, "fakephone");
+        let phone = tokio::spawn(async move {
+            let (s, _) = l.accept().await.unwrap();
+            linkprobe::phone::serve(s, phone_opts, s2).await
+        });
+        let opts = ProbeOpts { transport: Transport::Tcp { addr }, secs: 60, measure_secs: 0, side: SideOpts::loopback(b, vec![stun], None, "fakepc"), ..Default::default() };
+        let _ = tokio::time::timeout(Duration::from_millis(1500), linkprobe::probe(opts, Arc::new(|_| {}), CancellationToken::new())).await;
+        stop.cancel();
+        let _ = phone.await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let r = run_pair_early(None, 20, 0, None, Some(draft("Again", "{AGAIN}")), b, Some(Duration::from_secs(2))).await;
+    let tcp = r.report.methods.iter().find(|m| m.set == Set::Same && m.method == "tcp").unwrap();
+    assert!(tcp.phone_out.as_ref().is_some_and(|d| d.ok), "the phone reached a stale listener: {:?}", tcp.phone_out);
+    assert!(!r.report.notes.iter().any(|n| n.contains("in use") || n.contains("10048")), "{:?}", r.report.notes);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -450,10 +563,12 @@ fn reconnect_opts(addr: &str, side: SideOpts, bt: Option<Arc<dyn BluetoothSteps>
         mode: None,
         hello_timeout: Duration::from_secs(20),
         blob_timeout: Duration::from_secs(30),
+        early_end: None,
         done_timeout: Duration::from_secs(30),
         profile: None,
         choice: Default::default(),
         ble: None,
+        coord: None,
         side,
     };
     o.revalidate = reval_opts();
@@ -704,10 +819,12 @@ async fn create_profile_saves_under_the_current_network_and_names_may_repeat() {
             mode: None,
             hello_timeout: Duration::from_secs(20),
             blob_timeout: Duration::from_secs(30),
+            early_end: None,
             done_timeout: Duration::from_secs(30),
             profile: None,
             choice: Default::default(),
             ble: None,
+            coord: None,
             side: SideOpts::loopback(b, vec![stun.clone()], methods.clone(), "fakepc"),
         };
         let c = store.create("  Home ", None, opts, Arc::new(|_| {}), CancellationToken::new()).await.unwrap();

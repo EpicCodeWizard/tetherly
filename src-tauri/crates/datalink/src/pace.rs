@@ -44,6 +44,11 @@ pub fn realtime_changes() -> watch::Receiver<u64> {
     changes().subscribe()
 }
 
+/// A realtime hold ([`crate::Link::hold_realtime`]) came or went: the same wake-up.
+pub(crate) fn bump_realtime_changes() {
+    changes().send_modify(|n| *n += 1);
+}
+
 /// `usb::cable`'s bus shape for a link of `bus` bytes per second; the absolute reserves (1 MB/s
 /// on a 30 MB/s cable) scale down with slower links.
 pub fn config_for(bus: u64) -> Config {

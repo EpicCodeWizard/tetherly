@@ -4,11 +4,13 @@
 //!
 //! Modules: [`wire`] (preamble and frames), [`transport`] (the [`Transport`] trait and the three
 //! kinds), [`session`] (control session, keepalive, channel mux), [`channel`], [`speed`] (the
-//! per-transport speed test), [`link`] (choice, events, feature API), [`probe`] (the background
-//! probe), [`setup`] (what onboarding calls), [`store`] (`datalink.json`), [`pace`] (sharing a
-//! transport between realtime and the rest), [`share`] (`--tool` children use the app's link).
+//! per-transport speed test), [`link`] (the list, the per-event workflows, events, feature API),
+//! [`probe`] (the link probe the Wi-Fi workflow runs), [`detect`] (what the workflows try), [`setup`] (what onboarding calls), [`store`]
+//! (`datalink.json`), [`pace`] (sharing a transport between realtime and the rest), [`share`]
+//! (`--tool` children use the app's link).
 
 pub mod channel;
+pub mod detect;
 pub mod link;
 pub mod pace;
 pub mod probe;
@@ -24,9 +26,9 @@ pub mod transport;
 pub mod wire;
 
 pub use channel::{Channel, ChannelStatus, LinkSpeed};
-pub use link::{shares_path, Event, Hint, Link, ProbeProgress, Status, TransportInfo};
+pub use link::{shares_path, Decision, Event, Hint, Link, LinkRank, ProbeProgress, Reach, RealtimeHold, RetryInfo, Status, Step, TransportInfo, Workflow, WorkflowInfo};
 pub use transport::{Bluetooth, Class, Kind, Transport, TransportId, Wifi, WifiTarget, Wired};
-pub use wire::Priority;
+pub use wire::{PairBluetooth, PairBluetoothState, PairBluetoothStep, PhoneNet, Priority};
 
 pub type BoxFut<T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send>>;
 
