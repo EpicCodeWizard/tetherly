@@ -15,6 +15,9 @@ mod icons;
 mod pairing_screen;
 #[cfg(windows)]
 mod win;
+#[cfg(windows)]
+/// The app identity Tetherly's notifications and windows use.
+pub use win::AUMID;
 
 pub(crate) use notifications_ios::console;
 #[cfg(test)]

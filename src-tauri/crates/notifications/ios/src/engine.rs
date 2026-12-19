@@ -221,6 +221,13 @@ impl Engine {
             }
         };
 
+        logging::notiflog::log(
+            "ancs",
+            &format!(
+                "event={:?} uid={} category={:?} flags=0x{:02x} count={}",
+                ev.event_id, ev.notification_uid, ev.category_id, ev.event_flags.0, ev.category_count
+            ),
+        );
         if let EventId::Unknown(v) = ev.event_id {
             actions.events.push(OutputEvent::Raw {
                 context: format!("unknown EventID 0x{v:02x}"),
@@ -298,6 +305,9 @@ impl Engine {
             ReassemblyState::Complete(resp) => {
                 actions.response_complete = true;
                 let finished = self.in_flight.take();
+                if let Some(Pending::NotificationAttrs { record, .. }) = &finished {
+                    logging::notiflog::log("fetch-end", &format!("uid={}", record.uid));
+                }
                 self.handle_response(resp, finished, &mut actions);
                 self.pump(&mut actions);
             }
@@ -486,6 +496,12 @@ impl Engine {
             return;
         }
         if let Some(cmd) = self.queue.pop_front() {
+            if let Pending::NotificationAttrs { record, .. } = &cmd.pending {
+                logging::notiflog::log(
+                    "fetch-start",
+                    &format!("uid={} queued={}", record.uid, self.queue.len()),
+                );
+            }
             self.reassembler.begin(cmd.pending.expected_attribute_ids());
             self.in_flight = Some(cmd.pending);
             actions.write = Some(cmd.bytes);

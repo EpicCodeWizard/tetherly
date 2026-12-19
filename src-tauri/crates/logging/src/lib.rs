@@ -16,6 +16,7 @@ pub mod histogram;
 pub mod hot;
 pub mod hr;
 pub mod latency;
+pub mod notiflog;
 pub mod percentile;
 pub mod qpc;
 pub mod ring;

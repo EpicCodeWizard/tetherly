@@ -7,7 +7,7 @@ use std::path::PathBuf;
 /// Mirror iPhone notifications to Windows over Bluetooth LE (ANCS).
 ///
 /// Running the binary is the entire interface: launch checks that Bluetooth is
-/// on (it never switches it on itself), brings up the BLE peripheral, connects to a bonded iPhone (or
+/// on (switching it on when it is off), brings up the BLE peripheral, connects to a bonded iPhone (or
 /// prints steps to pair one), then streams every notification to the console and
 /// as native Windows toasts. Ctrl+C tears the peripheral down and exits.
 #[derive(Parser, Debug, Clone)]

@@ -285,6 +285,11 @@ impl Identities {
         self.register(&mut done, &aumid, want)
     }
 
+    /// Every per-app AUMID registered so far (real and tile).
+    pub fn known_aumids(&self) -> Vec<String> {
+        self.inner.done.lock().unwrap().keys().cloned().collect()
+    }
+
     #[cfg(test)]
     pub fn registration(&self, app_id: &str) -> Option<Registration> {
         self.inner

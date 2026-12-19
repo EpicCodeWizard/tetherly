@@ -90,6 +90,10 @@ pub struct Options {
     pub console_pin_prompt: bool,
     /// `--unpair`: remove the bond and return instead of running.
     pub unpair: bool,
+    /// The bonded phone's BLE device id (`BluetoothLE#BluetoothLE<pc>-<phone>`), opened with
+    /// no search. `None`: the phone setup bonded this process, else the one ANCS last ran on,
+    /// else a search.
+    pub device_id: Option<String>,
 }
 
 impl Default for Options {
@@ -130,6 +134,7 @@ impl Default for Options {
             verbose: 0,
             console_pin_prompt: false,
             unpair: false,
+            device_id: None,
         }
     }
 }
@@ -182,6 +187,7 @@ impl Options {
             verbose: c.verbose,
             console_pin_prompt: true,
             unpair: c.unpair,
+            device_id: None,
         }
     }
 
@@ -278,10 +284,11 @@ pub fn run_with(opts: Options, ctx: Ctx, commands: Receiver<Command>) -> i32 {
         decisions: Arc::new(Mutex::new(pin_rx)),
     };
     let cli = opts.to_cli();
+    let device = opts.device_id.clone();
     let stop = ctx.stop.clone();
     let worker = std::thread::Builder::new()
         .name("ancs-bridge".into())
-        .spawn(move || match crate::app::run(cli, pin, stop) {
+        .spawn(move || match crate::app::run(cli, pin, stop, device) {
             Ok(code) => code.code(),
             Err(e) => {
                 crate::console::err(&format!("error: {e}"));
@@ -323,7 +330,7 @@ pub fn unpair() -> Result<String, String> {
             crate::win::util::init_mta().map_err(|e| e.to_string())?;
             let _com = crate::app::ComGuard;
             match crate::win::pairing::unpair_all_bonded() {
-                Ok(0) => Ok(crate::app::UNPAIR_NONE.to_string()),
+                Ok(0) => Ok(crate::app::unpair_none().to_string()),
                 Ok(n) => Ok(crate::app::unpair_removed(n)),
                 Err(e) => Err(e.to_string()),
             }

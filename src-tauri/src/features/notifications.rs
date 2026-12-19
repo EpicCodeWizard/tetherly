@@ -39,25 +39,28 @@ fn parse(c: &CommandCall) -> Result<Command, String> {
 
 impl Feature for Notifications {
     fn spec(&self) -> Spec {
-        Spec::new("notifications", "Phone", Kind::Toggle)
+        Spec::new("notifications", i18n::t("settings.featureGroup.phone"), Kind::Toggle)
             .realtime()
-            .variant("notifications-media", "Notifications and media", "")
-            .variant("notifications", "Notifications only", "")
-            .variant("media-controls", "Media controls only", "")
-            .exit_note(api::EXIT_ALREADY_RUNNING, "Already running elsewhere.")
+            .variant("notifications-media", i18n::t("settings.feature.notifications.notificationsMedia"), "")
+            .variant("notifications", i18n::t("settings.feature.notifications.notificationsOnly"), "")
+            .variant("media-controls", i18n::t("settings.feature.notifications.mediaOnly"), "")
+            .exit_note(api::EXIT_ALREADY_RUNNING, i18n::t("settings.feature.alreadyRunningElsewhere"))
             .exit_note(
                 api::EXIT_PREFLIGHT,
-                "No Bluetooth LE adapter, or the radio is off.",
+                i18n::t("settings.feature.notifications.exitPreflight"),
             )
-            .command("accept", "Accept pin", None)
-            .command("reject", "Reject pin", None)
-            .call("unpair", "Unpair", None)
+            .command("accept", i18n::t("settings.feature.notifications.acceptPin"), None)
+            .command("reject", i18n::t("settings.feature.notifications.rejectPin"), None)
+            .call("unpair", i18n::t("settings.action.unpair"), None)
     }
 
     fn run(&self, variant: &str, ctx: Ctx, commands: Receiver<CommandCall>) -> i32 {
+        // setup's own check of the notifications grant (`pairflow`): ANCS subscribes, which is
+        // all the check reads, but nothing is forwarded until setup is complete
+        let probe = !bluetooth::gate::complete() && crate::featuregate::probing("notifications");
         let o = Options {
-            notifications: variant != "media-controls",
-            media: variant != "notifications",
+            notifications: variant != "media-controls" && !probe,
+            media: variant != "notifications" && !probe,
             // the code goes to the row as a `pin` event; Accept pin or Reject pin answers it
             console_pin_prompt: false,
             json: false,

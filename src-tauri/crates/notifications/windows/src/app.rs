@@ -26,8 +26,15 @@ pub struct PinSource {
     pub decisions: Arc<Mutex<Receiver<bool>>>,
 }
 
-/// COM is initialised on the calling thread and released before returning.
-pub fn run(cli: Cli, pin: PinSource, stop: StopToken) -> AppResult<ExitCode> {
+/// COM is initialised on the calling thread and released before returning. `device`: the bonded
+/// phone's BLE device id when the caller knows it (opened directly, no search).
+pub fn run(
+    cli: Cli,
+    pin: PinSource,
+    stop: StopToken,
+    device: Option<String>,
+) -> AppResult<ExitCode> {
+    bluetooth::ancs::timing::begin("notifications start");
     // a second instance fights for the phone's subscriptions ("access denied")
     let _instance = if cli.unpair {
         None
@@ -66,14 +73,24 @@ pub fn run(cli: Cli, pin: PinSource, stop: StopToken) -> AppResult<ExitCode> {
     if tune {
         tuning::enter();
     }
-    let result = runtime.block_on(async_main(cli, pin, stop));
+    let result = runtime.block_on(async_main(cli, pin, stop, device));
     tuning::leave();
     // don't wait forever on a stuck blocking task
     runtime.shutdown_timeout(Duration::from_secs(2));
     result
 }
 
-async fn async_main(cli: Cli, pin: PinSource, stop: StopToken) -> AppResult<ExitCode> {
+async fn async_main(
+    cli: Cli,
+    pin: PinSource,
+    stop: StopToken,
+    device: Option<String>,
+) -> AppResult<ExitCode> {
+    use bluetooth::ancs::timing;
+    timing::mark("runtime up");
+    if let Some(id) = device.as_deref() {
+        pairing::set_bonded_phone(id);
+    }
     let file = config::load(&cli)?;
     let settings = Settings::resolve(&cli, &file);
     if let Some(log) = crate::log_control() {
@@ -90,36 +107,6 @@ async fn async_main(cli: Cli, pin: PinSource, stop: StopToken) -> AppResult<Exit
         return Ok(ExitCode::Ok);
     }
 
-    // through the sink so `--json` stdout stays pure NDJSON
-    let checks = preflight::run(registry::check_toast_registration);
-    for c in &checks {
-        if c.passed {
-            let msg = match &c.detail {
-                Some(d) => format!("{} ({d})", c.name),
-                None => c.name.clone(),
-            };
-            sink.emit(&OutputEvent::Connection(ConnectionPhase::PreflightPass(
-                msg,
-            )));
-        } else {
-            let msg = match &c.hint {
-                Some(h) => format!("{}: {h}", c.name),
-                None => c.name.clone(),
-            };
-            sink.emit(&OutputEvent::Connection(ConnectionPhase::PreflightFail(
-                msg,
-            )));
-        }
-    }
-    if !preflight::all_passed(&checks) {
-        return Ok(ExitCode::Preflight);
-    }
-
-    let peripheral = Peripheral::start()?;
-    sink.emit(&OutputEvent::Connection(ConnectionPhase::PeripheralUp {
-        advertised_name: peripheral.advertised_name().to_string(),
-    }));
-
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
     {
         let tx = shutdown_tx.clone();
@@ -127,6 +114,51 @@ async fn async_main(cli: Cli, pin: PinSource, stop: StopToken) -> AppResult<Exit
             let _ = tx.send(true);
         });
     }
+
+    loop {
+        // through the sink so `--json` stdout stays pure NDJSON
+        let checks = preflight::run(registry::check_toast_registration);
+        for c in &checks {
+            if c.passed {
+                let msg = match &c.detail {
+                    Some(d) => format!("{} ({d})", c.name),
+                    None => c.name.clone(),
+                };
+                sink.emit(&OutputEvent::Connection(ConnectionPhase::PreflightPass(
+                    msg,
+                )));
+            } else {
+                let msg = match &c.hint {
+                    Some(h) => format!("{}: {h}", c.name),
+                    None => c.name.clone(),
+                };
+                sink.emit(&OutputEvent::Connection(ConnectionPhase::PreflightFail(
+                    msg,
+                )));
+            }
+        }
+        timing::mark("preflight");
+        match verdict(&checks) {
+            Verdict::Pass => break,
+            Verdict::Fail => return Ok(ExitCode::Preflight),
+            // the user turns it on; exiting here would leave the card dead
+            Verdict::RadioOff => match wait_for_radio(shutdown_rx.clone()).await {
+                RadioWait::On => continue,
+                RadioWait::Shutdown => {
+                    sink.emit(&OutputEvent::Connection(ConnectionPhase::ShuttingDown));
+                    return Ok(ExitCode::Ok);
+                }
+                RadioWait::NoRadio => return Ok(ExitCode::Preflight),
+            },
+        }
+    }
+
+    // a bonded phone never needs the advertisement (Windows connects to it), and settling it
+    // can take seconds of retries: started beside the connection, never before it
+    let peripheral = BackgroundPeripheral::start();
+    sink.emit(&OutputEvent::Connection(ConnectionPhase::PeripheralUp {
+        advertised_name: win::ADVERTISED_NAME.to_string(),
+    }));
 
     // media starts before pairing; one icon cache serves toasts and the flyout
     let icons = crate::icons::IconCache::new(
@@ -141,6 +173,7 @@ async fn async_main(cli: Cli, pin: PinSource, stop: StopToken) -> AppResult<Exit
         icons.clone(),
     );
     console::ready("");
+    timing::mark("media and icons");
 
     let device_id = match pairing::find_bonded()? {
         Some(candidate) => candidate.id,
@@ -167,6 +200,7 @@ async fn async_main(cli: Cli, pin: PinSource, stop: StopToken) -> AppResult<Exit
         settings.media.conn_params,
         media.as_ref().map(|m| m.hub().link()),
     );
+    timing::mark("phone chosen");
     let stream_result = driver.run(device_id, shutdown_rx.clone()).await;
     if let Some(m) = media {
         m.stop();
@@ -180,10 +214,75 @@ async fn async_main(cli: Cli, pin: PinSource, stop: StopToken) -> AppResult<Exit
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Verdict {
+    Pass,
+    /// Only the radio is off (role checks may read false while it is).
+    RadioOff,
+    Fail,
+}
+
+const RADIO_CHECK: &str = "Bluetooth radio";
+const ROLE_CHECKS: [&str; 2] = ["Peripheral role", "Central role"];
+
+fn verdict(checks: &[preflight::Check]) -> Verdict {
+    let radio_off = checks.iter().any(|c| {
+        !c.passed
+            && c.name == RADIO_CHECK
+            && c.hint.as_deref() == Some(preflight::BLUETOOTH_OFF_HINT)
+    });
+    let failed = |c: &&preflight::Check| !c.passed;
+    if checks.iter().filter(failed).count() == 0 {
+        Verdict::Pass
+    } else if radio_off
+        && checks
+            .iter()
+            .filter(failed)
+            .all(|c| c.name == RADIO_CHECK || ROLE_CHECKS.contains(&c.name.as_str()))
+    {
+        Verdict::RadioOff
+    } else {
+        Verdict::Fail
+    }
+}
+
+enum RadioWait {
+    On,
+    Shutdown,
+    NoRadio,
+}
+
+/// Asks for the radio to be switched on (rate limited), then waits on its StateChanged.
+async fn wait_for_radio(mut shutdown: tokio::sync::watch::Receiver<bool>) -> RadioWait {
+    use bluetooth::adapter::{radio_state, request_on, subscribe_radio_state, RadioState};
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<bool>();
+    let Ok(Some((radio, token))) = subscribe_radio_state(move |on| {
+        let _ = tx.send(on);
+    }) else {
+        return RadioWait::NoRadio;
+    };
+    request_on("notifications");
+    let result = loop {
+        // after subscribing, so a switch in between is not missed
+        if radio_state().ok() == Some(RadioState::On) {
+            break RadioWait::On;
+        }
+        if *shutdown.borrow() {
+            break RadioWait::Shutdown;
+        }
+        tokio::select! {
+            Some(on) = rx.recv() => if on { break RadioWait::On },
+            r = shutdown.changed() => if r.is_err() || *shutdown.borrow() { break RadioWait::Shutdown },
+        }
+    };
+    let _ = radio.RemoveStateChanged(token);
+    result
+}
+
 async fn do_unpair(sink: &mut dyn Sink) -> AppResult<ExitCode> {
     match pairing::unpair_all_bonded() {
         Ok(0) => {
-            console::err(UNPAIR_NONE);
+            console::err(unpair_none());
             Ok(ExitCode::Ok)
         }
         Ok(n) => {
@@ -195,10 +294,12 @@ async fn do_unpair(sink: &mut dyn Sink) -> AppResult<ExitCode> {
     }
 }
 
-pub const UNPAIR_NONE: &str = "No bonded iPhone found; nothing to unpair.";
+pub fn unpair_none() -> &'static str {
+    i18n::t("notifications.unpairNone")
+}
 
 pub fn unpair_removed(n: usize) -> String {
-    format!("Removed {n} Windows-side bond(s).")
+    i18n::tf("notifications.unpairRemoved", &[("n", &n)])
 }
 
 /// The bonded device id, or `None` if shutdown fired first.
@@ -213,6 +314,8 @@ async fn run_pairing(
     }));
     pairing_screen::print(win::ADVERTISED_NAME);
 
+    // setup's bond (or a Settings one) ends the wait at once, not on the next poll
+    let mut hint_rx = pairing::hint_changes();
     // iOS drives ConfirmPinMatch once the user taps the device in Settings
     loop {
         if *shutdown.borrow() {
@@ -225,7 +328,9 @@ async fn run_pairing(
             return Ok(Some(c.id));
         }
 
-        let candidates = pairing::enumerate_ble_devices().unwrap_or_default();
+        // Windows' pairing ceremony only inside setup, Repair or Pair; otherwise this waits for
+        // the bond those make
+        let candidates = if bluetooth::retry::user_flow_active() { pairing::enumerate_ble_devices().unwrap_or_default() } else { Vec::new() };
         for cand in candidates.into_iter().filter(|c| !c.is_paired) {
             let id = cand.id.clone();
             tracing::debug!(name = %cand.name, "attempting pairing with candidate");
@@ -266,6 +371,7 @@ async fn run_pairing(
             _ = shutdown.changed() => {
                 if *shutdown.borrow() { return Ok(None); }
             }
+            _ = hint_rx.changed() => {}
         }
     }
 }
@@ -312,6 +418,52 @@ pub fn confirm_pin(pin: &PinSource, stop: &StopToken, code: &str) -> bool {
             Ok(d) => return d,
             Err(RecvTimeoutError::Timeout) => continue,
             Err(RecvTimeoutError::Disconnected) => return false,
+        }
+    }
+}
+
+/// The ANCS-hosting GATT provider and its advertisement, started on its own thread. Dropping it
+/// stops advertising now, or as soon as a start still in progress finishes.
+struct BackgroundPeripheral(Arc<Mutex<(bool, Option<Peripheral>)>>);
+
+impl BackgroundPeripheral {
+    fn start() -> Self {
+        let slot: Arc<Mutex<(bool, Option<Peripheral>)>> = Arc::new(Mutex::new((false, None)));
+        let s = slot.clone();
+        let spawned = std::thread::Builder::new()
+            .name("ancs-peripheral".into())
+            .spawn(move || {
+                // the process MTA is pinned by `run`
+                let p = match Peripheral::start() {
+                    Ok(p) => p,
+                    Err(e) => {
+                        tracing::warn!("Bluetooth advertising did not start: {e}");
+                        return;
+                    }
+                };
+                bluetooth::ancs::timing::mark("peripheral advertising (background)");
+                let mut g = s.lock().unwrap_or_else(|e| e.into_inner());
+                if g.0 {
+                    p.stop();
+                } else {
+                    g.1 = Some(p);
+                }
+            });
+        if let Err(e) = spawned {
+            tracing::warn!("advertising thread did not start: {e}");
+        }
+        BackgroundPeripheral(slot)
+    }
+
+    fn stop(self) {}
+}
+
+impl Drop for BackgroundPeripheral {
+    fn drop(&mut self) {
+        let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        g.0 = true;
+        if let Some(p) = g.1.take() {
+            p.stop();
         }
     }
 }
@@ -386,5 +538,55 @@ impl Drop for InstanceGuard {
             let _ = windows::Win32::System::Threading::ReleaseMutex(self.0);
             let _ = windows::Win32::Foundation::CloseHandle(self.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use preflight::{Check, BLUETOOTH_OFF_HINT};
+
+    fn base() -> Vec<Check> {
+        vec![
+            Check::pass("Windows Bluetooth APIs", None),
+            Check::pass("Bluetooth adapter", None),
+            Check::pass(RADIO_CHECK, None),
+            Check::pass("Peripheral role", None),
+            Check::pass("Central role", None),
+            Check::pass("Toast registration", None),
+        ]
+    }
+
+    #[test]
+    fn all_pass_runs() {
+        assert_eq!(verdict(&base()), Verdict::Pass);
+    }
+
+    #[test]
+    fn radio_off_waits_even_if_roles_read_false() {
+        let mut c = base();
+        c[2] = Check::fail(RADIO_CHECK, BLUETOOTH_OFF_HINT);
+        assert_eq!(verdict(&c), Verdict::RadioOff);
+        c[3] = Check::fail("Peripheral role", "x");
+        c[4] = Check::fail("Central role", "x");
+        assert_eq!(verdict(&c), Verdict::RadioOff);
+    }
+
+    #[test]
+    fn other_failures_exit() {
+        let mut c = base();
+        c[2] = Check::fail(RADIO_CHECK, BLUETOOTH_OFF_HINT);
+        c[5] = Check::fail("Toast registration", "x");
+        assert_eq!(verdict(&c), Verdict::Fail);
+        let mut c = base();
+        c[1] = Check::fail("Bluetooth adapter", "none");
+        assert_eq!(verdict(&c), Verdict::Fail);
+        // an unreadable radio is not "off"
+        let mut c = base();
+        c[2] = Check::fail(RADIO_CHECK, "could not read the Bluetooth radio state: x");
+        assert_eq!(verdict(&c), Verdict::Fail);
+        let mut c = base();
+        c[3] = Check::fail("Peripheral role", "unsupported");
+        assert_eq!(verdict(&c), Verdict::Fail);
     }
 }

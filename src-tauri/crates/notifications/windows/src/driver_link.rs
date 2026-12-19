@@ -32,11 +32,13 @@ pub struct AncsApp {
 
 impl AncsApp {
     pub fn new(
-        settings: Settings,
+        mut settings: Settings,
         sink: Box<dyn Sink>,
         media: Option<AmsHub>,
         icons: crate::icons::IconCache,
     ) -> Self {
+        proxy_user_dismissals(&mut settings);
+        logging::notiflog::enable();
         let names_path = settings
             .app_name_cache
             .then(crate::app_names::default_path)
@@ -107,7 +109,6 @@ impl AncsFeature for AncsApp {
             interactions,
             self.icons.clone(),
             self.identities.clone(),
-            self.settings.group_by_app,
             self.settings.presenter,
             self.settings.overlay,
         )?;
@@ -182,6 +183,13 @@ impl AncsFeature for AncsApp {
     }
 }
 
+/// The owner's rule: closing a toast (X, swipe) clears the notification on the phone too, with
+/// its negative action. Our own Hide() and timeouts never do; the engine also never declines a
+/// ringing call this way.
+fn proxy_user_dismissals(settings: &mut Settings) {
+    settings.dismiss_sends_negative = true;
+}
+
 fn map_dismiss(r: WinDismiss) -> crate::model::DismissReason {
     match r {
         WinDismiss::UserCanceled => crate::model::DismissReason::UserCanceled,
@@ -222,13 +230,23 @@ fn run_toast_command(toaster: &mut Toaster, cmd: &ToastCommand) -> AppResult<()>
             scenario,
             update,
         } => {
+            logging::notiflog::log(
+                "show",
+                &format!(
+                    "uid={} app={} category={:?} flags=0x{:02x} update={update} silent={suppress_popup} scenario={scenario:?}",
+                    record.uid, record.app_id, record.category, record.flags.0
+                ),
+            );
             let behavior = ToastBehavior {
                 suppress_popup: *suppress_popup,
                 scenario: map_scenario(*scenario),
             };
             toaster.show(record, behavior, *update)
         }
-        ToastCommand::Remove { uid } => toaster.remove(*uid),
+        ToastCommand::Remove { uid } => {
+            logging::notiflog::log("ancs-removed", &format!("uid={uid}"));
+            toaster.remove(*uid)
+        }
         ToastCommand::Failure {
             uid,
             app_name,
@@ -246,5 +264,43 @@ impl AppIcons for crate::icons::IconCache {
     }
     fn resolve(&self, bundle: &str) -> Option<String> {
         crate::icons::IconCache::resolve(self, bundle)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::ConfigFile;
+    use clap::Parser;
+
+    fn proxying_engine() -> Engine {
+        let cli = crate::cli::Cli::parse_from(["tetherly"]);
+        let mut settings = Settings::resolve(&cli, &ConfigFile::default());
+        proxy_user_dismissals(&mut settings);
+        Engine::new(settings, SessionState::new())
+    }
+
+    fn sent_negative(a: &EngineActions) -> bool {
+        a.events.iter().any(|e| {
+            matches!(
+                e,
+                OutputEvent::ActionSent {
+                    action: crate::model::ActionKind::Negative,
+                    ..
+                }
+            )
+        })
+    }
+
+    #[test]
+    fn only_a_user_dismissal_clears_the_notification_on_the_phone() {
+        let mut eng = proxying_engine();
+        let user = eng.on_toast_dismissed(7, map_dismiss(WinDismiss::UserCanceled));
+        assert!(sent_negative(&user), "X or swipe proxies to the phone");
+        let mut eng = proxying_engine();
+        for own in [WinDismiss::ApplicationHidden, WinDismiss::TimedOut] {
+            let a = eng.on_toast_dismissed(8, map_dismiss(own));
+            assert!(!sent_negative(&a), "our own Hide() or a timeout: {own:?}");
+        }
     }
 }
