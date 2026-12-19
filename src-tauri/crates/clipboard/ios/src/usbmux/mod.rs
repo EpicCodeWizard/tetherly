@@ -15,7 +15,7 @@ pub mod client {
     /// MessageType, ClientVersionString, ProgName (both ClipBridge), one element per line.
     pub const IDENT: Ident = ident(PROG_NAME, KeyOrder::TypeFirst, Layout::Lines);
 
-    /// 127.0.0.1:27015 unless given; replies within 3 s.
+    /// csmuxd's endpoint unless given; replies within 3 s.
     pub fn new_client(endpoint: Option<std::net::SocketAddr>) -> UsbmuxClient {
         UsbmuxClient::new(endpoint, IDENT, std::time::Duration::from_secs(3))
     }

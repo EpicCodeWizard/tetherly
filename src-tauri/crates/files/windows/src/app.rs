@@ -187,13 +187,30 @@ pub fn run_mount(a: MountArgs, ctx: &Ctx) -> i32 {
             const META_LANES: usize = 2;
             const CRAWL_LANES: usize = 2;
             let first = lane(make(channel::Priority::Interactive));
-            if first.connect().is_err() {
+            // through the link: wait for a path instead of exiting, so a switch during start is no restart
+            let waits = matches!(a.source, Source::Phone);
+            if waits {
+                ctx.stop.on_stop(crate::transport::link_changed);
+            }
+            let mut epoch = crate::transport::link_epoch();
+            let mut said = false;
+            while first.connect().is_err() {
                 let why = match first.failure() {
                     "" => "no answer",
                     w => w,
                 };
-                ctx.out(&format!("could not reach Files on the phone: {why}. keep Tether Files open on the phone"));
-                return 1;
+                if !waits {
+                    ctx.out(&format!("could not reach Files on the phone: {why}. keep Tether Files open on the phone"));
+                    return 1;
+                }
+                if !said {
+                    ctx.out(&format!("could not reach Files on the phone: {why}. waiting for the phone"));
+                    said = true;
+                }
+                epoch = crate::transport::wait_link_change(epoch, Duration::from_secs(5));
+                if ctx.stop.is_stopped() {
+                    return 0;
+                }
             }
             let mut plan = vec![Role::Meta; META_LANES - 1];
             plan.extend(std::iter::repeat_n(Role::Data, data_lanes));
@@ -212,10 +229,10 @@ pub fn run_mount(a: MountArgs, ctx: &Ctx) -> i32 {
             });
             let (mut meta, mut data, mut crawl_meta, mut crawl_data): (Vec<Box<dyn FsBackend>>, Vec<Box<dyn FsBackend>>, Vec<Box<dyn FsBackend>>, Vec<Box<dyn FsBackend>>) =
                 (vec![Box::new(first)], Vec::new(), Vec::new(), Vec::new());
-            for ((b, ok), r) in more.into_iter().zip(up).zip(plan) {
-                if !ok {
-                    continue;
-                }
+            let dialled = up.iter().filter(|u| **u).count();
+            // a lane that missed the link at start dials on its first request, so a switch
+            // during the mount costs no lanes for good
+            for (b, r) in more.into_iter().zip(plan) {
                 match r {
                     Role::Meta => meta.push(Box::new(b)),
                     Role::Data => data.push(Box::new(b)),
@@ -224,11 +241,13 @@ pub fn run_mount(a: MountArgs, ctx: &Ctx) -> i32 {
                 }
             }
             logf!(
-                "mount: {} interactive connection(s) and {} for data, crawl {} and {} for data",
+                "mount: {} interactive connection(s) and {} for data, crawl {} and {} for data; {} of {} up now",
                 meta.len(),
                 data.len(),
                 crawl_meta.len(),
-                crawl_data.len()
+                crawl_data.len(),
+                dialled + 1,
+                meta.len() + data.len() + crawl_meta.len() + crawl_data.len()
             );
             // a big folder may take the phone a while
             let sweep = split_pool(crawl_meta, crawl_data);

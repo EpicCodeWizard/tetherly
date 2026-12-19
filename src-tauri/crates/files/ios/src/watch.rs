@@ -23,6 +23,8 @@ pub trait WatchTarget {
 /// Also bounds how late a new folder joins the watch set and how long a stop waits.
 pub const WAIT_MS: u32 = 500;
 const REPROBE: Duration = Duration::from_secs(60);
+/// The background retry while no path is up.
+const REDIAL: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum State {
@@ -53,6 +55,7 @@ pub fn run(conn: &UsbmuxFsBackend, volume: impl WatchTarget, stop: &AtomicBool) 
             state = State::Probe;
         }
         let paths = volume.watch_set();
+        let epoch = crate::transport::link_epoch();
         let r = conn.watch(WATCH_CAP_PUSH, WAIT_MS, &paths);
         if stop.load(Ordering::SeqCst) {
             break;
@@ -85,12 +88,12 @@ pub fn run(conn: &UsbmuxFsBackend, volume: impl WatchTarget, stop: &AtomicBool) 
                 state = State::Old { since: Instant::now(), epoch: crate::transport::link_epoch() };
             }
             Err(FsError::NotConnected) => {
-                // the dial back-off paces this
                 missed |= state == State::Live;
                 if state == State::Live {
                     state = State::Probe;
                 }
-                nap(stop, Duration::from_millis(500));
+                // no path: dial again when the link changes (a stop aborts `conn`, which wakes this too)
+                crate::transport::wait_link_change(epoch, REDIAL);
             }
             Err(_) if state == State::Live => {
                 logf!("phone watch: connection lost; reconnecting");

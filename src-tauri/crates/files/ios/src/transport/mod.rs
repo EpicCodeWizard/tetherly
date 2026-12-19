@@ -53,6 +53,10 @@ pub trait Transport: Send {
     fn failure(&self) -> &'static str {
         ""
     }
+    /// Nothing reaches the phone and the link has stopped looking: waiting for a path is futile.
+    fn hopeless(&self) -> bool {
+        false
+    }
 }
 
 /// Bumped whenever a path to the phone appears or goes away; resend waits wake on it

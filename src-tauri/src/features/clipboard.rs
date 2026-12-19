@@ -9,13 +9,13 @@ pub struct Clipboard;
 
 impl Feature for Clipboard {
     fn spec(&self) -> Spec {
-        Spec::new("clipboard", "Clipboard and files", Kind::Toggle)
-            .variant("clipboard", "Clipboard sync", "")
+        Spec::new("clipboard", i18n::t("settings.featureGroup.clipboardFiles"), Kind::Toggle)
+            .variant("clipboard", i18n::t("settings.feature.clipboard.label"), "")
             .exit_note(
                 api::ALREADY_RUNNING,
-                "Already running elsewhere (the ClipBridge tray or another clipboard run).",
+                i18n::t("settings.feature.clipboard.exitAlreadyRunning"),
             )
-            .call("pair", "Pair", None)
+            .call("pair", i18n::t("settings.action.pair"), None)
             .setup_actions()
     }
 
@@ -33,7 +33,7 @@ impl Feature for Clipboard {
             // the URL carries the pairing token: shown in the row, never logged
             "pair" => api::pair(PairAction::Show, None).map(|p| match p {
                 Some(p) => format!(
-                    "{}\n{}\nScan it with ClipBridge on the phone, or open: {}",
+                    "{}\n{}\nScan it with Tetherly on the phone, or open: {}",
                     p.qr, p.name, p.url
                 ),
                 None => "not paired".into(),

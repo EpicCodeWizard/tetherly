@@ -123,7 +123,7 @@ impl AmdsCheck {
             AppleSupportState::Ready => "Apple device support is running and an iPhone is connected.",
             AppleSupportState::NoDevice => "Apple device support is running. No iPhone is connected over USB right now.",
             AppleSupportState::NotAnswering => {
-                "Apple device support is installed but does not answer on port 27015. Open Apple Devices once, or restart the PC."
+                "The cable service (csmuxd) does not answer. Plug the iPhone in and accept the driver prompt, or restart Tetherly."
             }
             AppleSupportState::Missing => "Apple device support is not installed. Install Apple Devices from the Microsoft Store, or iTunes.",
         }

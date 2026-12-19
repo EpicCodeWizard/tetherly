@@ -28,8 +28,8 @@ fn mount(opts: Options, ctx: Ctx) -> i32 {
 
 impl Feature for FilesWindows {
     fn spec(&self) -> Spec {
-        Spec::new("files-windows", "Clipboard and files", Kind::Toggle)
-            .variant("files", "File drive", "Mounts the phone as drive P.")
+        Spec::new("files-windows", i18n::t("settings.featureGroup.clipboardFiles"), Kind::Toggle)
+            .variant("files", i18n::t("settings.feature.files.label"), i18n::t("settings.feature.files.note"))
             .stop_timeout(Duration::from_secs(8))
             .setup_actions()
     }

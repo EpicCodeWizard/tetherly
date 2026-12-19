@@ -101,7 +101,7 @@ impl Options {
 pub fn run(opts: Options, ctx: Ctx) -> i32 {
     let single = platform::SingleInstance::acquire(&opts.instance());
     if !single.is_first {
-        ctx.err("ClipBridge is already running.");
+        ctx.err("Tetherly clipboard sync is already running.");
         return ALREADY_RUNNING;
     }
     let rt = match tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("clipboard-rt").build() {

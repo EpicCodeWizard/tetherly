@@ -15,6 +15,10 @@ use crate::transport::{AbortSlot, DEFAULT_RECV_TIMEOUT_MS, Transport};
 
 const MAX_PAYLOAD: u32 = 64 << 20;
 
+/// An event-driven pipe still re-dials this often while a request waits: the phone's app
+/// coming back (busy, timeout) sends no link event.
+const REDIAL_EVERY: Duration = Duration::from_secs(5);
+
 /// Large requests moving data at once while paced (0 = no limit). Six open windows
 /// queued a stream packet 6 ms, against 2 ms with two.
 static PACED_LANES: AtomicUsize = AtomicUsize::new(2);
@@ -149,9 +153,9 @@ impl UsbmuxFsBackend {
         self.abort.abort();
         if let Some(h) = &self.abort_hook {
             h();
-            // a resend waiting for a link event must see the stop
-            crate::transport::link_changed();
         }
+        // a resend or the watch waiting for a link event must see the stop
+        crate::transport::link_changed();
     }
 
     /// Why the last dial or call failed, for the user.
@@ -209,6 +213,7 @@ impl UsbmuxFsBackend {
             self.set_connected(false);
             g.last_dial_failed = false;
             g.paced = false;
+            let epoch = crate::transport::link_epoch();
             if g.transport.connect().is_ok() {
                 self.set_connected(true);
                 if g.request_timeout_ms != DEFAULT_RECV_TIMEOUT_MS {
@@ -218,6 +223,11 @@ impl UsbmuxFsBackend {
                 logf!("backend: switched to the {}", g.transport.link_name());
                 return true;
             }
+            // the back-off below applies, not a second dial right away
+            g.last_dial_failed = true;
+            g.last_dial_at = Some(Instant::now());
+            g.dial_epoch = epoch;
+            return false;
         }
         if self.is_connected() {
             return true;
@@ -294,6 +304,12 @@ impl UsbmuxFsBackend {
                     e => e,
                 };
             }
+            if self.inner.lock().unwrap().transport.hopeless() {
+                if mid_flight {
+                    logf!("backend: nothing reaches the phone; failing the request now");
+                }
+                return Err(FsError::NotConnected);
+            }
             let retried = self.retried.load(Ordering::SeqCst);
             if mid_flight && !retried {
                 let what = std::mem::take(&mut *self.last_failure.lock().unwrap_or_else(|e| e.into_inner()));
@@ -318,7 +334,7 @@ impl UsbmuxFsBackend {
                 }
             }
             // an event-driven pipe re-dials only when the link reports a change
-            let nap = if event_driven { limit.saturating_sub(start.elapsed()) } else { Duration::from_millis(400) };
+            let nap = if event_driven { limit.saturating_sub(start.elapsed()).min(REDIAL_EVERY) } else { Duration::from_millis(400) };
             epoch = crate::transport::wait_link_change(epoch, nap);
         }
     }
@@ -689,5 +705,180 @@ impl FsBackend for UsbmuxFsBackend {
 
     fn connected(&self) -> bool {
         self.is_connected()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+
+    use super::*;
+    use crate::transport::IoResult;
+
+    /// A link channel stand-in: `up` is whether an open finds a transport.
+    #[derive(Default)]
+    struct Fake {
+        up: bool,
+        unreachable: bool,
+        connected: bool,
+        moved: bool,
+        last_dial_failed: bool,
+        /// The next reply read ends the channel and takes the link down with it.
+        drop_next: bool,
+        dials: u32,
+        reply: VecDeque<u8>,
+    }
+
+    struct FakeTransport(Arc<Mutex<Fake>>);
+
+    impl Transport for FakeTransport {
+        fn connect(&mut self) -> IoResult {
+            let mut f = self.0.lock().unwrap();
+            f.dials += 1;
+            f.connected = f.up;
+            f.moved = false;
+            f.reply.clear();
+            f.last_dial_failed = !f.up;
+            if f.up { Ok(()) } else { Err(FsError::NotConnected) }
+        }
+        fn send_all(&mut self, _data: &[u8]) -> IoResult {
+            let mut f = self.0.lock().unwrap();
+            if !f.connected {
+                return Err(FsError::Io);
+            }
+            let e = Entry { name: "a".into(), size: 7, ..Default::default() };
+            f.reply.extend(proto::encode_stat_response(Status::Ok, &e));
+            Ok(())
+        }
+        fn recv_all(&mut self, out: &mut [u8]) -> IoResult {
+            let mut f = self.0.lock().unwrap();
+            if f.drop_next {
+                f.drop_next = false;
+                f.connected = false;
+                f.up = false;
+                return Err(FsError::Io);
+            }
+            if !f.connected || f.reply.len() < out.len() {
+                return Err(FsError::Io);
+            }
+            for b in out.iter_mut() {
+                *b = f.reply.pop_front().unwrap();
+            }
+            Ok(())
+        }
+        fn close(&mut self) {
+            self.0.lock().unwrap().connected = false;
+        }
+        fn connected(&self) -> bool {
+            self.0.lock().unwrap().connected
+        }
+        fn wants_switch(&self) -> bool {
+            let f = self.0.lock().unwrap();
+            f.connected && f.moved
+        }
+        fn link_name(&self) -> &'static str {
+            if self.0.lock().unwrap().connected { "cable" } else { "" }
+        }
+        fn event_driven(&self) -> bool {
+            true
+        }
+        fn hopeless(&self) -> bool {
+            let f = self.0.lock().unwrap();
+            f.unreachable && f.last_dial_failed
+        }
+    }
+
+    fn lane(up: bool) -> (UsbmuxFsBackend, Arc<Mutex<Fake>>) {
+        let s = Arc::new(Mutex::new(Fake { up, ..Default::default() }));
+        let b = UsbmuxFsBackend::new(Box::new(FakeTransport(s.clone())), "test");
+        if up {
+            b.connect().unwrap();
+        }
+        (b, s)
+    }
+
+    #[test]
+    fn a_move_mid_reply_resends_on_the_new_channel() {
+        let (b, s) = lane(true);
+        {
+            let mut f = s.lock().unwrap();
+            f.drop_next = true;
+        }
+        // the next transport is already up: the drop above took `up` down, bring it back
+        let s2 = s.clone();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            s2.lock().unwrap().up = true;
+            crate::transport::link_changed();
+        });
+        let t0 = Instant::now();
+        let e = b.stat("/a").unwrap();
+        t.join().unwrap();
+        assert_eq!(e.size, 7);
+        assert!(t0.elapsed() < Duration::from_secs(4), "woke on the link event, not a timer");
+        assert!(b.connected());
+    }
+
+    #[test]
+    fn nothing_reaches_the_phone_fails_fast() {
+        let (b, s) = lane(true);
+        {
+            let mut f = s.lock().unwrap();
+            f.drop_next = true;
+            f.unreachable = true;
+        }
+        let t0 = Instant::now();
+        assert_eq!(b.stat("/a").unwrap_err(), FsError::NotConnected);
+        assert!(t0.elapsed() < Duration::from_secs(1));
+        // one immediate re-dial after the drop, then no more
+        assert_eq!(s.lock().unwrap().dials, 2);
+    }
+
+    #[test]
+    fn a_lane_that_was_never_up_fails_fast_then_recovers() {
+        let (b, s) = lane(false);
+        let t0 = Instant::now();
+        assert_eq!(b.stat("/a").unwrap_err(), FsError::NotConnected);
+        assert!(t0.elapsed() < Duration::from_secs(1));
+        s.lock().unwrap().up = true;
+        crate::transport::link_changed();
+        assert_eq!(b.stat("/a").unwrap().size, 7);
+    }
+
+    #[test]
+    fn a_failed_switch_dials_once() {
+        let (b, s) = lane(true);
+        {
+            let mut f = s.lock().unwrap();
+            f.moved = true;
+            f.up = false;
+            f.unreachable = true;
+        }
+        assert_eq!(b.stat("/a").unwrap_err(), FsError::NotConnected);
+        assert_eq!(s.lock().unwrap().dials, 2, "the mount's dial and one switch attempt");
+    }
+
+    #[test]
+    fn a_switch_reopens_before_the_request() {
+        let (b, s) = lane(true);
+        s.lock().unwrap().moved = true;
+        assert_eq!(b.stat("/a").unwrap().size, 7);
+        assert_eq!(s.lock().unwrap().dials, 2);
+    }
+
+    #[test]
+    fn a_waiting_request_redials_without_an_event() {
+        let (b, s) = lane(true);
+        s.lock().unwrap().drop_next = true;
+        let s2 = s.clone();
+        // the phone's app comes back with no link event: the 5 s re-dial finds it
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            s2.lock().unwrap().up = true;
+        });
+        let t0 = Instant::now();
+        assert_eq!(b.stat("/a").unwrap().size, 7);
+        t.join().unwrap();
+        assert!(t0.elapsed() < REDIAL_EVERY + Duration::from_secs(3));
     }
 }

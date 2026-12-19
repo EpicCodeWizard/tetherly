@@ -9,11 +9,11 @@ pub struct DeviceStatus;
 
 impl Feature for DeviceStatus {
     fn spec(&self) -> Spec {
-        Spec::new("device-status", "Device", Kind::Toggle)
+        Spec::new("device-status", i18n::t("settings.featureGroup.device"), Kind::Toggle)
             .variant(
                 "device-status",
-                "General info",
-                "Cable: read from iOS itself. Bluetooth: the phone's own Bluetooth services. Wi-Fi: the Tetherly app.",
+                i18n::t("settings.feature.deviceStatus.label"),
+                i18n::t("settings.feature.deviceStatus.note"),
             )
             .setup_actions()
     }

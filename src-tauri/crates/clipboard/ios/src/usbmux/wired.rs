@@ -275,16 +275,20 @@ impl Inner {
     }
 
     /// Opens the channel, serves it until it ends, and opens it again: at once after a move or
-    /// after a channel that carried sessions, else on the next link event (a transport came up,
-    /// the active one changed, or the allowed services changed).
+    /// after a channel that carried sessions, else per [`Wait`]: on the next link event, or also
+    /// after [`RETRY`] when the transport may still be up and nothing would wake us.
     async fn serve(self: Arc<Self>, ct: CancellationToken) {
         let link = DataLink::global();
         let mut events = link.events();
-        let mut wait = false;
+        let mut wait: Option<Wait> = None;
         while !ct.is_cancelled() {
-            if wait && !next_link_event(&mut events, &ct).await {
+            if let Some(w) = wait
+                && !next_link_event(&mut events, &ct, w.retry()).await
+            {
                 break;
             }
+            // events before this attempt are covered by it; only later ones should wake the next wait
+            drain(&mut events);
             let r = tokio::select! {
                 _ = ct.cancelled() => break,
                 r = link.open_async(SERVICE, Priority::Interactive) => r,
@@ -293,7 +297,7 @@ impl Inner {
                 Ok(ch) => ch,
                 Err(e) => {
                     self.open_failed(&e);
-                    wait = true;
+                    wait = Some(Wait::after_open_error(&e));
                     continue;
                 }
             };
@@ -304,7 +308,8 @@ impl Inner {
             let via = ch.transport.to_string();
             let used = self.held_loop(ch, &via, &ct).await;
             self.open.store(false, Ordering::SeqCst);
-            wait = !used && *status.borrow() != ChannelStatus::Moved;
+            let st = *status.borrow();
+            wait = Wait::after_channel(used, st);
         }
     }
 
@@ -656,15 +661,68 @@ fn error_text(c: ErrorCode) -> &'static str {
     }
 }
 
-/// False once stopped or the link is gone.
-async fn next_link_event(events: &mut broadcast::Receiver<LinkEvent>, ct: &CancellationToken) -> bool {
+/// Background retry when a failure would not be followed by a link event.
+pub const RETRY: Duration = Duration::from_secs(5);
+
+/// How to wait before the next open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wait {
+    /// Only a link event can change the outcome (nothing up, service not offered).
+    Event,
+    /// A link event or [`RETRY`]: the transport is likely still up, so no event may come.
+    EventOrRetry,
+}
+
+impl Wait {
+    fn after_open_error(e: &OpenError) -> Wait {
+        match e {
+            OpenError::NoTransport | OpenError::Bandwidth | OpenError::UnknownService(_) => Wait::Event,
+            OpenError::Busy(_) | OpenError::Refused(_) | OpenError::Timeout | OpenError::Io(_) => Wait::EventOrRetry,
+        }
+    }
+
+    /// None: open again at once (moved, or the channel carried sessions and may have ended mid-transfer).
+    fn after_channel(used: bool, status: ChannelStatus) -> Option<Wait> {
+        if used || status == ChannelStatus::Moved { None } else { Some(Wait::EventOrRetry) }
+    }
+
+    fn retry(self) -> Option<Duration> {
+        (self == Wait::EventOrRetry).then_some(RETRY)
+    }
+}
+
+/// Events after which an open may succeed where it just failed.
+fn wakes(e: &LinkEvent) -> bool {
+    matches!(e, LinkEvent::Active { .. } | LinkEvent::Up { .. } | LinkEvent::Availability { .. } | LinkEvent::Services { .. })
+}
+
+fn drain(events: &mut broadcast::Receiver<LinkEvent>) {
+    use broadcast::error::TryRecvError;
+    loop {
+        match events.try_recv() {
+            Ok(_) | Err(TryRecvError::Lagged(_)) => {}
+            Err(TryRecvError::Empty | TryRecvError::Closed) => return,
+        }
+    }
+}
+
+/// True on a waking event or after `retry`; false once stopped or the link is gone.
+async fn next_link_event(events: &mut broadcast::Receiver<LinkEvent>, ct: &CancellationToken, retry: Option<Duration>) -> bool {
+    let timer = async {
+        match retry {
+            Some(d) => tokio::time::sleep(d).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::pin!(timer);
     loop {
         let e = tokio::select! {
             _ = ct.cancelled() => return false,
+            _ = &mut timer => return true,
             e = events.recv() => e,
         };
         match e {
-            Ok(LinkEvent::Active { .. } | LinkEvent::Up { .. } | LinkEvent::Availability { .. }) => return true,
+            Ok(e) if wakes(&e) => return true,
             Ok(_) => {}
             Err(broadcast::error::RecvError::Lagged(_)) => return true,
             Err(broadcast::error::RecvError::Closed) => return false,
@@ -686,5 +744,80 @@ mod tests {
         assert_eq!(v["stages"][0]["p50_us"], 900);
         assert_eq!(v["stages"][1]["name"], "clipboard read");
         assert_eq!(v["stages"][1]["n"], 1);
+    }
+
+    fn up() -> LinkEvent {
+        LinkEvent::Up { transport: datalink::TransportId::of(datalink::Kind::Wifi), class: datalink::Class::High }
+    }
+
+    #[test]
+    fn wait_after_open_error() {
+        assert_eq!(Wait::after_open_error(&OpenError::NoTransport), Wait::Event);
+        assert_eq!(Wait::after_open_error(&OpenError::Bandwidth), Wait::Event);
+        assert_eq!(Wait::after_open_error(&OpenError::UnknownService("clipboard".into())), Wait::Event);
+        for e in [OpenError::Busy("x".into()), OpenError::Refused("x".into()), OpenError::Timeout, OpenError::Io("x".into())] {
+            assert_eq!(Wait::after_open_error(&e), Wait::EventOrRetry, "{e:?}");
+        }
+        assert_eq!(Wait::Event.retry(), None);
+        assert_eq!(Wait::EventOrRetry.retry(), Some(RETRY));
+    }
+
+    #[test]
+    fn wait_after_channel() {
+        assert_eq!(Wait::after_channel(false, ChannelStatus::Moved), None);
+        assert_eq!(Wait::after_channel(true, ChannelStatus::Moved), None);
+        // mid-transfer end: reopen at once whatever the status
+        assert_eq!(Wait::after_channel(true, ChannelStatus::Closed), None);
+        assert_eq!(Wait::after_channel(true, ChannelStatus::Open), None);
+        // closed by the phone with the transport up: no event may follow
+        assert_eq!(Wait::after_channel(false, ChannelStatus::Closed), Some(Wait::EventOrRetry));
+        assert_eq!(Wait::after_channel(false, ChannelStatus::Open), Some(Wait::EventOrRetry));
+    }
+
+    #[tokio::test]
+    async fn wakes_on_services_not_on_speed() {
+        let (tx, mut rx) = broadcast::channel(16);
+        let ct = CancellationToken::new();
+        let t = datalink::TransportId::of(datalink::Kind::Wired);
+        tx.send(LinkEvent::Speed { transport: t.clone(), mbps: 1.0, up_mbps: 1.0, down_mbps: 1.0 }).unwrap();
+        tx.send(LinkEvent::Services { transport: t, services: vec![SERVICE.into()] }).unwrap();
+        assert!(next_link_event(&mut rx, &ct, None).await);
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[tokio::test]
+    async fn drained_events_do_not_wake() {
+        let (tx, mut rx) = broadcast::channel(16);
+        let ct = CancellationToken::new();
+        tx.send(up()).unwrap();
+        tx.send(up()).unwrap();
+        drain(&mut rx);
+        let w = tokio::time::timeout(Duration::from_millis(100), next_link_event(&mut rx, &ct, None)).await;
+        assert!(w.is_err(), "a stale event woke the wait");
+        tx.send(up()).unwrap();
+        assert!(next_link_event(&mut rx, &ct, None).await);
+    }
+
+    #[tokio::test]
+    async fn retry_wakes_without_events_and_stop_ends() {
+        let (tx, mut rx) = broadcast::channel::<LinkEvent>(16);
+        let ct = CancellationToken::new();
+        let t0 = Instant::now();
+        assert!(next_link_event(&mut rx, &ct, Some(Duration::from_millis(50))).await);
+        assert!(t0.elapsed() >= Duration::from_millis(50));
+        ct.cancel();
+        assert!(!next_link_event(&mut rx, &ct, None).await);
+        drop(tx);
+        assert!(!next_link_event(&mut rx, &CancellationToken::new(), None).await);
+    }
+
+    #[tokio::test]
+    async fn lag_wakes() {
+        let (tx, mut rx) = broadcast::channel(2);
+        let t = datalink::TransportId::of(datalink::Kind::Wired);
+        for _ in 0..5 {
+            tx.send(LinkEvent::Speed { transport: t.clone(), mbps: 1.0, up_mbps: 1.0, down_mbps: 1.0 }).unwrap();
+        }
+        assert!(next_link_event(&mut rx, &CancellationToken::new(), None).await);
     }
 }

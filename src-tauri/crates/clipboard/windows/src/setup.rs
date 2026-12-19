@@ -27,7 +27,7 @@ pub const COPY_IMAGING: Step = Step {
 };
 pub const DATA_FOLDERS: Step = Step {
     id: "data-folders",
-    title: "Create the ClipBridge settings and data folders",
+    title: "Create the Tetherly clipboard settings and data folders",
     admin: false,
 };
 pub const FIREWALL: Step = Step {
@@ -52,7 +52,7 @@ pub const REMOVE_IMAGING: Step = Step {
 };
 pub const REMOVE_DATA: Step = Step {
     id: "remove-data",
-    title: "Delete ClipBridge settings, pairing, logs and received files",
+    title: "Delete Tetherly clipboard settings, pairing, logs and received files",
     admin: false,
 };
 
@@ -149,7 +149,7 @@ pub fn check_data_folders() -> (bool, String) {
     if roaming().is_dir() && local().join("logs").is_dir() {
         (true, "settings and data folders exist".into())
     } else {
-        (false, "the ClipBridge settings and data folders are missing: run Set up".into())
+        (false, "the Tetherly clipboard settings and data folders are missing: run Set up".into())
     }
 }
 
