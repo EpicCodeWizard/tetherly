@@ -7,6 +7,9 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "build:ios": "node scripts/build-ios.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts src/windows/phone/callTitle.test.ts",
+    "test:rust": "cd src-tauri && cargo test --lib -p tetherly && cargo test -p linkxfer -p datalink -p linkprobe -p ipa-stamp",
     "preview": "vite preview",
     "tauri": "tauri",
     "dev:app": "tauri dev -- --no-default-features"
