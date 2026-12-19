@@ -594,3 +594,37 @@ fn start_and_reconnect() {
     report("link back up after moved -> first published frame", &mut reopen_us);
     report("(fake phone unplug until the link saw it)", &mut moved_us);
 }
+
+/// What `run` does before it opens the phone's channels, step by step (real options: both
+/// microphones, the relay boost on), so the start path's fixed costs are visible.
+#[test]
+#[ignore]
+fn start_steps() {
+    use microphone_windows::{env_check, tuning};
+    let _g = common::section();
+    let rounds = env("TETHERLY_MIC_BENCH_ROUNDS", 10usize);
+    let o = Options::default();
+    let (mut env_us, mut tune_us, mut boost_us, mut publ_us) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for _ in 0..rounds {
+        let t = Instant::now();
+        env_check::check_environment(&o, false);
+        env_us.push(t.elapsed().as_secs_f64() * 1e6);
+        let t = Instant::now();
+        let pt = tuning::acquire_process();
+        tune_us.push(t.elapsed().as_secs_f64() * 1e6);
+        let t = Instant::now();
+        let mut b = tuning::Boosts::default();
+        b.refresh(true);
+        boost_us.push(t.elapsed().as_secs_f64() * 1e6);
+        let t = Instant::now();
+        let p = Publisher::create().unwrap();
+        publ_us.push(t.elapsed().as_secs_f64() * 1e6);
+        drop(p);
+        drop(b);
+        drop(pt);
+    }
+    report("start step: environment check (both microphones)", &mut env_us);
+    report("start step: process tuning", &mut tune_us);
+    report("start step: relay boost refresh", &mut boost_us);
+    report("start step: shared ring create", &mut publ_us);
+}

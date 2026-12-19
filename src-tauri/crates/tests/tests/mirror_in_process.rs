@@ -237,7 +237,7 @@ fn stop_while_waiting_for_the_phone() {
 fn muxd_already_running_returns_at_once() {
     let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     use windows_mic::Win32::System::Threading::CreateMutexW;
-    // hold csmuxd's mutex like a running csmuxd: run must not start (no port 27015, no AMDS)
+    // hold csmuxd's mutex like a running csmuxd: run must not start (no listener on its port)
     let m = unsafe {
         CreateMutexW(
             None,
@@ -284,8 +284,8 @@ fn options_from_args_and_one_shots() {
     ])
     .unwrap();
     assert_eq!(
-        (m.serial.as_str(), m.high, m.take_over),
-        ("0000ABCD", false, true)
+        (m.serial.as_str(), m.high),
+        ("0000ABCD", false)
     );
     let pf = tetherly_tests::mirror::preflight(true);
     let json = pf.as_ref().unwrap_or_else(|e| e);

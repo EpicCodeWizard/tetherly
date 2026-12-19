@@ -177,12 +177,20 @@ impl Section {
     fn count(&self) -> u64 {
         unsafe { ipc::header(self.base()) }.publish_count.load(Ordering::SeqCst)
     }
-    /// The earliest publish time after `after` among the slots.
-    fn first_published_after(&self, after: u64) -> Option<u64> {
+    /// The earliest frame published after `after`: its first byte received, AU complete, decoded and mapped, published (QPC).
+    fn first_after(&self, after: u64) -> Option<[u64; 4]> {
         (0..ipc::SLOT_COUNT)
-            .map(|i| unsafe { ipc::slot_header(self.base(), i) }.win_published_qpc.load(Ordering::Acquire))
-            .filter(|&t| t > after)
-            .min()
+            .map(|i| unsafe { ipc::slot_header(self.base(), i) })
+            .map(|h| {
+                [
+                    h.win_recv_qpc.load(Ordering::Acquire),
+                    h.win_au_complete_qpc.load(Ordering::Acquire),
+                    h.win_decoded_qpc.load(Ordering::Acquire),
+                    h.win_published_qpc.load(Ordering::Acquire),
+                ]
+            })
+            .filter(|s| s[3] > after)
+            .min_by_key(|s| s[3])
     }
 }
 
@@ -198,17 +206,23 @@ impl Drop for Section {
 
 /// Waits until a frame published after `after` shows in the section; its publish time.
 fn wait_publish(after: u64, max: Duration) -> Option<u64> {
+    wait_stages(after, max).map(|s| s[3])
+}
+
+/// [`wait_publish`] with the frame's stage stamps (see [`Section::first_after`]).
+fn wait_stages(after: u64, max: Duration) -> Option<[u64; 4]> {
     let end = Instant::now() + max;
     let mut sec: Option<Section> = None;
     while Instant::now() < end {
         if sec.is_none() {
             sec = Section::open();
         }
-        if let Some(s) = &sec
-            && s.count() > 0
-            && let Some(t) = s.first_published_after(after)
-        {
-            return Some(t);
+        if let Some(s) = &sec {
+            if s.count() > 0 {
+                if let Some(t) = s.first_after(after) {
+                    return Some(t);
+                }
+            }
         }
         std::thread::yield_now();
     }
@@ -247,11 +261,10 @@ fn stop(r: Running) -> Vec<String> {
 /// Rows whose last byte came before `until` (steady state only).
 fn from_csv(path: &PathBuf, sent: &Sent, until: u64) -> (Vec<f64>, Vec<f64>) {
     let text = std::fs::read_to_string(path).expect("the receiver's CSV");
-    let mut hdr = text.lines().next().unwrap().split(',');
-    let col = |name: &str, h: &mut dyn Iterator<Item = &str>| h.position(|c| c == name).unwrap();
-    let first_col = col("t_recv_first_qpc", &mut hdr.clone());
-    let ours_first = col("ours_first_byte_us", &mut hdr.clone());
-    let ours_last = col("ours_last_byte_us", &mut hdr);
+    let hdr: Vec<&str> = text.lines().next().unwrap().split(',').collect();
+    let col = |name: &str| hdr.iter().position(|c| *c == name).unwrap();
+    let (first_col, ours_first, ours_last) =
+        (col("t_recv_first_qpc"), col("ours_first_byte_us"), col("ours_last_byte_us"));
     let starts: Vec<u64> = sent.frames.iter().map(|f| f.0).collect();
     let (mut e2e, mut pc) = (Vec::new(), Vec::new());
     for l in text.lines().skip(1) {
@@ -313,6 +326,10 @@ fn camera_fake_phone_latency() {
         eprintln!("testdata missing; skipped");
         return;
     };
+    if env("TETHERLY_CAM_BENCH_WARM", 0u32) != 0 {
+        // as tetherly.exe does at host start: the decode device is held before any feature
+        println!("camera bench: gpu warm: {:?}", camera_windows::gpu::warm());
+    }
     let sent = Arc::new(Mutex::new(Sent::default()));
     serve(file, sent.clone());
     let phone = datalink::testing::FakePhone::global();
@@ -321,7 +338,16 @@ fn camera_fake_phone_latency() {
     let (mut ready, mut first, mut from_accept) = (Vec::new(), Vec::new(), Vec::new());
     for i in 0..env("TETHERLY_CAM_BENCH_STARTS", 3usize) {
         let r = start(opts(None));
-        let t = wait_publish(r.t0, Duration::from_secs(30)).expect("no first frame within 30 s");
+        let st = wait_stages(r.t0, Duration::from_secs(30)).expect("no first frame within 30 s");
+        let t = st[3];
+        let rel = |q: u64| if q > r.t0 { us(q - r.t0) / 1e3 } else { f64::NAN };
+        println!(
+            "camera startup run {i} first frame: first byte {:.1} ms, AU complete {:.1} ms, decoded and mapped {:.1} ms, published {:.1} ms (since run)",
+            rel(st[0]),
+            rel(st[1]),
+            rel(st[2]),
+            rel(st[3])
+        );
         let rq = r.cap.ready_qpc.load(Ordering::SeqCst);
         let acc = sent.lock().unwrap().video_accepted.last().copied().unwrap_or(0);
         println!(

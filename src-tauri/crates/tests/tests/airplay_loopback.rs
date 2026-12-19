@@ -210,14 +210,24 @@ fn full_session_ios26() {
 
         // keepalive traffic, then the three TEARDOWNs iOS 26 sends
         let r = c.call("GET_PARAMETER", "rtsp://127.0.0.1/1234567890", "text/parameters", b"volume\r\n".to_vec());
-        assert_eq!(r.body, b"volume: 0.000000\r\n");
-        assert_eq!(c.call("GET_PARAMETER", "rtsp://127.0.0.1/1234567890", "", b"volume\r\n".to_vec()).status, 451);
+        // UxPlay's "volume: %9.6f": 0 dB before the phone set a volume
+        assert_eq!(r.body, b"volume:  0.000000\r\n");
+        let r = c.call("GET_PARAMETER", "rtsp://127.0.0.1/1234567890", "", b"volume\r\n".to_vec());
+        assert_eq!((r.status, r.header("Audio-Jack-Status")), (451, None));
         assert_eq!(c.call("SET_PARAMETER", "rtsp://127.0.0.1/1234567890", "text/parameters", b"volume: -20.0\r\n".to_vec()).status, 200);
+        let r = c.call("GET_PARAMETER", "rtsp://127.0.0.1/1234567890", "text/parameters", b"volume\r\n".to_vec());
+        assert_eq!(r.body, b"volume: -20.000000\r\n");
         assert_eq!(c.call("POST", "/feedback", "", Vec::new()).status, 200);
         assert_eq!(c.call("POST", "/audioMode", BPLIST, plistv::dict_binary(plistv::dict(vec![("audioMode", Value::String("default".into()))]))).status, 200);
         assert_eq!(c.call("FLUSH", "rtsp://127.0.0.1/1234567890", "", Vec::new()).status, 200);
         assert!(c.call("OPTIONS", "*", "", Vec::new()).header("Public").unwrap().contains("TEARDOWN"));
-        assert_eq!(c.call("TEARDOWN", "rtsp://127.0.0.1/1234567890", BPLIST, plistv::dict_binary(streams(&[(96, None)]))).status, 200);
+        // UxPlay puts Connection: close on every TEARDOWN but closes only on the typeless one:
+        // the audio TEARDOWN leaves the connection and the video up
+        let r = c.call("TEARDOWN", "rtsp://127.0.0.1/1234567890", BPLIST, plistv::dict_binary(streams(&[(96, None)])));
+        assert_eq!((r.status, r.header("Connection")), (200, Some("close")));
+        assert_eq!(c.call("POST", "/feedback", "", Vec::new()).status, 200);
+        seen.extend(rx.try_iter());
+        assert!(!seen.iter().any(|e| matches!(e, Event::MirroringStopped { .. } | Event::ClientDisconnected { .. })));
         assert_eq!(c.call("TEARDOWN", "rtsp://127.0.0.1/1234567890", BPLIST, plistv::dict_binary(streams(&[(110, None)]))).status, 200);
         wait_for(rx, seen, |e| if let Event::MirroringStopped { frames } = e { Some(*frames) } else { None });
         let r = c.call("TEARDOWN", "rtsp://127.0.0.1/1234567890", "", Vec::new());
@@ -405,6 +415,7 @@ fn mdns_srv_target_resolves() {
         port: 7999,
         airplay_txt: vec![("deviceid".into(), "02:AA:BB:CC:DD:EE".into()), ("at".into(), "1".into())],
         raop_txt: vec![("ch".into(), "2".into())],
+        raop: true,
         host_base: "Tetherly-CCDDEE".into(),
     };
     let lines = Arc::new(Mutex::new(Vec::<String>::new()));
@@ -503,5 +514,43 @@ fn audio_stream_volume_and_flush() {
         let after = got.audio.len() - before;
         assert!((5..=10).contains(&after), "packets before seq {flush_at} were dropped ({after} played)");
         assert!(got.audio.iter().all(|(s, _)| s.len() == 960));
+    });
+}
+
+/// Audio off while mirroring: the phone's audio stream is declined, never drained, so the phone
+/// keeps its sound; a SETUP that also carries the video still succeeds without the audio.
+#[test]
+fn audio_off_declines_the_audio_stream() {
+    let cfg = Config { play_audio: false, no_audio: airplay_windows::server::NoAudio::Refuse, ..loopback_config() };
+    with_receiver(cfg, |port, _rx, _seen, _cap| {
+        let mut c = Rtsp::connect(port);
+        let _ = handshake(&mut c, vec![]);
+        let r = c.plist("SETUP", "rtsp://127.0.0.1/1", streams(&[(110, Some(7))]));
+        assert_eq!(r["streams"].as_array().unwrap().len(), 1);
+        let r = c.call("SETUP", "rtsp://127.0.0.1/1", BPLIST, plistv::dict_binary(streams(&[(96, None)])));
+        assert_eq!(r.status, 453);
+        let r = c.plist("SETUP", "rtsp://127.0.0.1/1", streams(&[(110, Some(8)), (96, None)]));
+        let types: Vec<_> = r["streams"].as_array().unwrap().iter().map(|s| s.as_dictionary().unwrap()["type"].as_unsigned_integer()).collect();
+        assert_eq!(types, vec![Some(110)]);
+    });
+}
+
+/// The default with audio off (Omit): SETUP 96 is answered 200 with no audio entry, as often as
+/// the phone re-sends it, and the video port stays the same.
+#[test]
+fn audio_off_by_default_takes_and_drops_the_audio_stream() {
+    // iOS will not mirror without its audio part, so audio off still takes the stream (and drops it)
+    let cfg = Config { play_audio: false, ..loopback_config() };
+    with_receiver(cfg, |port, _rx, _seen, _cap| {
+        let mut c = Rtsp::connect(port);
+        let _ = handshake(&mut c, vec![]);
+        let r = c.plist("SETUP", "rtsp://127.0.0.1/1", streams(&[(110, Some(7))]));
+        let data_port = r["streams"].as_array().unwrap()[0].as_dictionary().unwrap()["dataPort"].as_unsigned_integer();
+        let r = c.plist("SETUP", "rtsp://127.0.0.1/1", streams(&[(96, None)]));
+        let st = r["streams"].as_array().unwrap();
+        assert_eq!(st.len(), 1);
+        assert_eq!(st[0].as_dictionary().unwrap()["type"].as_unsigned_integer(), Some(96));
+        let r = c.plist("SETUP", "rtsp://127.0.0.1/1", streams(&[(110, Some(8))]));
+        assert_eq!(r["streams"].as_array().unwrap()[0].as_dictionary().unwrap()["dataPort"].as_unsigned_integer(), data_port);
     });
 }

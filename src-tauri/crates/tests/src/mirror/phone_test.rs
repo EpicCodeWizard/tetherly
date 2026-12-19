@@ -291,7 +291,7 @@ impl Runner<'_> {
             self.emit(Self::res(
                 1,
                 Outcome::Pass,
-                &format!("csmuxd lists the phone on 127.0.0.1:27015 ({s:.1} s)"),
+                &format!("csmuxd lists the phone on 127.0.0.1:27016 ({s:.1} s)"),
                 "",
                 vec![("list_s".into(), s)],
             ));
@@ -985,9 +985,9 @@ pub fn preflight_checks(exe_dir: &Path, udid: &str) -> Vec<Check> {
             info,
         })
     };
-    let pid = screen_mirror_windows::amds::listener_pid(27015, false);
+    let pid = screen_mirror_windows::amds::listener_pid(screen_mirror_windows::usb::usbmux::port(), false);
     push(
-        "usbmux 127.0.0.1:27015",
+        "usbmux 127.0.0.1:27016",
         pid != 0,
         if pid != 0 {
             format!("listening (pid {pid})")

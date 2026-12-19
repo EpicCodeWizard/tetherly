@@ -23,7 +23,6 @@ use tetherly_ios::{Config, Monitor, Snapshot, State};
 pub type Sink = Arc<dyn Fn(&str) + Send + Sync>;
 
 pub const FEATURE: &str = "device-status";
-pub const AMDS_SERVICE: &str = "Apple Mobile Device Service";
 pub const LAST_STEP: u32 = 6;
 
 /// The `phone-test` flags (the CLI's global `--usbmux` is separate).
@@ -380,71 +379,13 @@ fn check(
     }
 }
 
-/// AMDS service state from `sc.exe query` (read-only).
-pub fn amds_service_state() -> Result<&'static str, String> {
-    let out = std::process::Command::new("sc.exe")
-        .args(["query", AMDS_SERVICE])
-        .output()
-        .map_err(|e| format!("cannot run sc.exe ({e})"))?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    if text.contains("1060") {
-        return Ok("missing");
-    }
-    for state in ["RUNNING", "STOPPED", "START_PENDING", "STOP_PENDING", "PAUSED"] {
-        if text.contains(state) {
-            return Ok(state);
-        }
-    }
-    Err(text.trim().lines().last().unwrap_or("no output").to_owned())
-}
-
 pub const AMDS_CHECK: &str = "Apple Mobile Device Support";
-const AMDS_PROCESS: &str = "AppleMobileDeviceProcess.exe";
 
-fn process_running(image: &str) -> bool {
-    std::process::Command::new("tasklist.exe")
-        .args(["/FI", &format!("IMAGENAME eq {image}"), "/FO", "CSV", "/NH"])
-        .output()
-        .is_ok_and(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .to_ascii_lowercase()
-                .contains(&image.to_ascii_lowercase())
-        })
-}
-
-/// usbmux comes either from the iTunes-era Windows service or from the Apple Devices app, whose
-/// AppleMobileDeviceProcess is not a service. Either is fine if 127.0.0.1:27015 answers. Only a
-/// TCP connect is made; nothing is sent, so the phone is not touched.
+/// Apple's usbmux (Apple Mobile Device Service on 127.0.0.1:27015) is not used: lockdown goes
+/// through csmuxd (`usb::usbmux::CSMUXD_PORT`), so whether Apple's service runs is never a
+/// problem. Nothing is probed.
 fn amds_check() -> Check {
-    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], 27015));
-    let listening = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(1)).is_ok();
-    let svc = amds_service_state();
-    let process = process_running(AMDS_PROCESS);
-    let c = |r, d: String, h| check(AMDS_CHECK, "install", r, d, h);
-    match (listening, svc.as_deref(), process) {
-        (true, Ok("RUNNING"), _) => c(Outcome::Pass, format!("{AMDS_SERVICE} is running"), None),
-        (true, _, true) => c(
-            Outcome::Pass,
-            "Apple Devices (AppleMobileDeviceProcess) is running".into(),
-            None,
-        ),
-        (true, _, false) => c(Outcome::Pass, "usbmux answers on 127.0.0.1:27015".into(), None),
-        (false, Ok("missing"), false) | (false, Err(_), false) => c(
-            Outcome::Fail,
-            "not found".into(),
-            Some("install Apple Devices from the Microsoft Store (or iTunes); if it is installed, open it once"),
-        ),
-        (false, Ok("RUNNING") | Ok("missing") | Err(_), true) | (false, Ok("RUNNING"), false) => c(
-            Outcome::Fail,
-            "running but not answering on 127.0.0.1:27015".into(),
-            Some("quit and reopen Apple Devices, or restart Windows"),
-        ),
-        (false, Ok(s), _) => c(
-            Outcome::Fail,
-            format!("{AMDS_SERVICE} installed but {}", s.to_lowercase()),
-            Some("run Set up to start it"),
-        ),
-    }
+    check(AMDS_CHECK, "install", Outcome::Skip, format!("not used: usbmux goes through csmuxd at {}", usbmux::muxd()), None)
 }
 
 /// The preflight checks alone (what `--preflight-only` / `--install-only` report).

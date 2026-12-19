@@ -136,7 +136,7 @@ pub async fn preflight(usbmux: Option<SocketAddr>, imaging_dir: Option<PathBuf>,
         detail: if data_ok {
             "settings and data folders exist".into()
         } else {
-            "the ClipBridge settings and data folders are missing. Run Set up".into()
+            "the Tetherly clipboard settings and data folders are missing. Run Set up".into()
         },
     });
     let ep = usbmux.unwrap_or_else(clipboard_windows::usbmux::client::default_endpoint);
@@ -158,7 +158,7 @@ pub async fn preflight(usbmux: Option<SocketAddr>, imaging_dir: Option<PathBuf>,
         install: false,
         ok: mux_up,
         detail: if mux_up {
-            "usbmux answers on 127.0.0.1:27015".into()
+            "csmuxd answers on 127.0.0.1:27016".into()
         } else {
             "usbmux does not answer. Open Apple Devices once, or restart the PC".into()
         },
@@ -182,9 +182,9 @@ pub async fn preflight(usbmux: Option<SocketAddr>, imaging_dir: Option<PathBuf>,
         install: false,
         ok: app_ok,
         detail: if app_ok {
-            "the ClipBridge app answers on the phone".into()
+            "the Tetherly app answers on the phone".into()
         } else {
-            "the ClipBridge app does not answer. Open ClipBridge on the phone".into()
+            "the Tetherly app does not answer. Open Tetherly on the phone".into()
         },
     });
     let single = platform::SingleInstance::acquire(instance_name);
@@ -374,7 +374,7 @@ impl Tester {
             1 => self.step_pairing().await,
             2 => self.step_status(BridgeMode::Wired).await,
             3 => {
-                let text = "ClipBridge phone test ✓ 1\r\nline two";
+                let text = "Tetherly phone test ✓ 1\r\nline two";
                 let c = ClipContent::new(vec![ClipItem::single(ClipRepresentation::from_text(text, uti::PLAIN_TEXT, false))]);
                 self.pc_to_phone(c, "text", text.as_bytes().to_vec()).await
             }
@@ -467,7 +467,7 @@ impl Tester {
         if let Some(q) = platform::qr_terminal(&url) {
             emit_part(&self.o.sink, &q);
         }
-        emit(&self.o.sink, "Scan this code in the ClipBridge app on the phone (Pair with a PC).");
+        emit(&self.o.sink, "Scan this code in the Tetherly app on the phone (Pair with a PC).");
         match self.ask("Did the app show the PC as paired?") {
             Some(true) => (Outcome::Pass, json!({})),
             _ => (Outcome::Fail("pairing not confirmed. Run clipboard pair and scan again".into()), json!({})),
@@ -721,7 +721,7 @@ pub async fn run(o: PhoneTestOptions) -> i32 {
         return if checks.iter().all(|c| c.ok) { 0 } else { 1 };
     }
     let mut t = Tester { o, core: None, clip: None, saved: None, preflight_ok: false, phone_ok: false, results: Vec::new(), started: Instant::now() };
-    t.say("ClipBridge phone test. It drives the ClipBridge app on the phone through the cable, puts test content on");
+    t.say("Tetherly clipboard phone test. It drives the Tetherly app on the phone through the cable, puts test content on");
     t.say("the Windows clipboard and puts yours back at the end.");
     t.say("");
     t.say("Preflight:");

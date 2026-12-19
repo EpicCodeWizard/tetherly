@@ -1922,7 +1922,7 @@ pub fn test_device(o: &Options) {
 
 pub fn test_no_network_sockets() {
     check(
-        "socket self-check: process holds only 127.0.0.1 -> 127.0.0.1:27015 sockets",
+        "socket self-check: process holds only 127.0.0.1 -> 127.0.0.1:27016 sockets",
         || {
             let s = net_guard::snapshot(&usbmux::net_policy())?;
             ensure!(s.violations.is_empty(), "{}", s.violations[0]);

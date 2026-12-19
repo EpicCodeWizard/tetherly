@@ -436,7 +436,7 @@ impl Tester {
         self.rec(
             "pre:amds",
             "phone",
-            "Apple Mobile Device Service on 127.0.0.1:27015",
+            "csmuxd on 127.0.0.1:27016",
             if amds { Res::Pass } else { Res::Fail },
             vec![],
             if amds {

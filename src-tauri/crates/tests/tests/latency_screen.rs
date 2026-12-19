@@ -120,6 +120,9 @@ struct Probe {
 }
 
 impl VideoSink for Probe {
+    fn prepare(&mut self) {
+        self.v.prepare();
+    }
     fn codec(&mut self, cfg: &CodecConfig, fmt: StreamFormat) -> Result<(), String> {
         self.v.codec(cfg, fmt)
     }
@@ -155,17 +158,20 @@ struct Session {
     sent: Vec<u64>,
     /// QPC just before the codec packet was written.
     codec_sent: u64,
+    /// QPC when SETUP 110 was answered.
+    setup_done: u64,
     out: VideoOut,
 }
 
 /// One mirroring session of `n` access units at 60 fps; `mbps` > 0 paces each packet's bytes.
-fn video_session(stream: &PhoneStream, n: usize, mbps: f64) -> Session {
+fn video_session(stream: &PhoneStream, n: usize, mbps: f64, gap: Duration) -> Session {
     let out = Arc::new(Mutex::new(VideoOut::default()));
     let o2 = out.clone();
-    let vopts = VideoOptions { show_window: false, inline_present: false, gpu_ordinal: 0, hot_thread: true };
+    let vopts = VideoOptions { show_window: env("TETHERLY_SCREEN_WINDOW", 1u8) != 0, inline_present: false, gpu_ordinal: 0, hot_thread: true };
     let video: VideoFactory = Arc::new(move || Box::new(Probe { v: GpuVideo::new(vopts, Arc::new(|_: &str| {})), out: o2.clone(), recs: Vec::new() }));
     let mut sent = Vec::with_capacity(n);
     let mut codec_sent = 0;
+    let mut setup_done = 0;
     with_receiver(video, None, |port| {
         let mut c = Rtsp::connect(port);
         let sk = handshake(&mut c);
@@ -173,6 +179,9 @@ fn video_session(stream: &PhoneStream, n: usize, mbps: f64) -> Session {
         let st = Value::Array(vec![Value::Dictionary(plistv::dict(vec![("type", int(110)), ("streamConnectionID", Value::Integer(id.into()))]))]);
         let r = c.plist("SETUP", "rtsp://127.0.0.1/1", plistv::dict(vec![("streams", st)]));
         let dport = r["streams"].as_array().unwrap()[0].as_dictionary().unwrap()["dataPort"].as_unsigned_integer().unwrap() as u16;
+        setup_done = qpc();
+        // the phone's encoder start between SETUP and its first codec packet
+        std::thread::sleep(gap);
         let (k, iv) = keys::stream_key_iv(&sk, id);
         let mut d = TcpStream::connect(("127.0.0.1", dport)).unwrap();
         d.set_nodelay(true).unwrap();
@@ -214,7 +223,7 @@ fn video_session(stream: &PhoneStream, n: usize, mbps: f64) -> Session {
         }
     });
     let out = std::mem::take(&mut *out.lock().unwrap());
-    Session { sent, codec_sent, out }
+    Session { sent, codec_sent, setup_done, out }
 }
 
 fn video_ready() -> Option<PhoneStream> {
@@ -231,13 +240,29 @@ fn video_ready() -> Option<PhoneStream> {
 fn airplay_video() {
     let Some(stream) = video_ready() else { return };
     let _ = gpu::warm(); // the host warms the decode device at start
+    // what decrypting a whole access unit after its last byte costs (the receiver now decrypts
+    // each read as it lands, so only the last read's share is left)
+    {
+        let mut c = airplay_windows::protocol::mirror::StreamCipherState::new(&[7; 16], &[9; 16]);
+        let mut v = Vec::new();
+        let mut big: Vec<f64> = Vec::new();
+        for (i, au) in stream.access_units.iter().enumerate().take(600) {
+            let mut b = build::length_prefixed(&au.iter().map(|x| &x[..]).collect::<Vec<_>>());
+            let t = Instant::now();
+            c.apply(&mut b);
+            let us = t.elapsed().as_secs_f64() * 1e6;
+            if i == 0 || b.len() > 100_000 { big.push(us) } else { v.push(us) }
+        }
+        report("airplay video AES-CTR decrypt of a whole P frame (about 18 KB)", &mut v);
+        report("airplay video AES-CTR decrypt of a whole keyframe", &mut big);
+    }
     let n: usize = env("TETHERLY_SCREEN_FRAMES", 600);
     let skip = 30; // warm-up pictures
     let wire: f64 = env("TETHERLY_SCREEN_WIRE_MBPS", 100.0);
     for mbps in [0.0, wire] {
-        let s = video_session(&stream, n, mbps);
+        let s = video_session(&stream, n, mbps, Duration::ZERO);
         let tag = if mbps > 0.0 { format!("paced {mbps} Mbit/s") } else { "burst".to_string() };
-        let (mut sent_present, mut last_present, mut decrypt, mut to_submit, mut decode, mut queue) = (vec![], vec![], vec![], vec![], vec![], vec![]);
+        let (mut sent_present, mut last_present, mut decrypt, mut to_submit, mut submit_present, mut flip) = (vec![], vec![], vec![], vec![], vec![], vec![]);
         let mut presented = 0;
         for r in &s.out.recs {
             let i = r.seq as usize;
@@ -251,11 +276,11 @@ fn airplay_video() {
             if r.t_decode_submit != 0 {
                 to_submit.push(qpc_us(r.t_annexb, r.t_decode_submit));
             }
-            if r.t_decode_done != 0 && r.t_decode_submit != 0 {
-                decode.push(qpc_us(r.t_decode_submit, r.t_decode_done));
+            if r.t_decode_submit != 0 {
+                submit_present.push(qpc_us(r.t_decode_submit, r.t_present_queued));
             }
-            if r.t_present_dequeue != 0 && r.t_decode_done != 0 {
-                queue.push(qpc_us(r.t_decode_done, r.t_present_queued));
+            if r.t_flip > r.t_last_byte {
+                flip.push(qpc_us(r.t_last_byte, r.t_flip));
             }
         }
         println!("airplay video [{tag}]: {} frames read, {} traced, {presented} presented after warm-up", s.out.frames, s.out.recs.len());
@@ -263,8 +288,8 @@ fn airplay_video() {
         report(&format!("airplay video [{tag}] receiver last byte to Present"), &mut last_present);
         report(&format!("airplay video [{tag}] last byte to Annex B (decrypt)"), &mut decrypt);
         report(&format!("airplay video [{tag}] Annex B to decode submit"), &mut to_submit);
-        report(&format!("airplay video [{tag}] decode submit to done"), &mut decode);
-        report(&format!("airplay video [{tag}] decode done to Present"), &mut queue);
+        report(&format!("airplay video [{tag}] decode submit to Present"), &mut submit_present);
+        report(&format!("airplay video [{tag}] receiver last byte to flip (window)"), &mut flip);
         assert!(presented > 0, "nothing was presented");
     }
     gpu::release_warm();
@@ -276,17 +301,23 @@ fn airplay_video_startup() {
     let Some(stream) = video_ready() else { return };
     let warm = gpu::warm();
     println!("gpu warm: {warm:?}");
-    let mut v = Vec::new();
-    for k in 0..5 {
-        let s = video_session(&stream, 10, 0.0);
-        let first = s.out.recs.iter().filter(|r| r.t_present_queued != 0).map(|r| r.t_present_queued).min();
-        if let Some(f) = first {
-            let us = qpc_us(s.codec_sent, f);
-            println!("airplay video startup session {k}: codec packet sent to first Present {us:.0} us");
-            v.push(us);
+    // TETHERLY_SCREEN_SETUP_GAP_MS: the phone's pause between SETUP 110 and its codec packet
+    // (unknown without a phone; 0 is the worst case for building ahead)
+    let gaps: Vec<u64> = std::env::var("TETHERLY_SCREEN_SETUP_GAP_MS").ok().map(|v| v.split(',').filter_map(|x| x.parse().ok()).collect()).unwrap_or_else(|| vec![0, 100]);
+    for gap in gaps {
+        let (mut from_setup, mut from_codec) = (Vec::new(), Vec::new());
+        for k in 0..5 {
+            let s = video_session(&stream, 60, 0.0, Duration::from_millis(gap));
+            let first = s.out.recs.iter().filter(|r| r.t_present_queued != 0).map(|r| r.t_present_queued).min();
+            if let Some(f) = first {
+                println!("airplay video startup gap {gap} ms session {k}: SETUP to first Present {:.0} us, codec packet to first Present {:.0} us", qpc_us(s.setup_done, f), qpc_us(s.codec_sent, f));
+                from_setup.push(qpc_us(s.setup_done, f));
+                from_codec.push(qpc_us(s.codec_sent, f));
+            }
         }
+        report(&format!("airplay video startup gap {gap} ms, SETUP 110 answered to first Present"), &mut from_setup);
+        report(&format!("airplay video startup gap {gap} ms, codec packet sent to first Present"), &mut from_codec);
     }
-    report("airplay video startup, codec packet to first Present (warm device)", &mut v);
     gpu::release_warm();
 }
 
@@ -297,37 +328,69 @@ fn airplay_video_startup() {
 struct AudioOutcome {
     /// now_us at each `pcm` call.
     pcm_at: Vec<u64>,
+    /// The packet's sequence number where the sender tagged it (PCM), else None.
+    pcm_seq: Vec<Option<u16>>,
     /// Ring plus device audio (us), one per device period.
     buffered: Vec<u32>,
     describe: String,
+    tagged: bool,
 }
 
-/// The receiver's real sink (the screen mirror's `Player`), timed.
-struct TimedPlayer {
-    p: screen_mirror_windows::audio_player::Player,
+/// The receiver's real sinks, timed: `Speaker` (mirroring) or the screen mirror's `Player`
+/// (the audio-only receiver, as its `PlayerSink`).
+enum RealSink {
+    Speaker(airplay_windows::speaker::Speaker),
+    Player(screen_mirror_windows::audio_player::Player),
+}
+
+struct Timed {
+    sink: RealSink,
     out: Arc<Mutex<AudioOutcome>>,
 }
 
-impl airplay_windows::audio::AudioSink for TimedPlayer {
+impl airplay_windows::audio::AudioSink for Timed {
+    fn prepare(&mut self) {
+        match &mut self.sink {
+            RealSink::Speaker(s) => s.prepare(),
+            RealSink::Player(p) => {
+                p.open();
+            }
+        }
+    }
     fn pcm(&mut self, samples: &[i16], gain: f32) {
         let t = now_us();
-        self.p.set_sender_gain(gain);
-        self.p.play_i16(samples, 2);
         let mut o = self.out.lock().unwrap();
-        o.pcm_at.push(t);
-        self.p.drain_buffered(|v| o.buffered.push(v));
-        if o.describe.is_empty()
-            && let Some(s) = self.p.stats()
-        {
-            o.describe = format!(
-                "device {} Hz, period {:.2} ms, {}, stream latency {:.2} ms, cushion {:.1} ms",
-                s.device_rate,
-                s.device_period_ms,
-                if s.low_latency { "IAudioClient3" } else { "classic shared" },
-                s.stream_latency_ms,
-                s.cushion_ms
-            );
+        // PCM packets carry their sequence number in the last frame's low bits (cleared here)
+        let mut tagged;
+        let samples = if o.tagged && samples.len() >= 2 {
+            tagged = samples.to_vec();
+            let n = tagged.len();
+            o.pcm_seq.push(Some((tagged[n - 2] as u16 & 0xff) | ((tagged[n - 1] as u16 & 0xff) << 8)));
+            tagged[n - 2] = 0;
+            tagged[n - 1] = 0;
+            &tagged[..]
+        } else {
+            o.pcm_seq.push(None);
+            samples
+        };
+        match &mut self.sink {
+            RealSink::Speaker(s) => {
+                s.pcm(samples, gain);
+                s.drain_buffered(|v| o.buffered.push(v));
+                if o.describe.is_empty() {
+                    o.describe = s.describe();
+                }
+            }
+            RealSink::Player(p) => {
+                p.set_sender_gain(gain);
+                p.play_i16(samples, 2);
+                p.drain_buffered(|v| o.buffered.push(v));
+                if let (true, Some(s)) = (o.describe.is_empty(), p.stats()) {
+                    o.describe = format!("cushion {:.1} ms, period {:.2} ms", s.cushion_ms, s.device_period_ms);
+                }
+            }
         }
+        o.pcm_at.push(t);
     }
 }
 
@@ -375,7 +438,7 @@ impl MarkerWatch {
                     let at = m2.lock().unwrap()[i].0;
                     if let Some(hit) = lb.find(0.005, at.saturating_sub(1000)) {
                         m2.lock().unwrap()[i].1 = Some(hit);
-                    } else if now_us() > at + 500_000 {
+                    } else if now_us() > at + 2_000_000 {
                         m2.lock().unwrap()[i].1 = Some(0); // lost
                     }
                 } else {
@@ -392,9 +455,9 @@ impl MarkerWatch {
         self.marks.lock().unwrap().push((at_us, None));
     }
 
-    /// Waits for the last marker, then the pushed-to-mixed times (us).
-    fn finish(mut self) -> (usize, Vec<f64>) {
-        let end = Instant::now() + Duration::from_secs(2);
+    /// Waits for the last marker, then (marker index, pushed-to-mixed us) for those timed.
+    fn finish(mut self) -> (usize, Vec<(usize, f64)>) {
+        let end = Instant::now() + Duration::from_secs(3);
         while self.marks.lock().unwrap().iter().any(|m| m.1.is_none()) && Instant::now() < end && self.quiet.load(Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -403,7 +466,7 @@ impl MarkerWatch {
             let _ = t.join();
         }
         let m = self.marks.lock().unwrap();
-        (m.len(), m.iter().filter_map(|&(a, b)| b.filter(|&b| b != 0).map(|b| b as f64 - a as f64)).collect())
+        (m.len(), m.iter().enumerate().filter_map(|(i, &(a, b))| b.filter(|&b| b != 0).map(|b| (i, b as f64 - a as f64))).collect())
     }
 }
 
@@ -418,6 +481,12 @@ impl Pace {
     fn due(&self, k: u64) -> Instant {
         self.t0 + Duration::from_secs_f64(k as f64 * self.frames as f64 / self.rate as f64)
     }
+    /// The first 300 ms are a quiet tone: the first audio heard times startup (priming drops
+    /// whatever is older than its cushion, so a single first-packet click may never play).
+    fn startup(&self, k: u64) -> bool {
+        k * self.frames as u64 * 1_000_000 / (self.rate as u64) < 300_000
+    }
+    /// Every 200 ms after 1.5 s.
     fn marker(&self, k: u64, last_mark: &mut u64) -> bool {
         let t = k * self.frames as u64 * 1_000_000 / self.rate as u64;
         if t >= 1_500_000 && t >= *last_mark + 200_000 {
@@ -428,25 +497,43 @@ impl Pace {
     }
 }
 
-fn audio_summary(tag: &str, sent: &[u64], o: &AudioOutcome, marks: (usize, Vec<f64>), skip: usize) {
+fn audio_summary(tag: &str, sent: &[u64], o: &AudioOutcome, marks: (usize, Vec<(usize, f64)>), skip: usize) {
     println!("{tag}: {}", o.describe);
-    let mut recv: Vec<f64> = o.pcm_at.iter().zip(sent).skip(skip).map(|(&r, &s)| r as f64 - s as f64).collect();
-    report(&format!("{tag} packet sent to decoded"), &mut recv);
+    if o.pcm_seq.iter().all(|s| s.is_some()) {
+        let mut recv: Vec<f64> = o.pcm_at.iter().zip(&o.pcm_seq).skip(skip).filter_map(|(&r, s)| sent.get(s.unwrap() as usize).map(|&s| r as f64 - s as f64)).collect();
+        report(&format!("{tag} packet sent to decoded"), &mut recv);
+    } else if o.pcm_at.len() == sent.len() {
+        let mut recv: Vec<f64> = o.pcm_at.iter().zip(sent).skip(skip).map(|(&r, &s)| r as f64 - s as f64).collect();
+        report(&format!("{tag} packet sent to decoded"), &mut recv);
+    } else {
+        println!("{tag} packet sent to decoded: not paired ({} sent, {} decoded)", sent.len(), o.pcm_at.len());
+    }
     let n = o.buffered.len();
     let mut buf: Vec<f64> = o.buffered.iter().skip(n / 5).map(|&v| v as f64).collect();
     report(&format!("{tag} buffered ring plus device (per period, after settling)"), &mut buf);
     let (total, mut m) = marks;
-    println!("{tag}: {} of {total} markers timed", m.len());
-    report(&format!("{tag} packet sent to mixed by the engine (loopback)"), &mut m);
+    print_marks(tag, "packet sent", total, &mut m);
 }
 
-/// AirPlay audio stream 96: `ct` 1 (PCM, timed through loopback) or 8 (AAC-ELD, decode only).
-fn airplay_audio_run(ct: i64) {
+/// The first marker is packet 0: startup to first audio; the rest are steady state.
+fn print_marks(tag: &str, what: &str, total: usize, m: &mut Vec<(usize, f64)>) {
+    println!("{tag}: {} of {total} markers timed", m.len());
+    if let Some(&(0, first)) = m.first() {
+        println!("{tag} startup, first {what} to first audio mixed by the engine: {first:.0} us");
+    }
+    let mut rest: Vec<f64> = m.iter().filter(|x| x.0 != 0).map(|x| x.1).collect();
+    report(&format!("{tag} {what} to mixed by the engine (loopback)"), &mut rest);
+}
+
+/// AirPlay audio stream 96: `ct` 1 (PCM, timed through loopback) or 8 (AAC-ELD, decode only),
+/// into the mirroring sink (`speaker`) or the audio-only receiver's.
+fn airplay_audio_run(ct: i64, speaker: bool) {
     let secs: u64 = env("TETHERLY_SCREEN_AUDIO_SECS", 8);
-    let outcome = Arc::new(Mutex::new(AudioOutcome::default()));
+    let outcome = Arc::new(Mutex::new(AudioOutcome { tagged: ct == 1, ..Default::default() }));
     let o2 = outcome.clone();
     let audio: airplay_windows::audio::AudioFactory = Arc::new(move || {
-        Box::new(TimedPlayer { p: screen_mirror_windows::audio_player::Player::new(airplay_windows::audio::RATE, Box::new(|_: &str| {})), out: o2.clone() })
+        let sink = if speaker { RealSink::Speaker(Default::default()) } else { RealSink::Player(screen_mirror_windows::audio_player::Player::new(airplay_windows::audio::RATE, Box::new(|_: &str| {}))) };
+        Box::new(Timed { sink, out: o2.clone() })
     });
     let video: VideoFactory = Arc::new(|| Box::new(CaptureSink(Arc::default())));
     let spf: u32 = if ct == 8 { 480 } else { 352 };
@@ -459,6 +546,8 @@ fn airplay_audio_run(ct: i64) {
         let r = c.plist("SETUP", "rtsp://127.0.0.1/1", plistv::dict(vec![("streams", st)]));
         let dport = r["streams"].as_array().unwrap()[0].as_dictionary().unwrap()["dataPort"].as_unsigned_integer().unwrap() as u16;
         let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+        // TETHERLY_SCREEN_AUDIO_GAP_MS: the phone's pause between SETUP 96 and its first packet
+        std::thread::sleep(Duration::from_millis(env("TETHERLY_SCREEN_AUDIO_GAP_MS", 0)));
         let mut enc = (ct == 8).then(EldEncoder::new);
         let pace = Pace { t0: Instant::now() + Duration::from_millis(5), frames: spf, rate: airplay_windows::audio::RATE };
         let n = secs * airplay_windows::audio::RATE as u64 / spf as u64;
@@ -466,10 +555,16 @@ fn airplay_audio_run(ct: i64) {
         let mut seq = 0u16;
         for k in 0..n {
             let marker = pace.marker(k, &mut last_mark);
+            let start = pace.startup(k);
             // silence with a 1 ms -40 dBFS marker, or a tone for the codec
             let pcm: Vec<i16> = match &enc {
                 Some(_) => tone(k as usize * 480, 3000.0),
-                None => (0..spf as usize * 2).map(|i| if marker && i < 88 { 320 } else { 0 }).collect(),
+                None => {
+                    let mut p: Vec<i16> = (0..spf as usize * 2).map(|i| if start || (marker && i < 88) { 320 } else { 0 }).collect();
+                    let n = p.len();
+                    (p[n - 2], p[n - 1]) = ((seq & 0xff) as i16, (seq >> 8) as i16);
+                    p
+                }
             };
             let mut payload = match enc.as_mut() {
                 Some(e) => match e.encode(&pcm) {
@@ -487,7 +582,7 @@ fn airplay_audio_run(ct: i64) {
             wait_until(pace.due(k));
             let t = now_us();
             udp.send_to(&d, ("127.0.0.1", dport)).unwrap();
-            if marker && let Some(w) = &watch {
+            if let (true, Some(w)) = (marker || k == 0, &watch) {
                 w.mark(t);
             }
             sent.push(t);
@@ -498,7 +593,8 @@ fn airplay_audio_run(ct: i64) {
     });
     let marks = watch.map(|w| w.finish()).unwrap_or_default();
     let o = std::mem::take(&mut *outcome.lock().unwrap());
-    let tag = if ct == 8 { "airplay audio AAC-ELD" } else { "airplay audio PCM" };
+    let tag = format!("airplay audio {} into {}", if ct == 8 { "AAC-ELD" } else { "PCM" }, if speaker { "the mirroring sink" } else { "the audio-only sink" });
+    let tag = tag.as_str();
     audio_summary(tag, &sent, &o, marks, 50);
     assert!(!o.pcm_at.is_empty(), "no audio decoded");
 }
@@ -506,8 +602,9 @@ fn airplay_audio_run(ct: i64) {
 #[test]
 #[ignore]
 fn airplay_audio() {
-    airplay_audio_run(1);
-    airplay_audio_run(8);
+    airplay_audio_run(1, true);
+    airplay_audio_run(1, false);
+    airplay_audio_run(8, true);
 }
 
 /// The mirror's audio output (`AudioOut`, as the QuickTime session feeds it): 48 kHz stereo
@@ -535,11 +632,12 @@ fn mirror_audio() {
     let mut buffered = Vec::new();
     for k in 0..n {
         let marker = pace.marker(k, &mut last_mark);
-        let pcm: Vec<u8> = (0..frames as usize * 2).flat_map(|i| (if marker && i < 96 { 320i16 } else { 0 }).to_le_bytes()).collect();
+        let start = pace.startup(k);
+        let pcm: Vec<u8> = (0..frames as usize * 2).flat_map(|i| (if start || (marker && i < 96) { 320i16 } else { 0 }).to_le_bytes()).collect();
         wait_until(pace.due(k));
         let t = now_us();
         out.push(&pcm);
-        if marker {
+        if marker || k == 0 {
             watch.mark(t);
         }
         out.drain_buffered(|v| buffered.push(v));
@@ -550,7 +648,6 @@ fn mirror_audio() {
     report("mirror audio buffered ring plus device (per period, after settling)", &mut buf);
     println!("mirror audio: {}", out.status());
     let (total, mut m) = marks;
-    println!("mirror audio: {} of {total} markers timed", m.len());
-    report("mirror audio push to mixed by the engine (loopback)", &mut m);
+    print_marks("mirror audio", "push", total, &mut m);
     assert!(!buffered.is_empty(), "the render thread never primed");
 }

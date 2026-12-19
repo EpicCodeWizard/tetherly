@@ -29,10 +29,10 @@ use files_windows::transport::socket::LoopbackTcpTransport;
 mod usbmux {
     use std::time::Duration;
     use usb::plist::Layout;
-    use usb::usbmux::{AMDS_PORT, Client, Ident, KeyOrder, Port};
+    use usb::usbmux::{CSMUXD_PORT, Client, Ident, KeyOrder, Port};
 
     const CLIENT: Client = Client {
-        port: Port::Fixed(AMDS_PORT),
+        port: Port::Fixed(CSMUXD_PORT),
         ident: Ident {
             prog_name: "tetherly-tests",
             client_version: "tetherly-tests-1.0",
@@ -275,9 +275,9 @@ pub fn preflight(o: &Options) -> Vec<Check> {
             kind: "phone",
             ok: mux,
             detail: if mux {
-                "Apple Mobile Device Service answers on 127.0.0.1:27015".into()
+                "csmuxd answers on 127.0.0.1:27016".into()
             } else {
-                "Apple Mobile Device Service is not reachable; install Apple Devices (or iTunes) and start it".into()
+                "csmuxd is not reachable; plug in the phone and accept the driver prompt".into()
             },
         });
         let n = usbmux::usb_device_count().unwrap_or(0);
@@ -448,7 +448,7 @@ fn s1_usbmux(c: &mut Ctx) -> Outcome {
         return skip("loopback mode");
     }
     if !usbmux::usbmuxd_reachable() {
-        return fail("usbmuxd not reachable on 127.0.0.1:27015", "install Apple Devices (or iTunes) and start Apple Mobile Device Service");
+        return fail("csmuxd not reachable on 127.0.0.1:27016", "plug in the phone and accept the driver prompt");
     }
     match usbmux::usb_device_count() {
         Some(0) | None => fail("no phone listed", "plug in the phone, unlock it and tap Trust; check it is not attached to WSL"),
