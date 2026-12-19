@@ -1,0 +1,179 @@
+@import "./fonts.css";
+/* shared by every window; each view adds its own stylesheet */
+:root {
+  /* neutrals lean toward the logo's blue (hue 258) */
+  --bg: #f2f4f7;
+  --surface: #ffffff;
+  --fg: #15181d;
+  --muted: #59606a;
+  --line: #dde1e7;
+  --line-strong: #c3c9d1;
+  --hover: #e7eaef;
+
+  /* the logo tile (assets/logo.svg) */
+  --tether: #3a7bd5;
+  /* one step darker so white text on it clears 4.5:1 */
+  --tether-fill: #2f6bc2;
+  --tether-fill-hover: #295fae;
+  --tether-ink: #2b64b8;
+  --on-fill: #ffffff;
+  /* the main title bar: the fill blue, white text 5.2:1 */
+  --bar: var(--tether-fill);
+  --on-fill-line: rgba(255, 255, 255, 0.6);
+  /* link chips in the status bar: deep blue, white text 8.6:1, state text 5.9:1 */
+  --chip: #1d4b8c;
+  --chip-line: #12346a;
+  --chip-soft: #c8d6ec;
+  --chip-ring: #9cc3f5;
+  /* off tiles and window tiles */
+  --tile: #e6e9ee;
+  --tile-line: #dadee5;
+  --tile-hover: #dce0e6;
+  --danger: #c42b1c;
+  --danger-hover: #a8251a;
+
+  /* green means one thing: the phone answers on that link */
+  --live: #34c759;
+  --caution: #ff9f0a;
+  --caution-ink: #8a5200;
+  --caution-on: #1a1205;
+  --caution-hover: #f29400;
+  --on-fill-hover: rgba(255, 255, 255, 0.16);
+  --on-fill-faint: rgba(255, 255, 255, 0.06);
+  --on-fill-soft: #dbe6f7;
+  --live-ink: #157a39;
+  --red: #d70015;
+
+  /* names the settings windows already use */
+  --accent: var(--tether-fill);
+  --green: var(--live);
+  --green-soft: rgba(52, 199, 89, 0.16);
+
+  --focus: var(--tether);
+  --ring: 0 0 0 2px var(--bg), 0 0 0 4px var(--focus);
+  --float-shadow: 0 8px 24px rgba(21, 32, 51, 0.16), 0 1px 2px rgba(21, 32, 51, 0.12);
+
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 14px;
+  --r-xl: 18px;
+
+  --titlebar-h: 44px;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  color-scheme: light dark;
+  font: 13px/1.45 -apple-system, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  accent-color: var(--tether-fill);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181b;
+    --surface: #212429;
+    --fg: #eceff3;
+    --muted: #9aa2ac;
+    --line: #30343a;
+    --line-strong: #454b53;
+    --hover: #2a2e34;
+    /* dark: one step deeper and a little greyer, so the tiles do not glare */
+    --tether-fill: #2c62ad;
+    --tether-fill-hover: #3069b8;
+    --tether-ink: #7eaeec;
+    /* lighter than a navy bar, white text 6.4:1 */
+    --bar: #2a5fa8;
+    --tile: #2a2e34;
+    --tile-line: #33383f;
+    --tile-hover: #31363d;
+    --live: #30d158;
+    --live-ink: #30d158;
+    --on-fill-soft: #dbe6f7;
+    --caution-ink: #ffb340;
+    --red: #ff6961;
+    --green-soft: rgba(48, 209, 88, 0.18);
+    --float-shadow: 0 8px 24px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--line);
+  }
+}
+
+/* Phone and Photos copy iOS 26: they keep Apple's system values */
+:root:is([data-window="phone"], [data-window="photos"]) {
+  --bg: #f5f5f7;
+  --surface: #ffffff;
+  --fg: #1d1d1f;
+  --muted: #6e6e73;
+  --line: rgba(0, 0, 0, 0.08);
+  --accent: #0a84ff;
+  --green: #34c759;
+  --red: #ff3b30;
+  --focus: #0a84ff;
+  --hover: rgba(0, 0, 0, 0.08);
+  --titlebar-h: 40px;
+  font: 14px/1.4 -apple-system, "SF Pro Text", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  accent-color: auto;
+}
+@media (prefers-color-scheme: dark) {
+  :root:is([data-window="phone"], [data-window="photos"]) {
+    --bg: #1c1c1e;
+    --surface: #2c2c2e;
+    --fg: #f5f5f7;
+    --muted: #98989d;
+    --line: rgba(255, 255, 255, 0.09);
+    --green: #30d158;
+    --red: #ff453a;
+    --hover: rgba(255, 255, 255, 0.09);
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+/* The page itself never scrolls, only the panes inside a window do. `clip`, not `hidden`: a hidden box
+   is still a scroll container that focus() and scrollIntoView can move, which slid whole windows,
+   title bar and all, out of view. (overflow-x alone also turned overflow-y into auto.) */
+html, body, #root { height: 100%; margin: 0; max-width: 100%; overflow: clip; }
+/* each view's root clips the same way */
+#root > :is(.main-window, .av-window, .ph-app, .photos-app) { overflow: clip; }
+body { background: var(--bg); color: var(--fg); overflow-wrap: break-word; user-select: none; }
+/* no rubber band at a scroller's ends and no scroll handed on to the pane behind it, as in Chrome.
+   uiwin.rs also turns WebView2's elastic overscroll off; this covers a runtime that ignores the flag.
+   Only on the page and on each scrolling pane (in its own stylesheet), never on every element: an
+   overflow: hidden box (an ellipsised name, a round avatar) is a scroll container too, and with
+   `none` on it a wheel over it stopped there instead of reaching the list, so lists would not scroll */
+html, body { overscroll-behavior: none; }
+button { font: inherit; color: inherit; }
+::selection { background: color-mix(in srgb, var(--focus) 30%, transparent); }
+
+/* one ring for every control, shown at once */
+:where(button, a, input, select, textarea, summary, [tabindex]):focus-visible { outline: none; box-shadow: var(--ring); }
+
+.display { font-family: -apple-system, "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+.titlebar {
+  /* fixed height: nothing inside it lays out the page, nor the page it */
+  contain: layout style;
+  height: var(--titlebar-h);
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  padding-left: 16px;
+}
+.titlebar-content { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 12px; }
+.titlebar-buttons { display: flex; height: 100%; flex-shrink: 0; }
+.tb-btn {
+  width: 54px; height: 100%; border: 0; background: transparent; color: var(--muted);
+  display: grid; place-items: center; cursor: default;
+  transition: background-color 0.12s var(--ease-out), color 0.12s var(--ease-out);
+}
+.tb-btn:hover { background: var(--hover); color: var(--fg); }
+.tb-btn:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.tb-close:hover { background: #c42b1c; color: #fff; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tb-btn { transition: none; }
+}
+:root:is([data-window="phone"], [data-window="photos"]) .titlebar { padding-left: 14px; }
+:root:is([data-window="phone"], [data-window="photos"]) .tb-close:hover { background: #e81123; }
+
+:root:not([data-window="phone"], [data-window="photos"]) { scrollbar-color: var(--line-strong) transparent; caret-color: var(--tether-fill); }

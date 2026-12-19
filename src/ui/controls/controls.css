@@ -1,0 +1,173 @@
+/* iOS 26 system controls. Colors are Apple's iOS 26 dynamic system colors; sizes in points as CSS px. */
+:root {
+  --ios-blue: #0088ff;
+  --ios-green: #34c759;
+  --ios-red: #ff383c;
+  --ios-orange: #ff8d28;
+  /* the off switch track, as measured on iOS 26 Display & Brightness */
+  --ios-switch-off: rgba(120, 120, 128, 0.4);
+  --ios-label: #000000;
+  --ios-label-2: rgba(60, 60, 67, 0.6);
+  --ios-label-3: rgba(60, 60, 67, 0.3);
+  --ios-separator: rgba(60, 60, 67, 0.29);
+  --ios-fill: rgba(120, 120, 128, 0.2);
+  --ios-fill-2: rgba(120, 120, 128, 0.16);
+  --ios-fill-3: rgba(118, 118, 128, 0.12);
+  --ios-grouped-bg: #f2f2f7;
+  --ios-grouped-cell: #ffffff;
+  --ios-cell-pressed: #d1d1d6;
+  /* menus and alerts: a plain semi-opaque panel, no blur behind it */
+  --ios-menu-bg: rgba(250, 250, 250, 0.97);
+  --ios-menu-rim: rgba(255, 255, 255, 0.7);
+  --ios-menu-hover: rgba(0, 0, 0, 0.1);
+  --ios-menu-shadow: 0 8px 24px rgba(0, 0, 0, 0.16), 0 1px 3px rgba(0, 0, 0, 0.08);
+  --ios-thumb-shadow: 0 0.5px 4px rgba(0, 0, 0, 0.12), 0 6px 13px rgba(0, 0, 0, 0.12);
+  --ios-hairline: 1px;
+  /* a 0.33 pt hairline drawn as one whole pixel: a third of the ink, so the same weight to the eye */
+  --ios-hairline-color: rgba(60, 60, 67, 0.13);
+}
+@media (min-resolution: 2dppx) { :root { --ios-hairline: 0.5px; --ios-hairline-color: rgba(60, 60, 67, 0.2); } }
+@media (min-resolution: 3dppx) { :root { --ios-hairline: 0.34px; --ios-hairline-color: var(--ios-separator); } }
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ios-blue: #0091ff;
+    --ios-green: #30d158;
+    --ios-red: #ff4245;
+    --ios-orange: #ff9230;
+    --ios-switch-off: rgba(120, 120, 128, 0.36);
+    --ios-label: #ffffff;
+    --ios-label-2: rgba(235, 235, 245, 0.6);
+    --ios-label-3: rgba(235, 235, 245, 0.3);
+    --ios-separator: rgba(84, 84, 88, 0.65);
+    --ios-fill: rgba(120, 120, 128, 0.36);
+    --ios-fill-2: rgba(120, 120, 128, 0.32);
+    --ios-fill-3: rgba(118, 118, 128, 0.24);
+    --ios-grouped-bg: #000000;
+    --ios-grouped-cell: #1c1c1e;
+    --ios-cell-pressed: #3a3a3c;
+    --ios-menu-bg: rgba(44, 44, 46, 0.97);
+    --ios-menu-rim: rgba(255, 255, 255, 0.12);
+    --ios-menu-hover: rgba(255, 255, 255, 0.14);
+    --ios-hairline-color: rgba(84, 84, 88, 0.65);
+    --ios-menu-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.3);
+  }
+}
+
+/* ---- switch: 63 x 28 track, 37 x 24 capsule knob (iOS 26) ---- */
+.ui-switch {
+  position: relative; flex-shrink: 0; width: 63px; height: 28px; padding: 0; border: 0; border-radius: 14px;
+  background: var(--ios-switch-off); cursor: pointer; transition: background-color 0.2s ease;
+}
+.ui-switch.on { background: var(--ios-green); }
+.ui-switch-knob {
+  position: absolute; top: 2px; left: 2px; width: 37px; height: 24px; border-radius: 12px;
+  background: #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15), 0 3px 1px rgba(0, 0, 0, 0.06);
+  transition: transform 0.24s cubic-bezier(0.3, 1.3, 0.5, 1), width 0.16s ease;
+}
+.ui-switch.on .ui-switch-knob { transform: translateX(22px); }
+.ui-switch:active:not(:disabled) .ui-switch-knob { width: 41px; }
+.ui-switch.on:active:not(:disabled) .ui-switch-knob { transform: translateX(18px); }
+.ui-switch:disabled { opacity: 0.4; cursor: default; }
+.ui-switch:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ios-grouped-cell), 0 0 0 4px var(--ios-blue); }
+
+/* ---- pop-up button: value in secondary label, up-down chevron ---- */
+.ui-popup {
+  display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px;
+  position: relative; right: -8px; padding: 0 8px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--ios-label-2); font: inherit; font-size: 17px; letter-spacing: -0.02em;
+  cursor: pointer; text-align: right; transition: background-color 0.12s ease;
+}
+.ui-popup:hover:not(:disabled), .ui-popup.open { background: var(--ios-fill-3); }
+.ui-popup:disabled { opacity: 0.4; cursor: default; }
+.ui-popup:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ios-blue); }
+.ui-popup-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ui-popup-chevron { flex-shrink: 0; opacity: 0.9; }
+.ui-popup-warn { flex-shrink: 0; color: var(--ios-orange); }
+
+/* ---- menu: Liquid Glass-like, checkmark column on the leading side ---- */
+.ui-menu {
+  position: fixed; z-index: 900; min-width: 220px; max-width: calc(100vw - 16px); overflow-y: auto; overscroll-behavior: none;
+  padding: 12px 0; border-radius: 30px;
+  background: var(--ios-menu-bg);
+  box-shadow: var(--ios-menu-shadow), inset 0 0 0 0.5px var(--ios-menu-rim);
+  color: var(--ios-label); font-size: 17px; letter-spacing: -0.02em; line-height: 22px;
+  opacity: 0; transform: scale(0.92); transform-origin: top right;
+  transition: opacity 0.14s ease-out, transform 0.22s cubic-bezier(0.3, 1.25, 0.5, 1);
+  scrollbar-width: none; outline: none;
+}
+.ui-menu.above { transform-origin: bottom right; }
+.ui-menu.shown { opacity: 1; transform: none; }
+.ui-menu-item {
+  display: flex; align-items: center; gap: 0; min-height: 44px; margin: 0 8px; padding: 0 16px 0 0;
+  border-radius: 14px; cursor: default; white-space: nowrap;
+}
+.ui-menu-item.active { background: var(--ios-menu-hover); }
+.ui-menu-check { width: 40px; flex-shrink: 0; display: grid; place-items: center; padding-left: 6px; }
+.ui-menu-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ui-menu-warn { flex-shrink: 0; margin-left: 12px; color: var(--ios-orange); }
+
+/* ---- slider: 6 pt track, blue fill, white capsule thumb (iOS 26) ---- */
+.ui-slider { display: flex; align-items: center; gap: 12px; width: 100%; }
+.ui-slider-hit {
+  --thumb-w: 38px; --thumb-h: 24px;
+  position: relative; flex: 1; height: 32px; min-width: 80px; cursor: pointer; touch-action: none;
+}
+.ui-slider-track {
+  position: absolute; left: 0; right: 0; top: 50%; height: 6px; margin-top: -3px;
+  border-radius: 3px; background: var(--ios-fill); overflow: hidden;
+}
+.ui-slider-fill {
+  height: 100%; border-radius: 3px; background: var(--ios-blue);
+  width: calc(var(--thumb-w) / 2 + (100% - var(--thumb-w)) * var(--f));
+}
+.ui-slider-thumb {
+  position: absolute; top: 50%; width: var(--thumb-w); height: var(--thumb-h); margin-top: calc(var(--thumb-h) / -2);
+  left: calc((100% - var(--thumb-w)) * var(--f)); border-radius: 12px;
+  background: #fff; box-shadow: var(--ios-thumb-shadow);
+  transition: transform 0.18s cubic-bezier(0.3, 1.3, 0.5, 1);
+}
+.ui-slider.dragging .ui-slider-thumb { transform: scale(1.12); }
+.ui-slider-thumb:focus-visible { outline: none; box-shadow: var(--ios-thumb-shadow), 0 0 0 2px var(--ios-grouped-cell), 0 0 0 4px var(--ios-blue); }
+.ui-slider.disabled { opacity: 0.4; }
+.ui-slider.disabled .ui-slider-hit { cursor: default; }
+.ui-slider-value {
+  flex-shrink: 0; min-width: 48px; text-align: right; font-size: 17px; letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums; color: var(--ios-label-2);
+}
+
+/* ---- text field: right-aligned value on a quiet fill ---- */
+.ui-field { display: inline-flex; align-items: center; gap: 6px; }
+.ui-field input {
+  width: 92px; height: 32px; padding: 0 10px; border: 0; border-radius: 8px;
+  background: var(--ios-fill-3); color: var(--ios-label); caret-color: var(--ios-blue);
+  font: inherit; font-size: 17px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums;
+  user-select: text; transition: box-shadow 0.12s ease;
+}
+.ui-field.wide input { width: 220px; text-align: left; font-variant-numeric: normal; }
+.ui-field input:focus { outline: none; box-shadow: 0 0 0 2px var(--ios-blue); }
+.ui-field.disabled { opacity: 0.4; }
+.ui-field-unit { color: var(--ios-label-2); font-size: 17px; letter-spacing: -0.02em; }
+
+/* ---- search field: capsule, 36 pt (iOS 26) ---- */
+.ui-search {
+  position: relative; display: flex; align-items: center; flex: 1; min-width: 0; height: 36px;
+  border-radius: 18px; background: var(--ios-fill-3); color: var(--ios-label-2);
+}
+.ui-search:focus-within { box-shadow: 0 0 0 2px var(--ios-blue); }
+.ui-search-glass { position: absolute; left: 11px; pointer-events: none; }
+.ui-search input {
+  flex: 1; min-width: 0; height: 100%; padding: 0 34px 0 34px; border: 0; background: transparent; outline: none;
+  color: var(--ios-label); caret-color: var(--ios-blue); font: inherit; font-size: 17px; letter-spacing: -0.02em; user-select: text;
+}
+.ui-search input:focus-visible { box-shadow: none; }
+.ui-search input::placeholder { color: var(--ios-label-2); }
+.ui-search-clear {
+  position: absolute; right: 6px; width: 24px; height: 24px; display: grid; place-items: center;
+  border: 0; border-radius: 12px; padding: 0; background: transparent; color: var(--ios-label-3); cursor: pointer;
+}
+.ui-search-clear:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ios-blue); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-switch, .ui-switch-knob, .ui-popup, .ui-menu, .ui-slider-thumb, .ui-field input { transition: none; }
+  .ui-menu { transform: none; }
+}

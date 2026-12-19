@@ -1,0 +1,82 @@
+/* Apple SF Pro, bundled from the owner's copy (app/fonts/SF-Pro, not in git), trimmed to Latin
+   with fontTools. Every font stack in the app names these families. */
+
+@font-face {
+  font-family: "SF Pro Text";
+  src: url("../assets/fonts/sf-pro/SF-Pro-Text-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "SF Pro Text";
+  src: url("../assets/fonts/sf-pro/SF-Pro-Text-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "SF Pro Text";
+  src: url("../assets/fonts/sf-pro/SF-Pro-Text-Semibold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "SF Pro Text";
+  src: url("../assets/fonts/sf-pro/SF-Pro-Text-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("../assets/fonts/sf-pro/SF-Pro-Display-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("../assets/fonts/sf-pro/SF-Pro-Display-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("../assets/fonts/sf-pro/SF-Pro-Display-Semibold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "SF Pro Display";
+  src: url("../assets/fonts/sf-pro/SF-Pro-Display-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "SF Pro Rounded";
+  src: url("../assets/fonts/sf-pro/SF-Pro-Rounded-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+
+@font-face {
+  font-family: "SF Pro Rounded";
+  src: url("../assets/fonts/sf-pro/SF-Pro-Rounded-Semibold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}

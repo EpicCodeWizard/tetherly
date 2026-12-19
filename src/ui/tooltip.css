@@ -1,0 +1,26 @@
+.tip-anchor { display: inline-flex; }
+
+.tip {
+  position: fixed;
+  z-index: 1000;
+  max-width: 260px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--float-shadow, 0 6px 20px rgba(0, 0, 0, 0.18));
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(3px);
+  transition: opacity 0.12s ease-out, transform 0.12s ease-out;
+  white-space: normal;
+}
+.tip-below { transform: translateY(-3px); }
+.tip-shown { opacity: 1; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tip { transition: none; transform: none; }
+}
