@@ -20,6 +20,7 @@ fn main() {
             "phonelink_status",
             "phonelink_open_settings",
             "open_apple_id_page",
+            "open_testflight_page",
             "window_close",
             "windows_open",
             "cards_get",

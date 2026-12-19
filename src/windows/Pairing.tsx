@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { onDataLinkEvent } from "../lib/datalink";
 
 import { t } from "../i18n";
-import InstallApp from "./InstallApp";
 import "./pairing.css";
 
 // src-tauri/src/pairflow.rs
@@ -58,8 +57,10 @@ function stateText(s: PairStep): string {
   return t(STATE_TEXT[s.state]);
 }
 
-// the iPhone app comes from TestFlight for now, so setup skips the sideload screen
-const INSTALL_STEP = false;
+// the iPhone app comes from TestFlight; the screen that installs it from this PC is only in
+// builds with VITE_SIDELOAD=1 (and the sideload Cargo feature), so release bundles leave it out
+const INSTALL_STEP = import.meta.env.VITE_SIDELOAD === "1";
+const InstallApp = INSTALL_STEP ? lazy(() => import("./InstallApp")) : null;
 
 /** Setup: the iPhone app first (installed over the cable, or "Already installed"), then the
  * QR code. The install step shows until setup.json says the app is there. */
@@ -80,7 +81,12 @@ function PairingWithInstall({ onDone, onClose }: { onDone: () => void; onClose?:
     };
   }, []);
   if (appStep === null) return null;
-  if (appStep) return <InstallApp onContinue={() => setAppStep(false)} onClose={onClose} />;
+  if (appStep && InstallApp)
+    return (
+      <Suspense fallback={null}>
+        <InstallApp onContinue={() => setAppStep(false)} onClose={onClose} />
+      </Suspense>
+    );
   return <PairingRun onDone={onDone} onClose={onClose} />;
 }
 
@@ -148,6 +154,12 @@ function PairingRun({ onDone, onClose }: { onDone: () => void; onClose?: () => v
           {wired
             ? t("setup.introWired")
             : t("setup.introQr")}
+        </p>
+        <p className="pair-getapp">
+          {t("setup.getApp.text")}{" "}
+          <button className="pair-link" type="button" onClick={() => void invoke("open_testflight_page").catch((e) => setErr(String(e)))}>
+            {t("setup.getApp.link")}
+          </button>
         </p>
         {progress?.notice && (
           <p className="pair-notice" role="alert">

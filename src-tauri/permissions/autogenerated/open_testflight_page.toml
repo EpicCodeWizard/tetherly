@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-open-testflight-page"
+description = "Enables the open_testflight_page command without any pre-configured scope."
+commands.allow = ["open_testflight_page"]
+
+[[permission]]
+identifier = "deny-open-testflight-page"
+description = "Denies the open_testflight_page command without any pre-configured scope."
+commands.deny = ["open_testflight_page"]

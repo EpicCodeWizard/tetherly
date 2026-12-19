@@ -99,6 +99,7 @@ pub fn install_crash_handler() {
 
 /// Opens the Apple ID page (where an Apple ID is created) in the default browser. The URL is
 /// fixed here, so the page cannot open anything else.
+#[cfg(feature = "sideload")]
 #[tauri::command]
 pub fn open_apple_id_page() -> Result<(), String> {
     use windows::Win32::UI::Shell::ShellExecuteW;
@@ -106,4 +107,18 @@ pub fn open_apple_id_page() -> Result<(), String> {
     use windows::core::w;
     let r = unsafe { ShellExecuteW(None, w!("open"), w!("https://account.apple.com/account"), None, None, SW_SHOWNORMAL) };
     if r.0 as isize > 32 { Ok(()) } else { Err(i18n::t("install.signin.cannotOpenBrowser").into()) }
+}
+
+/// The iPhone app's TestFlight invite.
+// TODO: the real TestFlight link
+pub const TESTFLIGHT_URL: &str = "https://testflight.apple.com/join/REPLACE_ME";
+
+/// Opens the iPhone app's TestFlight page in the default browser. The URL is fixed here.
+#[tauri::command]
+pub fn open_testflight_page() -> Result<(), String> {
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{w, HSTRING};
+    let r = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(TESTFLIGHT_URL), None, None, SW_SHOWNORMAL) };
+    if r.0 as isize > 32 { Ok(()) } else { Err(i18n::t("setup.getApp.cannotOpen").into()) }
 }
