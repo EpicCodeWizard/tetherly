@@ -3,7 +3,7 @@ name = "phone-windows"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.80"
-license = "MIT OR Apache-2.0"
+license = "AGPL-3.0-only"
 description = "phone (Windows side): HFP call control (HF role) for iPhone; call audio stays on the phone"
 
 [lib]
