@@ -148,7 +148,7 @@ jobs:
         shell: bash
         run: |
           bash .github/scripts/fetch-verified.sh nasm "$RUNNER_TEMP/dl/nasm.zip"
-          tar -xf "$RUNNER_TEMP/dl/nasm.zip" -C "$RUNNER_TEMP"
+          7z x -y -bso0 "$RUNNER_TEMP/dl/nasm.zip" -o"$RUNNER_TEMP"
           echo "$RUNNER_TEMP/nasm-2.16.03" >> "$GITHUB_PATH"
 
       - name: FFmpeg (static libavcodec and libavutil, from source)
@@ -214,7 +214,7 @@ jobs:
           base=libusb-win32-bin-1.4.0.2
           ext="$RUNNER_TEMP/dl/libusb-extract"
           rm -rf "$ext" && mkdir -p "$ext"
-          tar -xf "$zip" -C "$ext" \
+          7z x -y -bso0 "$zip" -o"$ext" \
             "$base/bin/amd64/libusb0.dll" "$base/bin/amd64/libusb0.sys" \
             "$base/bin/x86/libusb0_x86.dll" "$base/bin/x86/libusb0.sys" \
             "$base/bin/libusb0.inf" "$base/bin/libusb0.cat" \
@@ -232,8 +232,10 @@ jobs:
           set -e
           root=src-tauri/crates/image-utils/native
           bash .github/scripts/fetch-verified.sh vips-x64 "$RUNNER_TEMP/dl/vips-x64.zip"
-          rm -rf "$root/vips" && mkdir -p "$root/vips"
-          tar -xf "$RUNNER_TEMP/dl/vips-x64.zip" -C "$root/vips" --strip-components=1
+          rm -rf "$root/vips" "$RUNNER_TEMP/vips-x" && mkdir -p "$root/vips"
+          7z x -y -bso0 "$RUNNER_TEMP/dl/vips-x64.zip" -o"$RUNNER_TEMP/vips-x"
+          # the zip has one top folder
+          cp -r "$(ls -d "$RUNNER_TEMP"/vips-x/*/ | head -1)". "$root/vips/"
           git clone --quiet https://github.com/veluca93/fpnge "$root/fpnge"
           git -C "$root/fpnge" checkout --quiet "$FPNGE_COMMIT"
           git clone --quiet https://github.com/strukturag/libheif "$root/libheif"
@@ -242,7 +244,7 @@ jobs:
           git -C "$root/libde265" checkout --quiet "$LIBDE265_COMMIT"
           bash .github/scripts/fetch-verified.sh ninja "$RUNNER_TEMP/dl/ninja-win.zip"
           mkdir -p "$RUNNER_TEMP/ninja"
-          tar -xf "$RUNNER_TEMP/dl/ninja-win.zip" -C "$RUNNER_TEMP/ninja"
+          7z x -y -bso0 "$RUNNER_TEMP/dl/ninja-win.zip" -o"$RUNNER_TEMP/ninja"
           export PATH="$RUNNER_TEMP/ninja:$PATH"
           (cd "$root" && cmd //c build.bat)
           mkdir -p "$root/imaging"
