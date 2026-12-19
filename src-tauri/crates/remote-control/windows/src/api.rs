@@ -46,8 +46,6 @@ pub struct Options {
     pub no_tuning: bool,
     /// Send `hid-status` snapshots every 400 ms (off with `--headless`).
     pub status_line: bool,
-    /// `--transport`. `None` keeps the config's (auto by default).
-    pub transport: Option<crate::config::Transport>,
 }
 
 impl Options {
@@ -137,9 +135,6 @@ impl Options {
         if self.no_tuning {
             cfg.tuning = false;
         }
-        if let Some(t) = self.transport {
-            cfg.transport = t;
-        }
         cfg
     }
 
@@ -188,7 +183,6 @@ impl From<&RunArgs> for Options {
             notify_credits: a.notify_credits,
             no_tuning: a.no_tuning,
             status_line: !a.headless,
-            transport: a.transport,
         }
     }
 }
@@ -202,10 +196,17 @@ pub enum Command {
     StopForwarding,
     /// Exactly the hotkey.
     Toggle,
+    /// Take the PC's keyboard and mouse exclusively (the mirror window's pointer lock), now or as
+    /// soon as the phone connects; holding Escape for a second lets go.
+    Lock,
 }
 
 #[cfg(windows)]
 pub use self::windows_api::*;
+#[cfg(windows)]
+pub use crate::coordinator::{set_listener, Listener};
+#[cfg(windows)]
+pub use crate::capture::{release_now, resync_now};
 
 #[cfg(windows)]
 mod windows_api {
@@ -213,7 +214,6 @@ mod windows_api {
     use crate::ble;
     use crate::config::Config;
     use crate::coordinator::{self, Platform, Real};
-    use crate::hid::report_map;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc::{Receiver, RecvTimeoutError};
     use std::sync::Arc;
@@ -231,12 +231,10 @@ mod windows_api {
 
     /// `run` that also takes [`Command`]s, the hotkey's actions, while it runs.
     pub fn run_with(opts: Options, ctx: Ctx, commands: Receiver<Command>) -> i32 {
-        run_on(Real, opts, ctx, commands, true)
+        run_on(Real, opts, ctx, commands)
     }
 
-    /// `supervised`: let [`crate::transport`] pick wired or Bluetooth (the real run); the
-    /// in-process tests drive the Bluetooth loop on fakes directly.
-    pub(crate) fn run_on<P>(platform: P, opts: Options, ctx: Ctx, commands: Receiver<Command>, supervised: bool) -> i32
+    pub(crate) fn run_on<P>(platform: P, opts: Options, ctx: Ctx, commands: Receiver<Command>) -> i32
     where
         P: Platform + Send + 'static,
     {
@@ -281,11 +279,7 @@ mod windows_api {
                 })
                 .map_err(anyhow::Error::from)?;
 
-            let result = if supervised && config.transport != crate::config::Transport::Bluetooth {
-                runtime.block_on(crate::transport::run(config, headless, exclusive_requested, &ctx, stop_rx, cmd_rx))
-            } else {
-                runtime.block_on(coordinator::run(&platform, config, headless, exclusive_requested, &ctx, stop_rx, cmd_rx))
-            };
+            let result = runtime.block_on(coordinator::run(&platform, config, headless, exclusive_requested, &ctx, stop_rx, cmd_rx));
             done.store(true, Ordering::SeqCst);
             drop(runtime);
             let _ = bridge.join();
@@ -343,8 +337,7 @@ mod windows_api {
 
     /// The active HID report map (`doctor --dump-report-map`).
     pub fn report_map() -> Vec<u8> {
-        let c = Config::load();
-        report_map::build_with(c.consumer, c.hires_scroll != crate::config::HiresScroll::Off)
+        Config::load().report_map()
     }
 }
 
@@ -500,7 +493,7 @@ mod tests {
             let (ctx, ctl) = Ctx::new(log.clone());
             let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
             let fake = Fake { seen: seen.clone(), panic_on_capture: false };
-            let h = std::thread::spawn(move || run_on(fake, opts(), ctx, cmd_rx, false));
+            let h = std::thread::spawn(move || run_on(fake, opts(), ctx, cmd_rx));
 
             assert!(log.wait_for("ready", 1));
             assert_eq!(log.count(r#"event hid {"event":"advertising""#), 1);
@@ -539,7 +532,7 @@ mod tests {
         let h = std::thread::spawn(move || run(fake, ctx));
         fn run(fake: Fake, ctx: Ctx) -> i32 {
             let (_tx, rx) = std::sync::mpsc::channel();
-            run_on(fake, opts(), ctx, rx, false)
+            run_on(fake, opts(), ctx, rx)
         }
         assert!(log.wait_for("ready", 1));
         let t = Instant::now();
@@ -557,7 +550,7 @@ mod tests {
         let (ctx, ctl) = Ctx::new(log.clone());
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
         let fake = Fake { seen, panic_on_capture: false };
-        let h = std::thread::spawn(move || run_on(fake, opts(), ctx, cmd_rx, false));
+        let h = std::thread::spawn(move || run_on(fake, opts(), ctx, cmd_rx));
         assert!(log.wait_for("ready", 1));
         cmd_tx.send(Command::Toggle).unwrap();
         assert!(log.wait_for(r#""on":true"#, 1));
@@ -571,13 +564,81 @@ mod tests {
     }
 
     #[test]
+    fn lock_waits_for_the_phone_then_takes_input_and_hold_lets_go() {
+        let seen = Arc::new(Seen::default());
+        let log = Arc::new(Log::default());
+        let (ctx, ctl) = Ctx::new(log.clone());
+        let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
+        let fake = Fake { seen: seen.clone(), panic_on_capture: false };
+        let h = std::thread::spawn(move || run_on(fake, opts(), ctx, cmd_rx));
+        assert!(log.wait_for("ready", 1));
+        cmd_tx.send(Command::Lock).unwrap();
+        assert!(log.wait_for(r#"{"event":"lock-pending"}"#, 1));
+        assert!(!seen.exclusive.load(Ordering::SeqCst), "nothing taken before the phone connects");
+        seen.gatt(GattEvent::SubscribersChanged(1));
+        assert!(log.wait_for(r#""exclusive":true"#, 1));
+        assert!(seen.exclusive.load(Ordering::SeqCst));
+        seen.send(CaptureSignal::Escape);
+        assert!(log.wait_for(r#"{"event":"forwarding","on":false}"#, 1));
+        assert!(!seen.exclusive.load(Ordering::SeqCst));
+        // a reconnect after the escape does not take input again
+        seen.gatt(GattEvent::SubscribersChanged(0));
+        seen.gatt(GattEvent::SubscribersChanged(1));
+        assert!(log.wait_for(r#""event":"connected""#, 2));
+        ctl.stop.stop();
+        assert_eq!(h.join().unwrap(), 0);
+        assert_eq!(log.count(r#""exclusive":true"#), 1);
+    }
+
+    /// The hold press and keys held at the escape are released on the phone at once, and the
+    /// window always hears forwarding is off, even when the capture layer already let go.
+    #[test]
+    fn escape_releases_the_held_button_and_keys_and_always_unlocks() {
+        let seen = Arc::new(Seen::default());
+        let log = Arc::new(Log::default());
+        let (ctx, ctl) = Ctx::new(log.clone());
+        let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
+        let fake = Fake { seen: seen.clone(), panic_on_capture: false };
+        let h = std::thread::spawn(move || run_on(fake, opts(), ctx, cmd_rx));
+        assert!(log.wait_for("ready", 1));
+        seen.gatt(GattEvent::SubscribersChanged(1));
+        cmd_tx.send(Command::Lock).unwrap();
+        assert!(log.wait_for(r#""exclusive":true"#, 1));
+        seen.input(InputEvent::KeyDown(crate::hid::events::KeyId::new(0x41, false)));
+        seen.input(InputEvent::MouseButtonDown(crate::hid::events::MouseButton::Left));
+        let t = Instant::now();
+        while seen.reports.lock().unwrap().iter().all(|r| r.report_id != crate::hid::usage::REPORT_ID_MOUSE) {
+            assert!(t.elapsed() < Duration::from_secs(1), "the press goes out without delay");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        seen.send(CaptureSignal::Escape);
+        assert!(log.wait_for(r#"{"event":"forwarding","on":false}"#, 1));
+        assert!(!seen.exclusive.load(Ordering::SeqCst));
+        {
+            let reports = seen.reports.lock().unwrap();
+            let last = |id| reports.iter().rev().find(|r| r.report_id == id).unwrap().payload.clone();
+            assert_eq!(last(crate::hid::usage::REPORT_ID_MOUSE)[0], 0, "button released");
+            assert_eq!(last(crate::hid::usage::REPORT_ID_KEYBOARD), vec![0; 8], "keys released");
+        }
+        // a second escape (capture already off) still tells the window
+        seen.send(CaptureSignal::Escape);
+        let t = Instant::now();
+        while log.count(r#"{"event":"forwarding","on":false}"#) < 2 {
+            assert!(t.elapsed() < Duration::from_secs(1));
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        ctl.stop.stop();
+        assert_eq!(h.join().unwrap(), 0);
+    }
+
+    #[test]
     fn worker_panic_returns_an_error() {
         let seen = Arc::new(Seen::default());
         let log = Arc::new(Log::default());
         let (ctx, _ctl) = Ctx::new(log.clone());
         let (_tx, rx) = std::sync::mpsc::channel();
         let fake = Fake { seen, panic_on_capture: true };
-        assert_eq!(run_on(fake, opts(), ctx, rx, false), 1);
+        assert_eq!(run_on(fake, opts(), ctx, rx), 1);
         assert_eq!(log.count("err error: blehid thread panicked: capture blew up"), 1);
         assert_eq!(log.count("ready"), 0);
     }
@@ -612,7 +673,7 @@ mod tests {
         let log = Arc::new(Log::default());
         let (ctx, _ctl) = Ctx::new(log.clone());
         let (_tx, rx) = std::sync::mpsc::channel();
-        assert_eq!(run_on(NoAdapter, opts(), ctx, rx, false), 1);
+        assert_eq!(run_on(NoAdapter, opts(), ctx, rx), 1);
         assert_eq!(log.count("err error: no Bluetooth adapter found or the radio is powered off"), 1);
     }
 
@@ -627,9 +688,6 @@ mod tests {
             let (cap, _rx) = Capture::start(CaptureOpts {
                 hotkey: Hotkey::parse("Ctrl+Alt+F12").unwrap(),
                 exclusive: false,
-                sidescroll_units: 168,
-                scroll_units: 168,
-                boost: false,
             })
             .expect("capture start");
             assert!(!cap.is_capturing());
@@ -692,7 +750,7 @@ mod tests {
             let mut o = Options::from_args(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>()).unwrap();
             o.config = Some(crate::config::Config { auto_start: true, mode: Mode::Exclusive, ..crate::config::Config::default() });
             let fake = Fake { seen: seen.clone(), panic_on_capture: false };
-            let h = std::thread::spawn(move || run_on(fake, o, ctx, rx, false));
+            let h = std::thread::spawn(move || run_on(fake, o, ctx, rx));
             assert!(log.wait_for("ready", 1));
             seen.gatt(GattEvent::SubscribersChanged(2));
             assert!(log.wait_for(r#"{"event":"forwarding","on":true}"#, 1), "{args:?}");
@@ -711,7 +769,7 @@ mod tests {
         let (ctx, ctl) = Ctx::new(log.clone());
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
         let fake = Fake { seen: seen.clone(), panic_on_capture: false };
-        let h = std::thread::spawn(move || run_on(fake, opts(), ctx, cmd_rx, false));
+        let h = std::thread::spawn(move || run_on(fake, opts(), ctx, cmd_rx));
         assert!(log.wait_for("ready", 1));
         seen.gatt(GattEvent::SubscribersChanged(1));
         cmd_tx.send(Command::StartForwarding).unwrap();
@@ -738,7 +796,7 @@ mod tests {
         let (ctx, ctl) = Ctx::new(log.clone());
         let (cmd_tx, cmd_rx) = std::sync::mpsc::channel();
         let fake = Fake { seen: seen.clone(), panic_on_capture: false };
-        let h = std::thread::spawn(move || run_on(fake, opts(), ctx, cmd_rx, false));
+        let h = std::thread::spawn(move || run_on(fake, opts(), ctx, cmd_rx));
         assert!(log.wait_for("ready", 1));
         seen.gatt(GattEvent::SubscribersChanged(1));
         cmd_tx.send(Command::StartForwarding).unwrap();

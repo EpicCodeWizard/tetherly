@@ -172,10 +172,6 @@ pub struct RunArgs {
     #[arg(long)]
     pub no_tuning: bool,
 
-    /// Input path: auto (wired native while the cable is up, else Bluetooth), bluetooth or wired.
-    #[arg(long, value_enum)]
-    pub transport: Option<crate::config::Transport>,
-
     /// Run under a supervisor: print `ready` once advertising, stop on Ctrl+C,
     /// Ctrl+Break or stdin close, and skip the live status line.
     #[arg(long)]

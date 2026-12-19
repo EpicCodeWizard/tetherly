@@ -4,6 +4,7 @@ pub mod coalesce;
 pub mod encoder;
 pub mod events;
 pub mod keymap;
+pub mod shortcuts;
 pub use bluetooth::hid::{report_map, usage};
 
 pub use coalesce::Coalescer;

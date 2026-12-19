@@ -24,16 +24,22 @@ impl MouseButton {
     }
 }
 
-/// Windows VK plus the scancode's extended flag (left vs right Ctrl/Alt, Numpad Enter vs Enter).
+/// Windows VK, the set 1 make code and its E0 flag. The scan code picks the physical key (the
+/// phone applies its own layout); 0 means unknown, and the VK decides.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct KeyId {
     pub vk: u16,
     pub extended: bool,
+    pub scan: u8,
 }
 
 impl KeyId {
     pub const fn new(vk: u16, extended: bool) -> Self {
-        Self { vk, extended }
+        Self { vk, extended, scan: 0 }
+    }
+
+    pub const fn with_scan(vk: u16, scan: u8, extended: bool) -> Self {
+        Self { vk, extended, scan }
     }
 }
 

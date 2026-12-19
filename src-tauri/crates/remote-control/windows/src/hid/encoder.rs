@@ -3,6 +3,7 @@
 
 use super::events::{InputEvent, MouseButton};
 use super::keymap::{map_key, KeyMapping};
+use super::shortcuts::{self, Rule};
 use super::report_map::{CONSUMER_REPORT_LEN, KEYBOARD_REPORT_LEN, MOUSE_REPORT_LEN};
 use super::usage::{KEY_ERROR_ROLLOVER, REPORT_ID_CONSUMER, REPORT_ID_KEYBOARD, REPORT_ID_MOUSE};
 
@@ -10,11 +11,25 @@ pub use bluetooth::hid::EncodedReport;
 
 const KEY_SLOTS: usize = 6;
 
+/// A held key: the usage the PC pressed, the one sent for it and how it changes the modifiers.
+#[derive(Debug, Clone, Copy)]
+struct Held {
+    pressed: u8,
+    /// What it stands for on the phone.
+    want: u8,
+    /// `want`, or 0 while another held key sends that usage.
+    sent: u8,
+    rule: Rule,
+}
+
 #[derive(Debug)]
 pub struct Encoder {
+    /// The PC's modifiers as pressed.
     modifiers: u8,
     /// In press order, no duplicates.
-    held_keys: Vec<u8>,
+    held_keys: Vec<Held>,
+    /// Windows shortcuts as iOS expects them ([`shortcuts`]).
+    ios_shortcuts: bool,
     buttons: u8,
     /// 0 = released.
     consumer: u16,
@@ -29,19 +44,32 @@ impl Encoder {
             buttons: 0,
             consumer: 0,
             consumer_enabled,
+            ios_shortcuts: false,
         }
+    }
+
+    /// Ctrl+C as Cmd+C, Ctrl+Left as Option+Left, Home as Cmd+Left and so on ([`shortcuts`]).
+    /// Takes effect from the next key press; held keys keep what they were sent as.
+    pub fn set_ios_shortcuts(&mut self, on: bool) {
+        self.ios_shortcuts = on;
+    }
+
+    /// The modifier byte that goes out: the PC's, changed by the most recent held key's rule.
+    pub fn sent_modifiers(&self) -> u8 {
+        let rule = self.held_keys.last().map_or(Rule::Pass, |h| h.rule);
+        shortcuts::apply(rule, self.modifiers)
     }
 
     pub fn keyboard_report(&self) -> EncodedReport {
         let mut payload = vec![0u8; KEYBOARD_REPORT_LEN];
-        payload[0] = self.modifiers;
+        payload[0] = self.sent_modifiers();
         if self.held_keys.len() > KEY_SLOTS {
             // rollover overflow
             for slot in payload.iter_mut().skip(2) {
                 *slot = KEY_ERROR_ROLLOVER;
             }
         } else {
-            for (i, &k) in self.held_keys.iter().enumerate() {
+            for (i, k) in self.held_keys.iter().map(|h| h.sent).filter(|&k| k != 0).enumerate() {
                 payload[2 + i] = k;
             }
         }
@@ -101,16 +129,26 @@ impl Encoder {
 
     /// False on auto-repeat of a held key: re-sending would double-type on the host.
     fn press_key(&mut self, usage: u8) -> bool {
-        if self.held_keys.contains(&usage) {
+        if self.held_keys.iter().any(|h| h.pressed == usage) {
             return false;
         }
-        self.held_keys.push(usage);
+        let (sent, rule) = if self.ios_shortcuts { shortcuts::translate(usage, self.modifiers) } else { (usage, Rule::Pass) };
+        // two keys sent as one usage (Home and Left): the first one holds it
+        let taken = self.held_keys.iter().any(|h| h.sent == sent);
+        self.held_keys.push(Held { pressed: usage, want: sent, sent: if taken { 0 } else { sent }, rule });
         true
     }
 
+    /// By the usage pressed, so a key releases what its press sent.
     fn release_key(&mut self, usage: u8) -> bool {
-        if let Some(pos) = self.held_keys.iter().position(|&k| k == usage) {
-            self.held_keys.remove(pos);
+        if let Some(pos) = self.held_keys.iter().position(|h| h.pressed == usage) {
+            let gone = self.held_keys.remove(pos);
+            // the other key on the same usage is still down: it sends it now
+            if gone.sent != 0 {
+                if let Some(h) = self.held_keys.iter_mut().find(|h| h.sent == 0 && h.want == gone.want) {
+                    h.sent = gone.want;
+                }
+            }
             true
         } else {
             false

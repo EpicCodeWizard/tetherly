@@ -106,17 +106,6 @@ impl std::str::FromStr for Mode {
 }
 
 /// Persisted configuration (`%APPDATA%\blehid\config.toml`).
-/// Which path carries the input. Auto: wired native while the phone is on the cable and its
-/// developer HID service answers, Bluetooth otherwise.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum, Default)]
-#[serde(rename_all = "lowercase")]
-pub enum Transport {
-    #[default]
-    Auto,
-    Bluetooth,
-    Wired,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Config {
     pub device_name: String,
@@ -146,6 +135,10 @@ pub struct Config {
     /// Send left Shift as Caps Lock (the iPad Globe key once Caps Lock is mapped to Globe).
     #[serde(default)]
     pub shift_as_fn: bool,
+    /// Windows shortcuts as iOS expects them: Ctrl+C as Cmd+C, Ctrl+Left as Option+Left, Home as
+    /// Cmd+Left (`hid::shortcuts`). Off (the default) sends every key and modifier as pressed.
+    #[serde(default)]
+    pub ios_shortcuts: bool,
     /// Raw wheel delta per vertical unit; higher = less sensitive.
     #[serde(default = "default_scroll_step")]
     pub scroll_step: i32,
@@ -181,18 +174,6 @@ pub struct Config {
     /// HIGH priority class, throttling off, boosted input and Bluetooth threads.
     #[serde(default = "default_true")]
     pub tuning: bool,
-    #[serde(default)]
-    pub transport: Transport,
-    /// Wired: panel widths per 1200 mouse counts.
-    #[serde(default = "default_wired_pointer_speed")]
-    pub wired_pointer_speed: f32,
-    /// Wired: hold the screen-sharing stream that makes iOS accept the HID events.
-    #[serde(default = "default_true")]
-    pub wired_media_gate: bool,
-}
-
-fn default_wired_pointer_speed() -> f32 {
-    1.0
 }
 
 fn default_true() -> bool {
@@ -246,6 +227,7 @@ impl Default for Config {
             auto_start: false,
             maintain_link: false,
             shift_as_fn: false,
+            ios_shortcuts: false,
             scroll_step: default_scroll_step(),
             pan_step: default_pan_step(),
             sidescroll_units: default_sidescroll_units(),
@@ -258,9 +240,6 @@ impl Default for Config {
             fast_link: true,
             notify_credits: default_notify_credits(),
             tuning: true,
-            transport: Transport::Auto,
-            wired_pointer_speed: default_wired_pointer_speed(),
-            wired_media_gate: true,
         }
     }
 }
@@ -270,6 +249,7 @@ impl Config {
     pub fn gatt(&self) -> bluetooth::hid::GattConfig {
         bluetooth::hid::GattConfig {
             consumer: self.consumer,
+            mouse: self.mouse,
             hires_scroll: self.hires_scroll != HiresScroll::Off,
             initial_resolution: initial_resolution(self.hires_scroll),
             vid: self.vid,
@@ -279,6 +259,11 @@ impl Config {
             fast_link: self.fast_link,
             tuning: self.tuning,
         }
+    }
+
+    /// The HID report map this config serves.
+    pub fn report_map(&self) -> Vec<u8> {
+        bluetooth::hid::report_map::build_for(self.consumer, self.hires_scroll != HiresScroll::Off, self.mouse)
     }
 
     pub fn path() -> Option<PathBuf> {
@@ -302,7 +287,10 @@ impl Config {
         }
     }
 
+    /// Writes the file. `ios_shortcuts` also applies at once to a running forwarding loop in this
+    /// process ([`ios_shortcuts_live`]).
     pub fn save(&self) -> Result<()> {
+        set_ios_shortcuts_live(self.ios_shortcuts);
         let Some(path) = Self::path() else {
             return Err(BleHidError::Config("no config directory available".into()));
         };
@@ -316,10 +304,22 @@ impl Config {
     }
 }
 
+static IOS_SHORTCUTS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The `ios_shortcuts` setting as the forwarding loop reads it for every key: set from the
+/// config when the loop starts and by every [`Config::save`], so a change needs no restart.
+pub fn ios_shortcuts_live() -> bool {
+    IOS_SHORTCUTS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_ios_shortcuts_live(on: bool) {
+    IOS_SHORTCUTS.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 fn default_device_name() -> String {
     let host = std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "MyLaptop".to_string());
+        .unwrap_or_else(|_| "WindowsPC".to_string());
     format!("{host} (blehid)")
 }
 

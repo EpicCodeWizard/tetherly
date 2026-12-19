@@ -41,6 +41,18 @@ pub fn hot_thread(on: bool) -> Option<thread::HotGuard> {
     })
 }
 
+/// The hook and signal relay threads: TIME_CRITICAL (they only wake for input), EcoQoS off, no
+/// MMCSS, any CPU. At HIGHEST the hook still went uncalled in a live run with the mirror open
+/// (2026-12-14: keys passed it and it was reinstalled every second). Under MMCSS
+/// "Games" on the General CPU set (shared with the mirror's presenter and audio and the camera
+/// decoder) the hook thread went unscheduled past `LowLevelHooksTimeout` while the mirror ran,
+/// and Windows passed keys on and then dropped the hooks.
+pub fn input_thread() -> thread::HotGuard {
+    let g = thread::hot(&thread::HotThread::spinning().fallback_priority(Some(thread::THREAD_PRIORITY_TIME_CRITICAL)));
+    tracing::debug!("{} thread: {}", std::thread::current().name().unwrap_or("?"), g.report());
+    g
+}
+
 /// The CPU set IDs the calling thread is restricted to (empty: none), sorted.
 pub fn selected_cpu_sets() -> Vec<u32> {
     use windows::Win32::System::Threading::{GetCurrentThread, GetThreadSelectedCpuSets};
