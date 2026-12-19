@@ -1,0 +1,45 @@
+diff -ru a/baseclasses/transip.h b/baseclasses/transip.h
+--- a/baseclasses/transip.h
++++ b/baseclasses/transip.h
+@@ -211,7 +211,7 @@
+ 
+ protected:
+ 
+-    __out_opt IMediaSample * CTransInPlaceFilter::Copy(IMediaSample *pSource);
++    __out_opt IMediaSample * Copy(IMediaSample *pSource);
+ 
+ #ifdef PERF
+     int m_idTransInPlace;                 // performance measuring id
+diff -ru a/baseclasses/videoctl.cpp b/baseclasses/videoctl.cpp
+--- a/baseclasses/videoctl.cpp
++++ b/baseclasses/videoctl.cpp
+@@ -18,7 +18,7 @@
+ LPTSTR WINAPI StringFromResource(__out_ecount(STR_MAX_LENGTH) LPTSTR pBuffer, int iResourceID)
+ {
+     if (LoadString(g_hInst,iResourceID,pBuffer,STR_MAX_LENGTH) == 0) {
+-        return TEXT("");
++        pBuffer[0] = 0;
+     }
+     return pBuffer;
+ }
+@@ -27,7 +27,7 @@
+ LPSTR WINAPI StringFromResource(__out_ecount(STR_MAX_LENGTH) LPSTR pBuffer, int iResourceID)
+ {
+     if (LoadStringA(g_hInst,iResourceID,pBuffer,STR_MAX_LENGTH) == 0) {
+-        return "";
++        pBuffer[0] = 0;
+     }
+     return pBuffer;
+ }
+diff -ru a/baseclasses/videoctl.h b/baseclasses/videoctl.h
+--- a/baseclasses/videoctl.h
++++ b/baseclasses/videoctl.h
+@@ -51,7 +51,7 @@
+         CUnknown(pName,pUnk),
+         m_pDirectDraw(NULL) { };
+ 
+-    virtual CAggDirectDraw::~CAggDirectDraw() { };
++    virtual ~CAggDirectDraw() { };
+ 
+     // Set the object we should be aggregating
+     void SetDirectDraw(__inout LPDIRECTDRAW pDirectDraw) {

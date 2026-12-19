@@ -1,0 +1,42 @@
+diff -ru a/srp/src/client.rs b/srp/src/client.rs
+--- a/srp/src/client.rs
++++ b/srp/src/client.rs
+@@ -341,7 +341,7 @@
+ 
+     /// Verify server reply to verification data and return shared session key.
+     pub fn verify_server(&self, reply: &[u8]) -> Result<&[u8], AuthError> {
+-        if self.m2.ct_eq(reply).unwrap_u8() == 1 {
++        if self.m2.as_slice().ct_eq(reply).unwrap_u8() == 1 {
+             Ok(self.session_key.as_slice())
+         } else {
+             Err(AuthError::BadRecordMac { peer: "server" })
+@@ -374,7 +374,7 @@
+ 
+     /// Verify server reply to verification data.
+     pub fn verify_server(&self, reply: &[u8]) -> Result<(), AuthError> {
+-        if self.m2.ct_eq(reply).unwrap_u8() == 1 {
++        if self.m2.as_slice().ct_eq(reply).unwrap_u8() == 1 {
+             Ok(())
+         } else {
+             Err(AuthError::BadRecordMac { peer: "server" })
+diff -ru a/srp/src/server.rs b/srp/src/server.rs
+--- a/srp/src/server.rs
++++ b/srp/src/server.rs
+@@ -292,7 +292,7 @@
+ 
+     /// Process user proof of having the same shared secret and return shared session key.
+     pub fn verify_client(&self, reply: &[u8]) -> Result<&[u8], AuthError> {
+-        if self.m1.ct_eq(reply).unwrap_u8() == 1 {
++        if self.m1.as_slice().ct_eq(reply).unwrap_u8() == 1 {
+             Ok(self.session_key.as_slice())
+         } else {
+             Err(AuthError::BadRecordMac { peer: "client" })
+@@ -325,7 +325,7 @@
+ 
+     /// Process user proof of having the same shared secret.
+     pub fn verify_client(&self, reply: &[u8]) -> Result<(), AuthError> {
+-        if self.m1.ct_eq(reply).unwrap_u8() == 1 {
++        if self.m1.as_slice().ct_eq(reply).unwrap_u8() == 1 {
+             Ok(())
+         } else {
+             Err(AuthError::BadRecordMac { peer: "client" })

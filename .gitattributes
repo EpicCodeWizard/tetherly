@@ -1,0 +1,4 @@
+# shell scripts and patches must keep LF, or bash and patch fail on Windows checkouts
+*.sh text eol=lf
+*.patch text eol=lf
+scripts/opus-files.txt text eol=lf

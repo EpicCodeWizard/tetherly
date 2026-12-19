@@ -1,0 +1,411 @@
+diff -ru -x LICENSE a/plume_core/Cargo.toml b/plume_core/Cargo.toml
+--- a/plume_core/Cargo.toml
++++ b/plume_core/Cargo.toml
+@@ -1,28 +1,35 @@
++# Vendored copy of Impactor v2.7.2 (rev b13d99559febd63e3710dfdd0ef8cdd78d10ae13)
++# crates/plume_core, MPL-2.0 (see LICENSE for the workspace's MIT text).
++# Build-time only: nothing here ships as source. The workspace dependencies of the original
++# manifest are written out. Tetherly changes (search "TETHERLY"):
++#   auth/anisette_data.rs   swappable anisette source, client-info and X-Xcode-Version overrides
++#   auth/account/*          voice 2FA, errors instead of panics for missing 2FA fields
++#   lib.rs                  Error::AnisetteSource
+ [package]
+ name = "plume_core"
+-description = "Core library for Impactor tools."
+-edition.workspace = true
+-version.workspace = true
+-authors.workspace = true
++description = "Core library for Impactor tools (Tetherly vendored copy)."
++edition = "2024"
++version = "2.7.2"
++authors = ["C <claration@riseup.net>"]
+ license = "MPL-2.0"
+-repository.workspace = true
++repository = "https://github.com/claration/Impactor"
+ 
+ [dependencies]
+-tokio.workspace = true
+-plist.workspace = true
+-uuid.workspace = true
+-thiserror.workspace = true
+-log.workspace = true
+-serde.workspace = true
+-serde_json.workspace = true
+-rustls.workspace = true
+-goblin.workspace = true
+-regex.workspace = true
+-reqwest.workspace = true
+-base64.workspace = true
+-hex.workspace = true
+-rand.workspace = true
+-sha2.workspace = true
++tokio = { version = "1.43", features = ["rt-multi-thread"] }
++plist = "1.8"
++uuid = { version = "1.3", features = ["v4", "fast-rng", "macro-diagnostics"] }
++thiserror = "2.0"
++log = "0.4"
++serde = { version = "1", features = ["derive"] }
++serde_json = { version = "1" }
++rustls = { version = "0.23", default-features = false, features = ["std", "tls12", "ring"] }
++goblin = "0.9"
++regex = "1.11"
++reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls", "gzip", "system-proxy"] }
++base64 = "0.22"
++hex = "0.4"
++rand = "0.8"
++sha2 = "0.11"
+ # Cryptography
+ aes = "0.9"
+ aes-gcm = "0.11.0-rc.3"
+@@ -35,25 +42,15 @@
+ pem = "3.0"
+ pem-rfc7468 = "0.7"
+ rcgen = "0.12"
+-sha1 = "0.10"             # p12
+-p12-keystore = "0.2"      # p12 crate only supports legacy PKCS#12
+-# Forks
++sha1 = "0.10"
++p12-keystore = "0.2"
+ apple-codesign = { version = "0.29.0", default-features = false }
+-omnisette = { path = "../../3rdparty/omnisette", features = [
+-    "remote-anisette-v3",
+-] }
++omnisette = { git = "https://github.com/claration/Impactor", rev = "b13d99559febd63e3710dfdd0ef8cdd78d10ae13", features = ["remote-anisette-v3"] }
+ srp = "0.7.0-rc.1"
+ 
+-# There is a bug in rustls-platform-verifier that causes an invalid certificate error with apple's root cert.
+-# It has been fixed already but I am waiting for a new release before I can update the dependency.
+-# Using native-tls avoids the issue.
++# Impactor uses native-tls on Windows: rustls-platform-verifier rejects Apple's root certificate.
+ [target.'cfg(windows)'.dependencies]
+-reqwest = { version = "0.13", features = [
+-    "json",
+-    "gzip",
+-    "native-tls",
+-    "system-proxy",
+-] }
++reqwest = { version = "0.13", features = ["json", "gzip", "native-tls", "system-proxy"] }
+ 
+ [features]
+ default = []
+diff -ru -x LICENSE a/plume_core/src/auth/account/login.rs b/plume_core/src/auth/account/login.rs
+--- a/plume_core/src/auth/account/login.rs
++++ b/plume_core/src/auth/account/login.rs
+@@ -100,6 +100,9 @@
+                         TwoFactorAction::SendSms(id) => {
+                             response = _self.send_sms_2fa_to_devices(id).await?
+                         }
++                        TwoFactorAction::SendVoice(id) => {
++                            response = _self.send_voice_2fa_to_phone(id).await?
++                        }
+                     }
+                 }
+                 LoginState::NeedsSMS2FA => {
+@@ -113,7 +116,7 @@
+                 }
+                 LoginState::NeedsSMS2FAVerification(body) => {
+                     let request = TwoFactorRequest {
+-                        method: TwoFactorMethod::Sms,
++                        method: if body.mode == "voice" { TwoFactorMethod::Voice } else { TwoFactorMethod::Sms },
+                         trusted_phone_numbers: trusted_phone_numbers.clone(),
+                     };
+                     match tfa_closure(request).map_err(|e| {
+@@ -122,6 +125,9 @@
+                         TwoFactorAction::SubmitCode(code) => {
+                             response = _self.verify_sms_2fa(code, body).await?
+                         }
++                        TwoFactorAction::SendVoice(id) => {
++                            response = _self.send_voice_2fa_to_phone(id).await?
++                        }
+                         TwoFactorAction::SendSms(id) => {
+                             response = _self.send_sms_2fa_to_devices(id).await?
+                         }
+diff -ru -x LICENSE a/plume_core/src/auth/account/two_factor_auth.rs b/plume_core/src/auth/account/two_factor_auth.rs
+--- a/plume_core/src/auth/account/two_factor_auth.rs
++++ b/plume_core/src/auth/account/two_factor_auth.rs
+@@ -58,6 +58,36 @@
+         return Ok(LoginState::NeedsSMS2FAVerification(body));
+     }
+ 
++    /// TETHERLY: like `send_sms_2fa_to_devices`, with mode "voice" (Apple calls the number).
++    pub async fn send_voice_2fa_to_phone(&self, phone_id: u32) -> Result<LoginState, Error> {
++        let headers = self.build_2fa_headers(true).await;
++
++        let body = VerifyBody {
++            phone_number: PhoneNumber { id: phone_id },
++            mode: "voice".to_string(),
++            security_code: None,
++        };
++
++        let res = self
++            .client
++            .put("https://gsa.apple.com/auth/verify/phone")
++            .headers(headers)
++            .json(&body)
++            .send()
++            .await?;
++
++        let status_code = res.status();
++
++        if !status_code.is_success() {
++            return Err(Error::AuthSrpWithMessage(
++                status_code.as_u16() as i64,
++                "Failed to request the voice 2FA call".to_string(),
++            ));
++        }
++
++        Ok(LoginState::NeedsSMS2FAVerification(body))
++    }
++
+     pub async fn get_auth_extras(&self) -> Result<AuthenticationExtras, Error> {
+         let headers = self.build_2fa_headers(true);
+ 
+diff -ru -x LICENSE a/plume_core/src/auth/anisette_data.rs b/plume_core/src/auth/anisette_data.rs
+--- a/plume_core/src/auth/anisette_data.rs
++++ b/plume_core/src/auth/anisette_data.rs
+@@ -1,10 +1,45 @@
+ use std::collections::HashMap;
++use std::future::Future;
++use std::pin::Pin;
++use std::sync::{Arc, RwLock};
+ use std::time::SystemTime;
+ 
+ use omnisette::{AnisetteConfiguration, AnisetteHeaders};
+ 
+ use crate::Error;
+ 
++// TETHERLY: a way to swap the anisette source and the two header overrides without a rebuild.
++// The host sets them from its config file before it signs in. Defaults keep Impactor's behaviour.
++
++/// Where anisette headers come from. The host's implementation walks its server list.
++pub trait AnisetteSource: Send + Sync {
++    fn fetch(&self) -> Pin<Box<dyn Future<Output = Result<HashMap<String, String>, String>> + Send>>;
++}
++
++/// Replacements for headers Impactor hard-codes.
++#[derive(Clone, Debug, Default)]
++pub struct HeaderOverrides {
++    /// Whole `X-Mme-Client-Info` value used for every call (None: Impactor's rewrite).
++    pub client_info: Option<String>,
++    /// `X-Xcode-Version` (None: `11.2 (11B41)`).
++    pub xcode_version: Option<String>,
++}
++
++static SOURCE: RwLock<Option<Arc<dyn AnisetteSource>>> = RwLock::new(None);
++static OVERRIDES: RwLock<Option<HeaderOverrides>> = RwLock::new(None);
++
++pub fn set_anisette_source(source: Option<Arc<dyn AnisetteSource>>) {
++    *SOURCE.write().unwrap_or_else(|e| e.into_inner()) = source;
++}
++
++pub fn set_header_overrides(overrides: Option<HeaderOverrides>) {
++    *OVERRIDES.write().unwrap_or_else(|e| e.into_inner()) = overrides;
++}
++
++fn overrides() -> HeaderOverrides {
++    OVERRIDES.read().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
++}
++
+ #[derive(Debug, Clone)]
+ pub struct AnisetteData {
+     pub base_headers: HashMap<String, String>,
+@@ -14,8 +49,13 @@
+ 
+ impl AnisetteData {
+     pub async fn new(config: AnisetteConfiguration) -> Result<Self, Error> {
+-        let mut b = AnisetteHeaders::get_anisette_headers_provider(config.clone())?;
+-        let base_headers = b.provider.get_authentication_headers().await?;
++        let source = SOURCE.read().unwrap_or_else(|e| e.into_inner()).clone();
++        let base_headers = if let Some(source) = source {
++            source.fetch().await.map_err(Error::AnisetteSource)?
++        } else {
++            let mut b = AnisetteHeaders::get_anisette_headers_provider(config.clone())?;
++            b.provider.get_authentication_headers().await?
++        };
+ 
+         Ok(AnisetteData {
+             base_headers,
+@@ -48,24 +88,31 @@
+             panic!("Invalid data!")
+         }
+ 
++        let ov = overrides();
+         let mut headers = self.base_headers.clone();
+         let old_client_info = headers.remove("X-Mme-Client-Info");
+ 
+         if client_info {
+-            let client_info = match old_client_info {
+-                Some(v) => {
+-                    let temp = v.as_str();
+-
+-                    temp.replace(
+-                        temp.split('<').nth(3).unwrap().split('>').nth(0).unwrap(),
+-                        "com.apple.AuthKit/1 (com.apple.akd/1.0)",
+-                    )
+-                }
+-                None => {
+-                    return headers;
++            let client_info = if let Some(info) = &ov.client_info {
++                // TETHERLY: a configured client info replaces the header on every call.
++                info.clone()
++            } else {
++                match old_client_info {
++                    Some(v) => {
++                        let temp = v.as_str();
++
++                        // TETHERLY: no unwrap on a client info that has fewer than three segments
++                        match temp.split('<').nth(3).and_then(|s| s.split('>').next()) {
++                            Some(part) => temp.replace(part, "com.apple.AuthKit/1 (com.apple.akd/1.0)"),
++                            None => temp.to_owned(),
++                        }
++                    }
++                    None => {
++                        return headers;
++                    }
+                 }
+             };
+-            headers.insert("X-Mme-Client-Info".to_owned(), client_info.to_owned());
++            headers.insert("X-Mme-Client-Info".to_owned(), client_info);
+         }
+ 
+         if app_info {
+@@ -73,7 +120,10 @@
+                 "X-Apple-App-Info".to_owned(),
+                 "com.apple.gs.xcode.auth".to_owned(),
+             );
+-            headers.insert("X-Xcode-Version".to_owned(), "11.2 (11B41)".to_owned());
++            headers.insert(
++                "X-Xcode-Version".to_owned(),
++                ov.xcode_version.unwrap_or_else(|| "11.2 (11B41)".to_owned()),
++            );
+         }
+ 
+         if cpd {
+diff -ru -x LICENSE a/plume_core/src/auth/mod.rs b/plume_core/src/auth/mod.rs
+--- a/plume_core/src/auth/mod.rs
++++ b/plume_core/src/auth/mod.rs
+@@ -154,6 +154,8 @@
+     Device,
+     /// Code sent over SMS to a trusted phone number
+     Sms,
++    /// TETHERLY: code read out by a voice call to a trusted phone number
++    Voice,
+ }
+ 
+ /// Context passed to the 2FA callback so the caller can render the right prompt
+@@ -171,6 +173,8 @@
+     SubmitCode(String),
+     /// Request a fresh code be sent via SMS to the trusted phone number with this id
+     SendSms(u32),
++    /// TETHERLY: request a voice call with the code to the trusted phone number with this id
++    SendVoice(u32),
+ }
+ 
+ #[derive(Deserialize)]
+diff -ru -x LICENSE a/plume_core/src/lib.rs b/plume_core/src/lib.rs
+--- a/plume_core/src/lib.rs
++++ b/plume_core/src/lib.rs
+@@ -6,7 +6,7 @@
+ 
+ pub use omnisette::AnisetteConfiguration;
+ 
+-pub use utils::{CertificateIdentity, MachO, MachOExt, MobileProvision};
++pub use utils::{set_key_store, CertificateIdentity, KeyStore, MachO, MachOExt, MobileProvision};
+ 
+ use thiserror::Error as ThisError;
+ #[derive(Debug, ThisError)]
+@@ -61,6 +61,9 @@
+     Reqwest(#[from] reqwest::Error),
+     #[error("Anisette error: {0}")]
+     Anisette(#[from] omnisette::AnisetteError),
++    /// TETHERLY: every server in the configured list failed.
++    #[error("Anisette source error: {0}")]
++    AnisetteSource(String),
+     #[error("Serde JSON error: {0}")]
+     SerdeJson(#[from] serde_json::Error),
+     #[error("RSA error: {0}")]
+diff -ru -x LICENSE a/plume_core/src/utils/certificate.rs b/plume_core/src/utils/certificate.rs
+--- a/plume_core/src/utils/certificate.rs
++++ b/plume_core/src/utils/certificate.rs
+@@ -20,6 +20,23 @@
+     developer::{DeveloperSession, qh::certs::Cert},
+ };
+ 
++// TETHERLY: where the signing key is kept. Impactor writes `keys/<team>/key.pem` in plain text;
++// the host sets a store that encrypts it (DPAPI) and migrates an old key.pem.
++pub trait KeyStore: Send + Sync {
++    fn load(&self, team_id: &str) -> Option<String>;
++    fn save(&self, team_id: &str, pem: &str) -> std::io::Result<()>;
++}
++
++static KEY_STORE: std::sync::RwLock<Option<std::sync::Arc<dyn KeyStore>>> = std::sync::RwLock::new(None);
++
++pub fn set_key_store(store: Option<std::sync::Arc<dyn KeyStore>>) {
++    *KEY_STORE.write().unwrap_or_else(|e| e.into_inner()) = store;
++}
++
++fn key_store() -> Option<std::sync::Arc<dyn KeyStore>> {
++    KEY_STORE.read().unwrap_or_else(|e| e.into_inner()).clone()
++}
++
+ pub(crate) const MACHINE_NAME: &str = "AltStore";
+ 
+ pub struct CertificateIdentity {
+@@ -64,6 +81,17 @@
+         let machine_name = machine_name.unwrap_or_else(|| MACHINE_NAME.to_string());
+ 
+         let key_path = Self::key_dir(config_path, &team_id)?.join("key.pem");
++        let store = key_store();
++        let stored_key: Option<String> = match &store {
++            Some(st) => st.load(team_id),
++            None => fs::read_to_string(&key_path).ok(),
++        };
++        let write_key = |pem: &str| -> Result<(), Error> {
++            match &store {
++                Some(st) => st.save(team_id, pem).map_err(Error::Io),
++                None => fs::write(&key_path, pem).map_err(Error::Io),
++            }
++        };
+ 
+         let mut identity = Self {
+             cert: None,
+@@ -81,8 +109,7 @@
+ 
+         // Only the key will be written to disk, certificate can just be gotten via the request
+         // request we've made, by trying to match our public key with the requests public key
+-        let key_pair: [Vec<u8>; 2] = if key_path.exists() {
+-            let key_string = fs::read_to_string(&key_path)?;
++        let key_pair: [Vec<u8>; 2] = if let Some(key_string) = stored_key {
+             let priv_key = RsaPrivateKey::from_pkcs8_pem(&key_string)?;
+ 
+             if let Some(certificate) = identity
+@@ -123,7 +150,7 @@
+                 .unwrap();
+                 let key_pem = priv_key.to_pkcs8_pem(Default::default())?.to_string();
+ 
+-                fs::write(&key_path, &key_pem)?;
++                write_key(&key_pem)?;
+                 identity.new = true;
+                 [cert_pem.into_bytes(), key_pem.into_bytes()]
+             }
+@@ -147,7 +174,7 @@
+             .unwrap();
+             let key_pem = priv_key.to_pkcs8_pem(Default::default())?.to_string();
+ 
+-            fs::write(&key_path, &key_pem)?;
++            write_key(&key_pem)?;
+             identity.new = true;
+             [cert_pem.into_bytes(), key_pem.into_bytes()]
+         };
+diff -ru -x LICENSE a/plume_core/src/utils/mod.rs b/plume_core/src/utils/mod.rs
+--- a/plume_core/src/utils/mod.rs
++++ b/plume_core/src/utils/mod.rs
+@@ -5,7 +5,7 @@
+ mod macho;
+ mod provision;
+ 
+-pub use certificate::CertificateIdentity;
++pub use certificate::{set_key_store, CertificateIdentity, KeyStore};
+ #[cfg(feature = "tweaks")]
+ pub use macho::{MachO, MachOExt};
+ pub use provision::MobileProvision;
