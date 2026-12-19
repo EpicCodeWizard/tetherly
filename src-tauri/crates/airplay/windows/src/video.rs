@@ -105,15 +105,52 @@ impl Drop for Pipe {
     }
 }
 
-impl Pipe {
-    fn new(codec: Codec, v: &VideoOptions, log: &LogFn) -> Result<Pipe, String> {
+/// The codec-independent half of a [`Pipe`]: the presenter's device, window and swap chain
+/// (about 100 to 300 ms), built while the phone is still connecting.
+struct Prepared {
+    back: PresenterBack,
+    gpu: Arc<GpuShared>,
+    trace: Arc<TraceRing>,
+    /// The adapter the presenter is on.
+    luid: (u32, i32),
+    scope: ThreadScope,
+}
+
+fn luid_of(g: &GpuShared) -> (u32, i32) {
+    let l = g.luid();
+    (l.LowPart, l.HighPart)
+}
+
+impl Prepared {
+    fn new(v: &VideoOptions) -> Result<Prepared, String> {
         decoder_available()?;
         let o = mirror_options(v);
-        let trace: Arc<TraceRing> = Arc::from(TraceRing::boxed());
         let scope = gpu::thread_scope();
-        let mut front = Decoder::with_codec(&o, codec_of(codec))?;
+        let trace: Arc<TraceRing> = Arc::from(TraceRing::boxed());
+        let gpu = GpuShared::create(o.gpu_ordinal)?;
+        let back = PresenterBack::new(&o, gpu.clone(), trace.clone())?;
+        Ok(Prepared { back, luid: luid_of(&gpu), gpu, trace, scope })
+    }
+}
+
+impl Pipe {
+    fn new(codec: Codec, v: &VideoOptions, log: &LogFn, prepared: Option<Prepared>) -> Result<Pipe, String> {
+        decoder_available()?;
+        let o = mirror_options(v);
+        let (trace, scope, mut front, early) = match prepared {
+            Some(p) => {
+                let front = Decoder::with_codec_shared(&o, codec_of(codec), p.gpu.clone())?;
+                // the decoder opened its device on another adapter: a presenter there instead
+                let early = (luid_of(&p.gpu) == p.luid).then_some(p.back);
+                (p.trace, p.scope, front, early)
+            }
+            None => (Arc::from(TraceRing::boxed()), gpu::thread_scope(), Decoder::with_codec(&o, codec_of(codec))?, None),
+        };
         let gpu = front.shared().clone();
-        let mut back = PresenterBack::new(&o, gpu.clone(), trace.clone())?;
+        let mut back = match early {
+            Some(b) => b,
+            None => PresenterBack::new(&o, gpu.clone(), trace.clone())?,
+        };
         let (dv, cx) = back.device();
         front.attach_d3d(dv, cx)?;
         if !front.uses_d3d11() {
@@ -215,6 +252,8 @@ pub struct GpuVideo {
     blanked: bool,
     /// The phone's parameter sets, to restore after a blank if a keyframe comes without them.
     params: Vec<u8>,
+    /// Built ahead by [`VideoSink::prepare`], taken by the first pipe.
+    prepared: Option<Prepared>,
     _hot: Option<HotGuard>,
 }
 
@@ -222,7 +261,7 @@ impl GpuVideo {
     /// Call on the thread that will feed it.
     pub fn new(opts: VideoOptions, log: LogFn) -> GpuVideo {
         let hot = opts.hot_thread.then(|| tetherly_windows::thread::hot(&HotThread::pro_audio().role(Role::MirrorIngest)));
-        GpuVideo { opts, log, pipe: None, failed: None, blanked: false, params: Vec::new(), _hot: hot }
+        GpuVideo { opts, log, pipe: None, failed: None, blanked: false, params: Vec::new(), prepared: None, _hot: hot }
     }
 
     pub fn presented(&self) -> u64 {
@@ -256,6 +295,18 @@ impl GpuVideo {
 }
 
 impl VideoSink for GpuVideo {
+    /// The presenter and its window come up now, before the codec packet, so the first picture
+    /// does not wait for them. A failure here is retried at the codec packet.
+    fn prepare(&mut self) {
+        if self.pipe.is_some() || self.prepared.is_some() || self.failed.is_some() {
+            return;
+        }
+        match Prepared::new(&self.opts) {
+            Ok(p) => self.prepared = Some(p),
+            Err(e) => (self.log)(&format!("video: presenter not ready ahead of the stream: {e}")),
+        }
+    }
+
     fn codec(&mut self, cfg: &CodecConfig, fmt: StreamFormat) -> Result<(), String> {
         if self.pipe.as_ref().is_some_and(|p| p.codec != cfg.codec) {
             (self.log)(&format!("the phone switched to {}; restarting the decoder", cfg.codec.name()));
@@ -265,7 +316,7 @@ impl VideoSink for GpuVideo {
             if let Some(e) = &self.failed {
                 return Err(e.clone());
             }
-            match Pipe::new(cfg.codec, &self.opts, &self.log) {
+            match Pipe::new(cfg.codec, &self.opts, &self.log, self.prepared.take()) {
                 Ok(p) => self.pipe = Some(p),
                 Err(e) => {
                     let e = format!("{} decoder: {e}", cfg.codec.name());

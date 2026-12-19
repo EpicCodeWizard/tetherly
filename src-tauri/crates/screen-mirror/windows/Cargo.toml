@@ -8,6 +8,7 @@ description = "screen-mirror (Windows side)"
 path = "src/lib.rs"
 
 [dependencies]
+i18n = { path = "../../i18n" }
 tetherly-windows = { path = "../../windows" }
 logging = { path = "../../logging" }
 screen-mirror-ios = { path = "../ios" }
@@ -22,6 +23,7 @@ windows-core = "0.62"
 version = "0.62"
 features = [
     "ApplicationModel",
+    "ApplicationModel_Core",
     "Foundation",
     "Foundation_Collections",
     "Management_Deployment",

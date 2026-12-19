@@ -39,7 +39,7 @@ impl FrameSink for AudioSink {
     fn on_audio_format(&mut self, f: &AudioFormat) {
         if !f.is_s16() {
             crate::warn!("screen audio: unsupported format {f:?}");
-            status("The phone sent an audio format this PC does not play.");
+            status(i18n::t("screen.audioOnly.unsupported"));
             self.unsupported = true;
             return;
         }
@@ -55,7 +55,7 @@ impl FrameSink for AudioSink {
         }
         if !self.started {
             self.started = true;
-            status("Playing the phone's audio.");
+            status(i18n::t("screen.audioOnly.playing"));
         }
         self.player.play_s16le(pcm, self.channels);
     }
@@ -84,7 +84,7 @@ pub fn run(ctx: &Ctx) -> i32 {
         src.close();
         return 3;
     }
-    status("Waiting for the phone. Unlock it if it is locked.");
+    status(i18n::t("screen.audioOnly.waiting"));
     crate::log::ready("");
     let stop: &AtomicBool = ctx.stop.flag();
     let r = src.run(stop, &mut sink);

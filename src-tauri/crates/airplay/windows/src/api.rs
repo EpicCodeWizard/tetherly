@@ -1,4 +1,5 @@
-//! In-process API for the Tetherly host: [`run`] (mirroring, audio per the Play audio setting)
+//! In-process API for the Tetherly host: [`run`] (mirroring, audio per the Play audio setting
+//! or the mirror window's choice, [`server::set_audio_override`])
 //! or [`run_audio`] (audio only) until stopped, plus the settings form.
 
 use std::net::{IpAddr, Ipv4Addr};
@@ -57,6 +58,7 @@ pub fn config(s: &Settings, ports: Ports) -> Config {
         feedback_timeout: std::time::Duration::from_secs(30),
         play_audio: s.play_audio,
         mirroring: true,
+        no_audio: server::NoAudio::from_env(),
     }
 }
 
@@ -73,6 +75,7 @@ pub fn describe(e: &Event) -> Option<String> {
         }
         Event::Paused(true) => "the phone paused the stream".into(),
         Event::Paused(false) => "the phone resumed the stream".into(),
+        Event::PhoneLocked => "the phone locked, so mirroring stopped".into(),
         Event::Stats { fps, frames, age_ms, bad_packets } => {
             let age = age_ms.map_or(String::new(), |a| format!(", phone to PC {a:.1} ms"));
             let bad = if *bad_packets > 0 { format!(", {bad_packets} bad packets") } else { String::new() };
@@ -85,6 +88,19 @@ pub fn describe(e: &Event) -> Option<String> {
         }
         Event::Timing(_) | Event::ClientConnected { .. } | Event::ClientDisconnected { .. } | Event::Stopped => return None,
     })
+}
+
+/// Feature event kind for the mirror window: `{"locked": true}` when the phone locked (screen
+/// off, then the mirroring torn down), `{"locked": false}` when video comes back.
+pub const PHONE_LOCKED_EVENT: &str = "phone_locked";
+
+/// The screen-off pause and the TEARDOWN after it both mean locked; video back means not.
+pub fn phone_locked(e: &Event) -> Option<bool> {
+    match e {
+        Event::Paused(true) | Event::PhoneLocked => Some(true),
+        Event::Paused(false) | Event::MirroringStarted { .. } => Some(false),
+        _ => None,
+    }
 }
 
 /// The row's notice in the window (event kind `status`).
@@ -125,7 +141,7 @@ pub fn run(o: Options, ctx: Ctx) -> i32 {
         s.height,
         s.max_fps,
         if s.hevc { "on" } else { "off" },
-        if s.play_audio { "on" } else { "off" }
+        if server::wants_audio(&config(s, o.ports.clone())) { "on" } else { "off (the stream is taken and dropped)" }
     ), false);
     let cfg = config(s, o.ports.clone());
     let vlog_ctx = ctx.clone();
@@ -146,6 +162,9 @@ pub fn run(o: Options, ctx: Ctx) -> i32 {
             Event::Timing(t) => logfile::line(&format!("timing: offset {} us, round trip {} us", t.offset_us, t.rtt_us)),
             _ => {}
         }
+        if let Some(locked) = phone_locked(&e) {
+            ectx.event(PHONE_LOCKED_EVENT, &serde_json::json!({ "locked": locked }).to_string());
+        }
         let Some(l) = describe(&e) else { return };
         logfile::line(&l);
         if matches!(e, Event::Debug(_)) {
@@ -156,7 +175,8 @@ pub fn run(o: Options, ctx: Ctx) -> i32 {
         status(&ectx, &l);
     };
     let audio: crate::audio::AudioFactory = Arc::new(|| Box::new(crate::speaker::Speaker::default()));
-    match server::run(&cfg, ctx.stop.flag(), video, s.play_audio.then_some(audio), &events) {
+    // always offered: the mirror window turns audio on and off mid-session
+    match server::run(&cfg, ctx.stop.flag(), video, Some(audio), &events) {
         Ok(sum) => {
             if sum.fairplay_failures > 0 {
                 say(&ctx, &format!("FairPlay failed {} time(s)", sum.fairplay_failures), true);
@@ -175,6 +195,9 @@ pub fn run(o: Options, ctx: Ctx) -> i32 {
 struct PlayerSink(screen_mirror_windows::audio_player::Player);
 
 impl AudioSink for PlayerSink {
+    fn prepare(&mut self) {
+        self.0.open();
+    }
     fn pcm(&mut self, samples: &[i16], gain: f32) {
         self.0.set_sender_gain(gain);
         self.0.play_i16(samples, 2);

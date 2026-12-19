@@ -48,6 +48,11 @@ impl Player {
         self.sender_gain
     }
 
+    /// Opens the output now (it otherwise opens at the first packet); false if it would not.
+    pub fn open(&mut self) -> bool {
+        self.ensure_open()
+    }
+
     fn ensure_open(&mut self) -> bool {
         let gen_now = audio_settings::live_generation();
         if gen_now != self.generation {

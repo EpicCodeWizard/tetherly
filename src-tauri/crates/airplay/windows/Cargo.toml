@@ -8,6 +8,7 @@ description = "AirPlay screen mirroring receiver (Windows): protocol, discovery,
 path = "src/lib.rs"
 
 [dependencies]
+i18n = { path = "../../i18n" }
 tetherly-windows = { path = "../../windows" }
 gpu = { path = "../../gpu" }
 screen-mirror-windows = { path = "../../screen-mirror/windows" }

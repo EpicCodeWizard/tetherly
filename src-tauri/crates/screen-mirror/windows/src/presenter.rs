@@ -91,6 +91,45 @@ impl Default for WindowSpec {
     }
 }
 
+/// How an embedded presenter shows its swap chain in the host's window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EmbedKind {
+    /// A composition swap chain the host puts in its DirectComposition tree.
+    Composition,
+    /// A flip-model swap chain on a child window the host owns.
+    ChildHwnd,
+}
+
+/// A window that shows the presenter's picture instead of the presenter's own window (the
+/// mirror window). While one is set with [`set_embed`], the next presenter created with a window
+/// draws into it, if the host is free.
+pub trait EmbedHost: Send + std::marker::Sync {
+    fn kind(&self) -> EmbedKind;
+    /// Takes the host for this presenter; false when it already shows another. The host keeps
+    /// `sh.client_w/client_h` at its picture area's size from here on.
+    fn claim(&self, sh: &Arc<PresenterShared>) -> bool;
+    /// ChildHwnd: the window to present into.
+    fn hwnd(&self) -> isize;
+    /// Composition: show this swap chain. Once, from the presenter's thread.
+    fn attach(&self, sc: &IDXGISwapChain1);
+    /// The presenter is gone: drop its picture and free the host.
+    fn release(&self);
+    /// The picture's size (it swaps when the phone rotates).
+    fn video_size(&self, w: u32, h: u32);
+}
+
+static EMBED: Mutex<Option<Arc<dyn EmbedHost>>> = Mutex::new(None);
+
+/// Sets or clears the window that new presenters draw into.
+pub fn set_embed(h: Option<Arc<dyn EmbedHost>>) {
+    *EMBED.lock().unwrap_or_else(|e| e.into_inner()) = h;
+}
+
+fn claim_embed(sh: &Arc<PresenterShared>) -> Option<Arc<dyn EmbedHost>> {
+    let h = EMBED.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
+    h.claim(sh).then_some(h)
+}
+
 impl PresenterShared {
     fn close_requested(&self) {
         match &self.on_close {
@@ -218,6 +257,7 @@ pub struct PresenterBack {
     flip_n: u32,
     last_presented_set: usize,
     event: HANDLE,
+    embed: Option<Arc<dyn EmbedHost>>,
 }
 
 // The back end is used by one thread at a time (the present thread, or T0 when inline).
@@ -591,6 +631,7 @@ impl PresenterBack {
             flip_n: 0,
             last_presented_set: NONE_SET,
             event,
+            embed: None,
         };
         p.init_d3d_objects()?;
         let copy_desc = if gpu.hw().is_some() {
@@ -599,7 +640,18 @@ impl PresenterBack {
             "no hardware copy queue until a vendor decoder fallback".to_string()
         };
 
-        if o.show_window {
+        let embed = if o.show_window { claim_embed(&sh) } else { None };
+        if let Some(h) = embed {
+            if h.kind() == EmbedKind::ChildHwnd {
+                sh.hwnd.store(h.hwnd() as u64, Ordering::SeqCst);
+            }
+            p.embed = Some(h.clone());
+            if let Err(e) = p.create_swap_chain() {
+                h.release();
+                p.embed = None;
+                return Err(e);
+            }
+        } else if o.show_window {
             let (tx, rx) = std::sync::mpsc::channel();
             let sh2 = sh.clone();
             let (mon, windowed, title) = (o.monitor, o.windowed, win.title.clone());
@@ -815,17 +867,47 @@ impl PresenterBack {
             Flags: self.sc_flags,
             ..Default::default()
         };
+        let composition = self
+            .embed
+            .as_ref()
+            .is_some_and(|h| h.kind() == EmbedKind::Composition);
+        let mut sd = sd;
         unsafe {
-            let sc1 = self
-                .factory
-                .CreateSwapChainForHwnd(&self.dev, hwnd, &sd, None, None)
-                .map_err(|e| format!("CreateSwapChainForHwnd failed: {}", hr_text(e.code())))?;
+            let sc1 = if composition {
+                match self.factory.CreateSwapChainForComposition(&self.dev, &sd, None) {
+                    Ok(s) => s,
+                    // some drivers refuse tearing on a composition swap chain
+                    Err(_) if self.tearing => {
+                        self.tearing = false;
+                        self.sc_flags &= !(DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING.0 as u32);
+                        sd.Flags = self.sc_flags;
+                        self.factory
+                            .CreateSwapChainForComposition(&self.dev, &sd, None)
+                            .map_err(|e| {
+                                format!("CreateSwapChainForComposition failed: {}", hr_text(e.code()))
+                            })?
+                    }
+                    Err(e) => {
+                        return Err(format!(
+                            "CreateSwapChainForComposition failed: {}",
+                            hr_text(e.code())
+                        ));
+                    }
+                }
+            } else {
+                self.factory
+                    .CreateSwapChainForHwnd(&self.dev, hwnd, &sd, None, None)
+                    .map_err(|e| format!("CreateSwapChainForHwnd failed: {}", hr_text(e.code())))?
+            };
             let sc: IDXGISwapChain3 = sc1
                 .cast()
-                .map_err(|e| format!("CreateSwapChainForHwnd failed: {}", hr_text(e.code())))?;
-            let _ = self
-                .factory
-                .MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER | DXGI_MWA_NO_WINDOW_CHANGES);
+                .map_err(|e| format!("swap chain: {}", hr_text(e.code())))?;
+            if !composition {
+                let _ = self.factory.MakeWindowAssociation(
+                    hwnd,
+                    DXGI_MWA_NO_ALT_ENTER | DXGI_MWA_NO_WINDOW_CHANGES,
+                );
+            }
             let _ = sc.SetMaximumFrameLatency(1);
             self.waitable = sc.GetFrameLatencyWaitableObject();
             self.media = sc.cast::<IDXGISwapChainMedia>().ok();
@@ -848,10 +930,18 @@ impl PresenterBack {
                     DXGI_PRESENT(0)
                 },
             );
+            if composition && let Some(h) = &self.embed {
+                h.attach(&sc1);
+            }
             self.sc = Some(sc);
         }
         self.desc += &format!(
-            ", swap chain {}x{} flip-discard x{}, waitable, max latency 1{}",
+            ", {}swap chain {}x{} flip-discard x{}, waitable, max latency 1{}",
+            match self.embed.as_ref().map(|h| h.kind()) {
+                Some(EmbedKind::Composition) => "composition ",
+                Some(EmbedKind::ChildHwnd) => "child window ",
+                None => "",
+            },
             self.bb_w,
             self.bb_h,
             sd.BufferCount,
@@ -898,6 +988,21 @@ impl PresenterBack {
 
     fn compute_viewport(&mut self) {
         if self.tex_w == 0 || self.tex_h == 0 || self.bb_w == 0 || self.bb_h == 0 {
+            return;
+        }
+        // the mirror window sizes its screen to the stream's aspect: fill it edge to edge (the
+        // rounding left is under a pixel), never a letterbox line under the rounded clip. Until
+        // it has (or for a stream no phone could send) the picture keeps its shape.
+        let off = (self.bb_w as f64 * self.tex_h as f64) / (self.bb_h as f64 * self.tex_w as f64);
+        if self.embed.is_some() && (off - 1.0).abs() < 0.02 {
+            self.vp = D3D11_VIEWPORT {
+                TopLeftX: 0.0,
+                TopLeftY: 0.0,
+                Width: self.bb_w as f32,
+                Height: self.bb_h as f32,
+                MinDepth: 0.0,
+                MaxDepth: 1.0,
+            };
             return;
         }
         let mut s =
@@ -1042,6 +1147,9 @@ impl PresenterBack {
         self.sh.stats.width.store(w, Ordering::Relaxed);
         self.sh.stats.height.store(h, Ordering::Relaxed);
         self.compute_viewport();
+        if let Some(e) = &self.embed {
+            e.video_size(w, h);
+        }
         Ok(())
     }
 
@@ -1507,6 +1615,9 @@ impl PresenterBack {
         self.sh.stats.width.store(f.width, Ordering::Relaxed);
         self.sh.stats.height.store(f.height, Ordering::Relaxed);
         self.compute_viewport();
+        if let Some(e) = &self.embed {
+            e.video_size(f.width, f.height);
+        }
         Ok(())
     }
 
@@ -1953,6 +2064,11 @@ impl Drop for PresenterBack {
             self.ctx.Flush();
         }
         self.sc = None;
+        if let Some(e) = self.embed.take() {
+            // the host's window, not ours: never post WM_QUIT to it
+            self.sh.hwnd.store(0, Ordering::SeqCst);
+            e.release();
+        }
         unsafe {
             for h in [self.h_write_fence, self.h_read_fence, self.event] {
                 if !h.is_invalid() && !h.0.is_null() {

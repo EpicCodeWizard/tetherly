@@ -11,6 +11,8 @@ pub const FEATURES_LOW: u64 = 0x527F_FEE6;
 pub const FEATURE_LEGACY_PAIRING: u64 = 1 << 27;
 /// SupportsScreenMultiCodec: lets the sender pick HEVC.
 pub const FEATURE_SCREEN_MULTI_CODEC: u64 = 1 << 42;
+/// Bit 9, SupportsAirPlayAudio. Without it /info must not offer audio formats either.
+pub const FEATURE_AUDIO: u64 = 1 << 9;
 pub const DEFAULT_MODEL: &str = "AppleTV3,2";
 pub const DEFAULT_SOURCE_VERSION: &str = "220.68";
 /// Models and source versions known to work with current iOS (the model only picks the icon).
@@ -202,9 +204,18 @@ pub fn display_dict(d: &Display) -> Dictionary {
     m
 }
 
-/// The full device dict (a GET /info with a CSeq and no qualifier).
+/// The full device dict (a GET /info with a CSeq and no qualifier). The audio keys follow the
+/// audio feature bit, so a receiver that hides audio does not offer it here either.
 pub fn full_info(id: &Identity, d: &Display) -> Dictionary {
     let mut r = base_dict(id);
+    if id.features & FEATURE_AUDIO != 0 {
+        insert_audio(&mut r);
+    }
+    r.insert("displays".into(), Value::Array(vec![Value::Dictionary(display_dict(d))]));
+    r
+}
+
+fn insert_audio(r: &mut Dictionary) {
     let audio = |t: u64| {
         Value::Dictionary(plistv::dict(vec![
             ("type", uint(t)),
@@ -223,8 +234,6 @@ pub fn full_info(id: &Identity, d: &Display) -> Dictionary {
     r.insert("initialVolume".into(), Value::Real(0.0));
     r.insert("audioFormats".into(), Value::Array(vec![audio(100), audio(101)]));
     r.insert("audioLatencies".into(), Value::Array(vec![latency(100), latency(101)]));
-    r.insert("displays".into(), Value::Array(vec![Value::Dictionary(display_dict(d))]));
-    r
 }
 
 /// What a GET /info asks for.
@@ -338,5 +347,22 @@ mod tests {
         let only = plistv::parse_dict(&info_reply(&id, &d, &txt, &raop, InfoQuery::from_request("/info", &q, true))).unwrap();
         assert_eq!(only.len(), 1);
         assert_eq!(only["txtAirPlay"].as_data(), Some(&txt[..]));
+    }
+
+    #[test]
+    fn info_matches_hidden_audio_bits() {
+        let d = Display { width: 1284, height: 2778, max_fps: 60, refresh_hz: 60, overscanned: false };
+        let audio_keys = ["audioFormats", "audioLatencies", "initialVolume"];
+        let full = full_info(&ident(), &d);
+        assert!(audio_keys.iter().all(|k| full.contains_key(k)));
+        // what the Features mode advertises with audio off: bits 9, 11 and 30 cleared
+        let hidden = Identity { features: features(true) & !((1 << 9) | (1 << 11) | (1 << 30)), ..ident() };
+        let full = full_info(&hidden, &d);
+        assert!(audio_keys.iter().all(|k| !full.contains_key(k)), "no audio keys with the audio bit off");
+        assert_eq!(full["features"].as_unsigned_integer(), Some(hidden.features));
+        assert!(full.contains_key("displays"));
+        // the RAOP TXT carries the same bits as /info
+        let ft = raop_txt(&hidden).into_iter().find(|(k, _)| k == "ft").unwrap().1;
+        assert_eq!(ft, features_txt(hidden.features));
     }
 }

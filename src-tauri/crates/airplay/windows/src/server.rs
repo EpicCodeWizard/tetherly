@@ -8,7 +8,7 @@
 
 use std::io::{self, Read};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::Scope;
 use std::time::{Duration, Instant};
@@ -25,7 +25,7 @@ use crate::protocol::{keys, timing};
 
 const POLL: Duration = Duration::from_millis(100);
 const BPLIST: &str = "application/x-apple-binary-plist";
-/// How long a fixed port is retried while the previous session lets go of it.
+/// How long a new stream waits for the previous one's thread to hand back a fixed port.
 const REBIND_WAIT: Duration = Duration::from_millis(400);
 const STATS_EVERY: Duration = Duration::from_secs(5);
 /// Keys of SETUP we use or know to be harmless; others are logged once (iOS drift warning).
@@ -33,8 +33,11 @@ const KNOWN_SETUP_KEYS: &[&str] = &[
     "ekey", "eiv", "et", "timingProtocol", "timingPort", "isScreenMirroringSession", "sessionUUID", "deviceID", "model", "name",
     "osVersion", "osBuildVersion", "osName", "macAddress", "sourceVersion", "streams", "timingPeerInfo", "timingPeerList",
     "groupUUID", "groupContainsGroupLeader", "isMultiSelectAirPlay", "senderSupportsRelay", "statsCollectionEnabled",
-    "combinedGetInfoWithControlSetup", "keepAliveLowPower", "keepAliveSendStatsAsBody",
+    "combinedGetInfoWithControlSetup", "keepAliveLowPower", "keepAliveSendStatsAsBody", "updateSessionRequest",
+    "sessionCorrelationUUID",
 ];
+/// A TEARDOWN this soon after the phone paused the stream (screen off) means it locked.
+const LOCK_TEARDOWN_WINDOW: Duration = Duration::from_secs(15);
 
 /// Fixed ports, so firewall rules can name them. 0 lets the OS pick (tests).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -79,11 +82,94 @@ pub struct Config {
     pub windows_mdns: bool,
     /// No request (feedback comes every 1 to 3 s) for this long while mirroring ends the session.
     pub feedback_timeout: Duration,
-    /// Decode and play the audio stream (else it is drained).
+    /// Decode and play the audio stream. Off while mirroring: dropped, or not taken (see
+    /// [`NoAudio`]). [`set_audio_override`] wins over it, live.
     pub play_audio: bool,
     /// Accept screen mirroring (stream 110). Off for the audio-only receiver: no video, no GPU.
     pub mirroring: bool,
+    /// How a mirroring receiver with audio off keeps the phone's sound on the phone.
+    pub no_audio: NoAudio,
 }
+
+/// iOS moves the phone's sound to the receiver as soon as the mirroring audio stream (SETUP
+/// type 96) is set up; draining it silences the phone (what UxPlay and RPiPlay do with audio
+/// off). With audio off the stream is not taken.
+///
+/// On iOS 26, Refuse ends the whole session within half a second (TEARDOWN right after the 453),
+/// so the default is Omit: the phone re-sends SETUP 96 now and then (each answered the same way,
+/// no stream is started) and keeps mirroring.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoAudio {
+    /// SETUP 96 answered 453 Not Enough Bandwidth (as stream 110 is in audio-only mode).
+    Refuse,
+    /// SETUP 96 answered 200 with no type 96 entry in `streams`. iOS still moves its sound to
+    /// the receiver (its volume follows the receiver), so the phone goes quiet.
+    Omit,
+    /// While audio is off at start, no audio feature bits (9, 11, 30) and no RAOP
+    /// service are advertised, so iOS never asks for audio; a SETUP 96 that comes anyway is
+    /// answered as in Omit (a 453 ends the whole mirroring session).
+    Features,
+    /// The default: take the stream and drop it (the phone goes silent while mirroring). iOS
+    /// 26 activates a mirror for Screen, Audio and Playback together and does not allow screen
+    /// without audio ("Allowing seperate audio / screen on iOS = NO"): with audio missing its
+    /// routing manager ends the session at its 64 s activation timeout.
+    Drain,
+}
+
+impl NoAudio {
+    /// `TETHERLY_AIRPLAY_NO_AUDIO=refuse|omit|features|drain`, for trying each on the phone.
+    pub fn from_env() -> NoAudio {
+        NoAudio::parse(&std::env::var("TETHERLY_AIRPLAY_NO_AUDIO").unwrap_or_default())
+    }
+    pub fn parse(v: &str) -> NoAudio {
+        match v.trim().to_ascii_lowercase().as_str() {
+            "refuse" => NoAudio::Refuse,
+            "omit" => NoAudio::Omit,
+            "features" => NoAudio::Features,
+            _ => NoAudio::Drain,
+        }
+    }
+}
+
+/// 0: none, 1: off, 2: on. Set by the mirror window, which owns the audio choice while open.
+static AUDIO_OVERRIDE: AtomicU8 = AtomicU8::new(0);
+
+/// The mirror window's audio choice (None: the row's Play audio setting). Read at each SETUP
+/// 96 and for every packet of the audio stream: with [`NoAudio::Drain`] (the default) the
+/// stream is always taken, so a change plays or drops the sound at once, mid-session.
+pub fn set_audio_override(on: Option<bool>) {
+    AUDIO_OVERRIDE.store(match on { None => 0, Some(false) => 1, Some(true) => 2 }, Ordering::SeqCst);
+}
+
+pub fn wants_audio(cfg: &Config) -> bool {
+    match AUDIO_OVERRIDE.load(Ordering::SeqCst) {
+        1 => false,
+        2 => true,
+        _ => cfg.play_audio,
+    }
+}
+
+/// What a SETUP of stream 96 gets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AudioSetup {
+    Play,
+    Drain,
+    Refuse,
+    Omit,
+}
+
+/// The audio-only receiver always plays: the phone picked it as its audio output.
+pub fn audio_setup(mirroring: bool, want: bool, no_audio: NoAudio) -> AudioSetup {
+    match (mirroring && !want, no_audio) {
+        (false, _) => AudioSetup::Play,
+        (true, NoAudio::Drain) => AudioSetup::Drain,
+        (true, NoAudio::Omit | NoAudio::Features) => AudioSetup::Omit,
+        (true, NoAudio::Refuse) => AudioSetup::Refuse,
+    }
+}
+
+/// Feature bits 9 (Audio), 11 (AudioRedundant) and 30 (RAOP).
+pub const AUDIO_FEATURE_BITS: u64 = (1 << 9) | (1 << 11) | (1 << 30);
 
 impl Default for Config {
     fn default() -> Config {
@@ -103,6 +189,7 @@ impl Default for Config {
             feedback_timeout: Duration::from_secs(30),
             play_audio: true,
             mirroring: true,
+            no_audio: NoAudio::Drain,
         }
     }
 }
@@ -121,6 +208,9 @@ pub struct FrameInfo {
 
 /// Where decrypted video goes. Created on, used on and dropped on the mirror read thread.
 pub trait VideoSink {
+    /// Mirroring was set up and the phone is about to connect: build what does not depend on
+    /// the codec now. Called once, before the first codec packet.
+    fn prepare(&mut self) {}
     /// Every codec packet (start, rotation, resolution change, wake): reconfigure.
     fn codec(&mut self, cfg: &CodecConfig, fmt: StreamFormat) -> Result<(), String>;
     /// One access unit, Annex B, parameter sets not repeated; `starts` holds the offset of each
@@ -151,6 +241,9 @@ pub enum Event {
     MirroringStarted { peer: SocketAddr, data_port: u16 },
     StreamFormat { codec: Codec, format: StreamFormat },
     Paused(bool),
+    /// The phone locked (auto-lock): its screen went off and it tore the mirroring down right
+    /// after. The mirror window says so until video returns.
+    PhoneLocked,
     Timing(timing::TimingSample),
     Stats { fps: f64, frames: u64, age_ms: Option<f64>, bad_packets: u64 },
     MirroringStopped { frames: u64 },
@@ -189,8 +282,14 @@ struct Shared<'a> {
     summary: Mutex<Summary>,
     /// The `done` flag of the session in progress; a new one ends it.
     active: Mutex<Option<Arc<AtomicBool>>>,
+    /// The fixed-port sockets, held for the whole run and lent to one stream at a time.
+    video_port: Pool<TcpListener>,
+    timing_port: Pool<UdpSocket>,
+    audio_ports: Pool<(UdpSocket, UdpSocket)>,
     unknown_logged: AtomicBool,
     seq: AtomicU64,
+    /// When the phone last paused the mirror stream (screen off); None while video runs.
+    paused_at: Mutex<Option<Instant>>,
 }
 
 impl Shared<'_> {
@@ -210,13 +309,40 @@ fn uuid_from(seed: &[u8], tag: &str) -> String {
     format!("{}-{}-{}-{}-{}", &x[0..8], &x[8..12], &x[12..16], &x[16..20], &x[20..32])
 }
 
+/// Audio is off and the receiver says so up front (the Features mode).
+pub fn audio_hidden(cfg: &Config) -> bool {
+    cfg.mirroring && cfg.no_audio == NoAudio::Features && !wants_audio(cfg)
+}
+
+/// What the Features mode hides: `TETHERLY_AIRPLAY_HIDE=bits|raop|both` (default bits). With
+/// both, iOS 26 left the receiver out of the Screen Mirroring list.
+fn hide_what() -> (bool, bool) {
+    match std::env::var("TETHERLY_AIRPLAY_HIDE").unwrap_or_default().trim().to_ascii_lowercase().as_str() {
+        "raop" => (false, true),
+        "both" => (true, true),
+        _ => (true, false),
+    }
+}
+
+fn hide_bits(cfg: &Config) -> bool {
+    audio_hidden(cfg) && hide_what().0
+}
+
+fn hide_raop(cfg: &Config) -> bool {
+    audio_hidden(cfg) && hide_what().1
+}
+
 /// The identity, TXT records and advertised services for a config.
 pub fn identity(cfg: &Config) -> (Identity, pairing::Identity) {
     let signing = pairing::Identity::from_seed(cfg.key_seed);
-    let name = crate::settings::clean_name(&cfg.name, crate::settings::NAME_MAX_BYTES);
+    let name = crate::settings::fit_name(&cfg.name, crate::settings::NAME_MAX_BYTES);
     let id = Identity {
         device_id: cfg.mac.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(":"),
-        features: info::features(cfg.hevc),
+        features: if hide_bits(cfg) {
+            info::features(cfg.hevc) & !AUDIO_FEATURE_BITS
+        } else {
+            info::features(cfg.hevc)
+        },
         pk: signing.public(),
         pi: uuid_from(&cfg.mac, "pi"),
         source_version: info::source_version(&cfg.model).to_string(),
@@ -232,35 +358,101 @@ pub fn service_set(cfg: &Config, rtsp_port: u16) -> crate::mdns::ServiceSet {
     let mac_hex: String = cfg.mac.iter().map(|b| format!("{b:02X}")).collect();
     crate::mdns::ServiceSet {
         // the RAOP label `<12 hex>@<name>` must fit 63 bytes too
-        raop_name: crate::settings::clean_name(&id.name, crate::settings::NAME_MAX_BYTES - 13),
+        raop_name: crate::settings::fit_name(&id.name, crate::settings::RAOP_NAME_MAX_BYTES),
         name: id.name.clone(),
         host_base: format!("Tetherly-{}", &mac_hex[6..]),
         mac_hex,
         port: rtsp_port,
         airplay_txt: info::airplay_txt(&id),
         raop_txt: info::raop_txt(&id),
+        raop: !hide_raop(cfg),
     }
 }
 
-fn bind_tcp(ip: IpAddr, port: u16) -> io::Result<TcpListener> {
-    let end = Instant::now() + REBIND_WAIT;
-    loop {
-        match TcpListener::bind((ip, port)) {
-            Ok(l) => return Ok(l),
-            Err(_) if port != 0 && Instant::now() < end => std::thread::sleep(Duration::from_millis(20)),
-            Err(_) => return TcpListener::bind((ip, 0)),
+/// A fixed-port socket the receiver binds at start and keeps for its whole run, lent to one
+/// stream thread at a time; the [`Lease`] puts it back when that thread lets go. Binding per
+/// SETUP lost TCP 7100: the TCP dynamic port range may start at 1024, so any outgoing
+/// connection can take a fixed port as its ephemeral one (the phone then never reaches the
+/// fallback port, which the firewall rules do not cover, and mirroring stays black).
+struct Pool<T> {
+    slot: Mutex<Slot<T>>,
+}
+
+enum Slot<T> {
+    /// The fixed port was busy at start; each take tries it again.
+    Unbound,
+    Here(T),
+    /// Lent to a stream thread.
+    Out,
+}
+
+impl<T> Pool<T> {
+    fn new(bound: Option<T>) -> Pool<T> {
+        Pool { slot: Mutex::new(bound.map_or(Slot::Unbound, Slot::Here)) }
+    }
+
+    /// The pooled socket, waiting up to `wait` for the previous stream's thread to hand it back
+    /// (it polls its done flag every 2 to 50 ms). `fixed` binds the configured port when the pool
+    /// has none yet; after `wait`, `any` binds an OS-picked port that is not pooled.
+    fn take(&self, wait: Duration, fixed: impl Fn() -> io::Result<T>, any: impl FnOnce() -> io::Result<T>) -> io::Result<Lease<'_, T>> {
+        let end = Instant::now() + wait;
+        loop {
+            {
+                let mut g = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+                match std::mem::replace(&mut *g, Slot::Out) {
+                    Slot::Here(x) => return Ok(Lease { pool: Some(self), item: Some(x) }),
+                    Slot::Unbound => match fixed() {
+                        Ok(x) => return Ok(Lease { pool: Some(self), item: Some(x) }),
+                        Err(_) => *g = Slot::Unbound,
+                    },
+                    Slot::Out => {}
+                }
+            }
+            if Instant::now() >= end {
+                return any().map(|x| Lease { pool: None, item: Some(x) });
+            }
+            std::thread::sleep(Duration::from_millis(5));
         }
     }
 }
 
-fn bind_udp(ip: IpAddr, port: u16) -> io::Result<UdpSocket> {
-    let end = Instant::now() + REBIND_WAIT;
-    loop {
-        match UdpSocket::bind((ip, port)) {
-            Ok(s) => return Ok(s),
-            Err(_) if port != 0 && Instant::now() < end => std::thread::sleep(Duration::from_millis(20)),
-            Err(_) => return UdpSocket::bind((ip, 0)),
+/// A socket lent by a [`Pool`] (returned on drop) or one of its own (closed on drop).
+struct Lease<'a, T> {
+    pool: Option<&'a Pool<T>>,
+    item: Option<T>,
+}
+
+impl<T> std::ops::Deref for Lease<'_, T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        self.item.as_ref().expect("lease holds its socket until dropped")
+    }
+}
+
+impl<T> Drop for Lease<'_, T> {
+    fn drop(&mut self) {
+        if let (Some(p), Some(x)) = (self.pool, self.item.take()) {
+            *p.slot.lock().unwrap_or_else(|e| e.into_inner()) = Slot::Here(x);
         }
+    }
+}
+
+fn listen_video(ip: IpAddr, port: u16) -> io::Result<TcpListener> {
+    let l = TcpListener::bind((ip, port))?;
+    l.set_nonblocking(true)?;
+    Ok(l)
+}
+
+fn audio_pair(ip: IpAddr, ports: &Ports) -> io::Result<(UdpSocket, UdpSocket)> {
+    Ok((UdpSocket::bind((ip, ports.audio))?, UdpSocket::bind((ip, ports.audio_control()))?))
+}
+
+/// Drops datagrams a previous session left in the socket.
+fn drain_udp(sock: &UdpSocket) {
+    if sock.set_nonblocking(true).is_ok() {
+        let mut buf = [0u8; 2048];
+        while sock.recv_from(&mut buf).is_ok() {}
+        let _ = sock.set_nonblocking(false);
     }
 }
 
@@ -292,8 +484,13 @@ pub fn run(cfg: &Config, stop: &AtomicBool, video: VideoFactory, audio: Option<c
         id,
         summary: Mutex::new(Summary::default()),
         active: Mutex::new(None),
+        // bound now, while nothing else of ours holds them; a busy one is retried at SETUP
+        video_port: Pool::new(cfg.mirroring.then(|| listen_video(cfg.bind, cfg.ports.data).ok()).flatten()),
+        timing_port: Pool::new(UdpSocket::bind((cfg.bind, cfg.ports.timing)).ok()),
+        audio_ports: Pool::new(audio_pair(cfg.bind, &cfg.ports).ok()),
         unknown_logged: AtomicBool::new(false),
         seq: AtomicU64::new(0),
+        paused_at: Mutex::new(None),
     };
     sh.emit(Event::Listening { rtsp_port });
 
@@ -356,8 +553,12 @@ struct Conn {
     video_started: Arc<AtomicBool>,
     eiv: Option<[u8; 16]>,
     volume: Arc<crate::audio::Volume>,
+    /// The sender's volume in dB from its last SET_PARAMETER, for GET_PARAMETER.
+    volume_db: Option<f32>,
     /// A FLUSH's sequence number for the audio thread.
     flush: Arc<Mutex<Option<u16>>>,
+    /// SETUP 96 was declined once (logged once).
+    audio_refused: bool,
 }
 
 impl Conn {
@@ -389,7 +590,9 @@ fn handle_conn<'scope, 'env>(s: &'scope Scope<'scope, 'env>, sh: &'env Shared<'e
         video_started: Arc::new(AtomicBool::new(false)),
         eiv: None,
         volume: Arc::new(crate::audio::Volume::default()),
+        volume_db: None,
         flush: Arc::new(Mutex::new(None)),
+        audio_refused: false,
     };
     let mut buf = Vec::new();
     let server = sh.id.source_version.clone();
@@ -514,21 +717,15 @@ fn handle_request<'scope, 'env>(s: &'scope Scope<'scope, 'env>, sh: &'env Shared
         ("SETUP", _) => setup(s, sh, conn, req),
         // only steers audio playout; video is shown as it arrives
         ("RECORD", _) => return Response::ok().header("Audio-Latency", "0").header("Audio-Jack-Status", "connected; type=analog"),
-        ("GET_PARAMETER", _) => {
-            if req.header("Content-Type").is_none() {
-                Response::error(451, "Parameter Not Understood")
-            } else if String::from_utf8_lossy(&req.body).contains("volume") {
-                Response::ok().with_body("text/parameters", b"volume: 0.000000\r\n".to_vec())
-            } else {
-                Response::ok()
-            }
-        }
+        ("GET_PARAMETER", _) => get_parameter(req, conn.volume_db),
         ("TEARDOWN", _) => teardown(sh, conn, req),
         ("SET_PARAMETER", _) => {
             let body = String::from_utf8_lossy(&req.body);
             if req.header("Content-Type").is_some_and(|c| c.starts_with("text/parameters"))
-                && let Some(g) = crate::audio::parse_volume(&body)
+                && let Some(db) = crate::audio::meta::parse_volume(&body)
             {
+                let g = crate::audio::meta::gain_of_db(db);
+                conn.volume_db = Some(db);
                 conn.volume.set(g);
                 sh.emit(Event::Debug(format!("volume {} (gain {g:.3})", body.trim())));
             } else if req.header("Content-Type").is_some_and(|c| c.starts_with("application/x-dmap-tagged")) {
@@ -554,7 +751,20 @@ fn handle_request<'scope, 'env>(s: &'scope Scope<'scope, 'env>, sh: &'env Shared
         // SET_PARAMETER, FLUSH, POST /feedback, /audioMode, /command: nothing to do but answer
         _ => Response::ok(),
     };
-    r.header("Audio-Jack-Status", "connected; type=digital")
+    if (200..300).contains(&r.status) { r.header("Audio-Jack-Status", "connected; type=digital") } else { r }
+}
+
+/// As UxPlay's raop_handler_get_parameter: a `text/parameters` body of `volume\r\n` gets the
+/// connection's volume in dB (0.0 before the phone set one); anything else an empty 200.
+fn get_parameter(req: &Request, volume_db: Option<f32>) -> Response {
+    let Some(ct) = req.header("Content-Type") else {
+        return Response::error(451, "Parameter Not Understood");
+    };
+    if ct.starts_with("text/parameters") && req.body.starts_with(b"volume\r\n") {
+        let body = format!("volume: {:9.6}\r\n", volume_db.unwrap_or(0.0));
+        return Response::ok().with_body("text/parameters", body.into_bytes());
+    }
+    Response::ok()
 }
 
 fn setup<'scope, 'env>(s: &'scope Scope<'scope, 'env>, sh: &'env Shared<'env>, conn: &mut Conn, req: &Request) -> Response {
@@ -610,6 +820,8 @@ fn setup<'scope, 'env>(s: &'scope Scope<'scope, 'env>, sh: &'env Shared<'env>, c
 
     if let Some(streams) = body.get("streams").and_then(Value::as_array) {
         let mut out = Vec::new();
+        // a SETUP that also carries the video must not fail for the audio
+        let with_video = streams.iter().any(|st| st.as_dictionary().and_then(|d| plistv::get_int(d, "type")) == Some(110));
         for st in streams {
             let Some(d) = st.as_dictionary() else { continue };
             match plistv::get_int(d, "type") {
@@ -629,13 +841,28 @@ fn setup<'scope, 'env>(s: &'scope Scope<'scope, 'env>, sh: &'env Shared<'env>, c
                         Err(e) => return warn(sh, format!("data socket: {e}"), Response::error(500, "Internal Server Error")),
                     }
                 }
-                Some(96) => match start_audio_sink(s, sh, conn, crate::audio::Format::from_setup(plistv::get_int(d, "ct"), plistv::get_int(d, "spf"))) {
+                Some(96) => match audio_setup(sh.cfg.mirroring, wants_audio(sh.cfg), sh.cfg.no_audio) {
+                    AudioSetup::Refuse if !with_video => {
+                        if !conn.audio_refused {
+                            conn.audio_refused = true;
+                            sh.emit(Event::Log("audio is off: the phone keeps its sound (audio stream declined)".into()));
+                        }
+                        return Response::error(453, "Not Enough Bandwidth");
+                    }
+                    AudioSetup::Omit | AudioSetup::Refuse => {
+                        if !conn.audio_refused {
+                            conn.audio_refused = true;
+                            sh.emit(Event::Log("audio is off: the phone keeps its sound (audio stream left out)".into()));
+                        }
+                    }
+                    AudioSetup::Play | AudioSetup::Drain => match start_audio_sink(s, sh, conn, crate::audio::Format::from_setup(plistv::get_int(d, "ct"), plistv::get_int(d, "spf"))) {
                     Ok((data, control)) => out.push(Value::Dictionary(plistv::dict(vec![
                         ("type", uint(96)),
                         ("dataPort", uint(data as u64)),
                         ("controlPort", uint(control as u64)),
                     ]))),
                     Err(e) => return warn(sh, format!("audio socket: {e}"), Response::error(500, "Internal Server Error")),
+                    },
                 },
                 t => sh.emit(Event::Warning(format!("SETUP of stream type {t:?} is not supported"))),
             }
@@ -664,18 +891,36 @@ fn start_session(sh: &Shared, conn: &mut Conn) {
 
 /// TEARDOWN with `streams` of type 96 and/or 110 stops those; with no streams (iOS 27 omits
 /// TEARDOWN 110) or a body that does not parse, the whole session ends.
+///
+/// Every reply carries `Connection: close`, as UxPlay's raop_handler_teardown adds it to every
+/// TEARDOWN; like UxPlay, only the typeless one makes this side close the connection, so a
+/// TEARDOWN of the audio stream alone leaves the session and its video running.
 fn teardown(sh: &Shared, conn: &mut Conn, req: &Request) -> Response {
     let types = if req.body.is_empty() {
         Vec::new()
     } else {
         match plistv::parse_dict(&req.body) {
-            Ok(d) => plistv::stream_types(&d),
+            Ok(d) => {
+                // what the phone said when it ended: the only clue to why a mirror stops
+                sh.emit(Event::Log(format!("TEARDOWN from the phone: {d:?}")));
+                plistv::stream_types(&d)
+            }
             Err(e) => {
                 sh.emit(Event::Warning(format!("TEARDOWN: {e}; ending the session")));
                 Vec::new()
             }
         }
     };
+    let ends_video = types.is_empty() || types.contains(&110);
+    let paused = *sh.paused_at.lock().unwrap_or_else(|e| e.into_inner());
+    let since_pause = paused.map(|t| t.elapsed());
+    sh.emit(Event::Log(match since_pause {
+        Some(d) => format!("TEARDOWN {}: the phone paused the stream (screen off) {:.1} s before", teardown_kind(&types), d.as_secs_f64()),
+        None => format!("TEARDOWN {}: the stream was not paused (screen on)", teardown_kind(&types)),
+    }));
+    if ends_video && conn.mirroring() && locked_teardown(since_pause) {
+        sh.emit(Event::PhoneLocked);
+    }
     if types.is_empty() {
         end_session(sh, conn);
         return Response::ok().closing();
@@ -686,11 +931,26 @@ fn teardown(sh: &Shared, conn: &mut Conn, req: &Request) -> Response {
     if types.contains(&96) {
         conn.audio_done.drain(..).for_each(|f| f.store(true, Ordering::Relaxed));
     }
-    Response::ok()
+    Response::ok().header("Connection", "close")
+}
+
+fn teardown_kind(types: &[i128]) -> String {
+    if types.is_empty() {
+        "of the session".into()
+    } else {
+        format!("of stream {}", types.iter().map(i128::to_string).collect::<Vec<_>>().join(" and "))
+    }
+}
+
+/// A TEARDOWN that ends the video this soon after a pause is the phone locking.
+fn locked_teardown(since_pause: Option<Duration>) -> bool {
+    since_pause.is_some_and(|d| d <= LOCK_TEARDOWN_WINDOW)
 }
 
 fn start_timing<'scope, 'env>(s: &'scope Scope<'scope, 'env>, sh: &'env Shared<'env>, conn: &mut Conn, remote_port: u16) -> io::Result<u16> {
-    let sock = bind_udp(sh.cfg.bind, sh.cfg.ports.timing)?;
+    let (ip, fixed) = (sh.cfg.bind, sh.cfg.ports.timing);
+    let sock = sh.timing_port.take(REBIND_WAIT, || UdpSocket::bind((ip, fixed)), || UdpSocket::bind((ip, 0)))?;
+    drain_udp(&sock);
     let port = sock.local_addr()?.port();
     if sh.cfg.ports.timing != 0 && port != sh.cfg.ports.timing {
         sh.emit(Event::Warning(format!("UDP port {} is taken; timing uses {port}, which the firewall rules do not cover", sh.cfg.ports.timing)));
@@ -700,10 +960,15 @@ fn start_timing<'scope, 'env>(s: &'scope Scope<'scope, 'env>, sh: &'env Shared<'
     let done = conn.done.clone();
     let offset = conn.offset.clone();
     s.spawn(move || {
-        timing::run_client(&sock, peer, &|| sh.stopping() || done.load(Ordering::Relaxed), &mut |t| {
+        let end = timing::run_client(&sock, peer, &|| sh.stopping() || done.load(Ordering::Relaxed), &mut |t| {
             offset.store(t.offset_us, Ordering::Relaxed);
             sh.emit(Event::Timing(t));
         });
+        if let timing::ClientEnd::NoReplies(n) = end {
+            sh.emit(Event::Warning(format!("the phone answered none of the last {n} timing requests; ending the session (the phone is gone)")));
+            // the control loop sees it within a poll and ends the session
+            done.store(true, Ordering::Relaxed);
+        }
     });
     Ok(port)
 }
@@ -713,8 +978,10 @@ fn start_timing<'scope, 'env>(s: &'scope Scope<'scope, 'env>, sh: &'env Shared<'
 fn start_mirror<'scope, 'env>(s: &'scope Scope<'scope, 'env>, sh: &'env Shared<'env>, conn: &mut Conn, session_key: &[u8; 16], id: u64, latency_ms: i64) -> io::Result<u16> {
     // a second SETUP 110 replaces the stream
     conn.mirror_done.drain(..).for_each(|f| f.store(true, Ordering::Relaxed));
-    let listener = bind_tcp(sh.cfg.bind, sh.cfg.ports.data)?;
-    listener.set_nonblocking(true)?;
+    let (ip, fixed) = (sh.cfg.bind, sh.cfg.ports.data);
+    let listener = sh.video_port.take(REBIND_WAIT, || listen_video(ip, fixed), || listen_video(ip, 0))?;
+    // the phone connects only after this SETUP's reply: anything queued now is stale
+    while listener.accept().is_ok() {}
     let port = listener.local_addr()?.port();
     if sh.cfg.ports.data != 0 && port != sh.cfg.ports.data {
         sh.emit(Event::Warning(format!("TCP port {} is taken; video uses {port}, which the firewall rules do not cover", sh.cfg.ports.data)));
@@ -727,6 +994,9 @@ fn start_mirror<'scope, 'env>(s: &'scope Scope<'scope, 'env>, sh: &'env Shared<'
     let video_started = conn.video_started.clone();
     s.spawn(move || {
         let ended = || sh.stopping() || done.load(Ordering::Relaxed) || conn_done.load(Ordering::Relaxed);
+        // the sink lives on this thread; its window and presenter come up while the phone connects
+        let mut sink = (sh.video)();
+        sink.prepare();
         let (stream, peer) = loop {
             if ended() {
                 return;
@@ -740,6 +1010,7 @@ fn start_mirror<'scope, 'env>(s: &'scope Scope<'scope, 'env>, sh: &'env Shared<'
                 }
             }
         };
+        // back to the pool for the next stream
         drop(listener);
         let _ = stream.set_nonblocking(false);
         let _ = stream.set_nodelay(true);
@@ -750,9 +1021,10 @@ fn start_mirror<'scope, 'env>(s: &'scope Scope<'scope, 'env>, sh: &'env Shared<'
         let _ = stream.set_read_timeout(Some(POLL));
         sh.stat(|x| x.mirror_streams += 1);
         video_started.store(true, Ordering::Relaxed);
+        *sh.paused_at.lock().unwrap_or_else(|e| e.into_inner()) = None;
         sh.emit(Event::MirroringStarted { peer, data_port: port });
         let mut st = StreamStats::new(offset, latency_ms * 1000);
-        let r = serve_stream(stream, &key, &iv, sh, &ended, &mut st);
+        let r = serve_stream(stream, sink, &key, &iv, sh, &ended, &mut st);
         if let Err(e) = r {
             sh.emit(Event::Warning(format!("video stream: {e}")));
         }
@@ -761,20 +1033,26 @@ fn start_mirror<'scope, 'env>(s: &'scope Scope<'scope, 'env>, sh: &'env Shared<'
     Ok(port)
 }
 
-/// The phone also sets up an audio stream while mirroring. Its packets are drained and
-/// dropped (no audio output yet), which keeps the session alive; UDP never pushes back.
+/// The audio stream (type 96): played, or drained and dropped when there is no player
+/// (UDP never pushes back).
 fn start_audio_sink<'scope, 'env>(s: &'scope Scope<'scope, 'env>, sh: &'env Shared<'env>, conn: &mut Conn, format: Option<crate::audio::Format>) -> io::Result<(u16, u16)> {
     conn.audio_done.drain(..).for_each(|f| f.store(true, Ordering::Relaxed));
-    let data = bind_udp(sh.cfg.bind, sh.cfg.ports.audio)?;
-    let control = bind_udp(sh.cfg.bind, sh.cfg.ports.audio_control())?;
-    let ports = (data.local_addr()?.port(), control.local_addr()?.port());
+    let (ip, fixed) = (sh.cfg.bind, &sh.cfg.ports);
+    let socks = sh.audio_ports.take(REBIND_WAIT, || audio_pair(ip, fixed), || audio_pair(ip, &Ports { rtsp: 0, data: 0, timing: 0, audio: 0 }))?;
+    drain_udp(&socks.0);
+    drain_udp(&socks.1);
+    let ports = (socks.0.local_addr()?.port(), socks.1.local_addr()?.port());
+    if sh.cfg.ports.audio != 0 && ports.0 != sh.cfg.ports.audio {
+        sh.emit(Event::Warning(format!("UDP ports {} and {} are taken; audio uses {} and {}, which the firewall rules do not cover", sh.cfg.ports.audio, sh.cfg.ports.audio_control(), ports.0, ports.1)));
+    }
     let done = Arc::new(AtomicBool::new(false));
     conn.audio_done.push(done.clone());
     let conn_done = conn.done.clone();
-    // play only with a key, a format we decode and an output
-    let play = match (sh.cfg.play_audio, &sh.audio, format, conn.session_key, conn.eiv) {
-        (true, Some(f), Some(fmt), Some(k), Some(iv)) => Some((f.clone(), fmt, k, iv)),
-        (true, Some(_), None, _, _) => {
+    // playable with a key, a format we decode and an output; whether it plays is decided per
+    // packet ([`wants_audio`]), so the mirror window's Audio button applies live both ways
+    let play = match (&sh.audio, format, conn.session_key, conn.eiv) {
+        (Some(f), Some(fmt), Some(k), Some(iv)) => Some((f.clone(), fmt, k, iv)),
+        (Some(_), None, _, _) => {
             sh.emit(Event::Warning("the phone sent an audio format this receiver cannot decode; audio is off".into()));
             None
         }
@@ -782,29 +1060,47 @@ fn start_audio_sink<'scope, 'env>(s: &'scope Scope<'scope, 'env>, sh: &'env Shar
     };
     let (volume, flush, offset) = (conn.volume.clone(), conn.flush.clone(), conn.offset.clone());
     s.spawn(move || {
+        let (data, control) = &*socks;
         let ended = || sh.stopping() || done.load(Ordering::Relaxed) || conn_done.load(Ordering::Relaxed);
         let _ = data.set_read_timeout(Some(Duration::from_millis(50)));
         let _ = control.set_nonblocking(true);
         let mut buf = [0u8; 4096];
-        let mut player = play.and_then(|(factory, fmt, k, iv)| match crate::audio::Decoder::new(fmt) {
-            Ok(d) => {
-                sh.emit(Event::Log(format!("audio: {}", fmt.name())));
-                Some((factory(), crate::audio::Stream::new(k, iv, d)))
+        let open_player = || {
+            let (factory, fmt, k, iv) = play.clone()?;
+            match crate::audio::Decoder::new(fmt) {
+                Ok(d) => {
+                    sh.emit(Event::Log(format!("audio: {}", fmt.name())));
+                    let mut sink = factory();
+                    sink.prepare();
+                    Some((sink, crate::audio::Stream::new(k, iv, d)))
+                }
+                Err(e) => {
+                    sh.emit(Event::Warning(e));
+                    None
+                }
             }
-            Err(e) => {
-                sh.emit(Event::Warning(e));
-                None
-            }
-        });
-        // receive, decrypt and decode run here; under load a normal priority thread waits
-        // behind other work and the output's cushion pays for it (MMCSS Pro Audio at HIGH, as
-        // the render thread)
-        let _hot = (player.is_some() && std::env::var_os("AP_NO_HOT").is_none()).then(|| tetherly_windows::thread::hot(&tetherly_windows::thread::HotThread { critical: false, ..tetherly_windows::thread::HotThread::pro_audio() }));
+        };
+        let mut player = None;
+        // a decoder that failed is not retried on every packet
+        let mut failed = false;
         let mut sync: Option<crate::audio::Sync> = None;
         let mut described = false;
         let mut window = Instant::now();
         let (mut age_sum, mut age_n) = (0f64, 0u64);
         while !ended() {
+            // the stream is always taken (iOS needs it); audio off drains it, audio on plays it.
+            // Off closes the output at once, on opens it again mid-session.
+            let on = !sh.cfg.mirroring || wants_audio(sh.cfg);
+            if !on && player.is_some() {
+                player = None;
+                described = false;
+                sh.emit(Event::Log("audio: off, the stream is drained".into()));
+            } else if on && player.is_none() && !failed {
+                // a FLUSH while drained is stale
+                flush.lock().unwrap_or_else(|e| e.into_inner()).take();
+                player = open_player();
+                failed = player.is_none() && play.is_some();
+            }
             if let Ok((n, _)) = data.recv_from(&mut buf)
                 && let Some((sink, st)) = player.as_mut()
             {
@@ -916,22 +1212,12 @@ impl StreamStats {
 /// Reads until `buf` is full. Ok(false) on a clean end before the first byte or when `stop`
 /// turns true; partial reads survive read timeouts.
 fn read_full(r: &mut impl Read, buf: &mut [u8], stop: &dyn Fn() -> bool) -> io::Result<bool> {
-    read_full_with(r, buf, stop, &mut |_| {})
-}
-
-/// [`read_full`] that hands each newly read range to `chunk` as it lands, so a video payload is
-/// decrypted while the rest is still on the wire and only the last read is left after its
-/// last byte.
-fn read_full_with(r: &mut impl Read, buf: &mut [u8], stop: &dyn Fn() -> bool, chunk: &mut dyn FnMut(&mut [u8])) -> io::Result<bool> {
     let mut got = 0;
     while got < buf.len() {
         match r.read(&mut buf[got..]) {
             Ok(0) if got == 0 => return Ok(false),
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
-            Ok(n) => {
-                chunk(&mut buf[got..got + n]);
-                got += n;
-            }
+            Ok(n) => got += n,
             Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted) => {
                 if stop() {
                     return Ok(false);
@@ -943,11 +1229,8 @@ fn read_full_with(r: &mut impl Read, buf: &mut [u8], stop: &dyn Fn() -> bool, ch
     Ok(true)
 }
 
-thread_local! { static AB_INC: bool = std::env::var_os("AP_NO_INC").is_none(); } // AB-TEMP
-
 /// The mirror read loop for one data connection. The video sink lives on this thread.
-fn serve_stream(mut r: impl Read, key: &[u8; 16], iv: &[u8; 16], sh: &Shared, ended: &dyn Fn() -> bool, st: &mut StreamStats) -> io::Result<()> {
-    let mut sink = (sh.video)();
+fn serve_stream(mut r: impl Read, mut sink: Box<dyn VideoSink>, key: &[u8; 16], iv: &[u8; 16], sh: &Shared, ended: &dyn Fn() -> bool, st: &mut StreamStats) -> io::Result<()> {
     let d = sink.describe();
     if !d.is_empty() {
         sh.emit(Event::Log(d));
@@ -975,16 +1258,14 @@ fn serve_stream(mut r: impl Read, key: &[u8; 16], iv: &[u8; 16], sh: &Shared, en
             payload.resize(n, 0);
         }
         let p = &mut payload[..n];
-        // video is decrypted as it arrives, always, so the keystream stays in step even for
-        // dropped packets
-        let video = h.payload_type == mirror::TYPE_VIDEO;
-        if n > 0 && !read_full_with(&mut r, p, &|| ended() || sink.closed(), &mut |c| if video && AB_INC.with(|x| *x) { cipher.apply(c) })? {
+        if n > 0 && !read_full(&mut r, p, &|| ended() || sink.closed())? {
             return Ok(());
         }
-        if video && !AB_INC.with(|x| *x) { cipher.apply(p); } // AB-TEMP
         let t_last_byte = tetherly_windows::qpc::qpc();
         match h.payload_type {
             mirror::TYPE_VIDEO => {
+                // decrypt first, always, so the keystream stays in step even for dropped packets
+                cipher.apply(p);
                 let Some(c) = &cfg else {
                     st.bad += 1;
                     continue;
@@ -1024,6 +1305,7 @@ fn serve_stream(mut r: impl Read, key: &[u8; 16], iv: &[u8; 16], sh: &Shared, en
             mirror::TYPE_CODEC => {
                 if h.pausing() != paused {
                     paused = h.pausing();
+                    *sh.paused_at.lock().unwrap_or_else(|e| e.into_inner()) = paused.then(Instant::now);
                     sink.paused(paused);
                     sh.emit(Event::Paused(paused));
                 }
@@ -1051,5 +1333,160 @@ fn serve_stream(mut r: impl Read, key: &[u8; 16], iv: &[u8; 16], sh: &Shared, en
             _ => {}
         }
         st.report(sh);
+    }
+}
+
+#[cfg(test)]
+mod audio_tests {
+    use super::*;
+
+    #[test]
+    fn audio_off_never_takes_the_stream_while_mirroring() {
+        assert_eq!(audio_setup(true, false, NoAudio::Refuse), AudioSetup::Refuse);
+        assert_eq!(audio_setup(true, false, NoAudio::Features), AudioSetup::Omit);
+        assert_eq!(audio_setup(true, false, NoAudio::Omit), AudioSetup::Omit);
+        assert_eq!(audio_setup(true, false, NoAudio::Drain), AudioSetup::Drain);
+        assert_eq!(audio_setup(true, true, NoAudio::Refuse), AudioSetup::Play);
+        // the audio-only receiver: the phone chose it as its output
+        assert_eq!(audio_setup(false, false, NoAudio::Refuse), AudioSetup::Play);
+        assert_eq!(NoAudio::parse(""), NoAudio::Drain);
+        assert_eq!(Config::default().no_audio, NoAudio::Drain);
+        assert_eq!(NoAudio::parse(" Refuse "), NoAudio::Refuse);
+        assert_eq!(NoAudio::parse(" Omit "), NoAudio::Omit);
+        assert_eq!(NoAudio::parse("features"), NoAudio::Features);
+        assert_eq!(NoAudio::parse("drain"), NoAudio::Drain);
+    }
+
+    #[test]
+    fn features_mode_drops_audio_bits_only() {
+        let mut cfg = Config { play_audio: false, no_audio: NoAudio::Features, ..Config::default() };
+        let f = identity(&cfg).0.features;
+        assert_eq!(f, info::features(cfg.hevc) & !AUDIO_FEATURE_BITS);
+        assert_ne!(f & (1 << 7), 0, "screen bit kept");
+        cfg.no_audio = NoAudio::Refuse;
+        assert_eq!(identity(&cfg).0.features, info::features(cfg.hevc));
+    }
+}
+
+#[cfg(test)]
+mod rtsp_tests {
+    use super::*;
+
+    fn get(ct: Option<&str>, body: &[u8]) -> Request {
+        let mut headers = vec![("CSeq".to_string(), "5".to_string())];
+        if let Some(c) = ct {
+            headers.push(("Content-Type".into(), c.into()));
+        }
+        Request { method: "GET_PARAMETER".into(), uri: "rtsp://x/1".into(), proto: "RTSP/1.0".into(), headers, body: body.to_vec() }
+    }
+
+    #[test]
+    fn get_parameter_answers_the_stored_volume() {
+        let r = get_parameter(&get(Some("text/parameters"), b"volume\r\n"), Some(-12.5));
+        assert_eq!(r.status, 200);
+        assert_eq!(r.body, b"volume: -12.500000\r\n");
+        let r = get_parameter(&get(Some("text/parameters"), b"volume\r\n"), None);
+        assert_eq!(r.body, b"volume:  0.000000\r\n");
+        let r = get_parameter(&get(Some("text/parameters"), b"progress\r\n"), Some(-3.0));
+        assert_eq!((r.status, r.body.len()), (200, 0));
+        assert_eq!(get_parameter(&get(None, b"volume\r\n"), None).status, 451);
+    }
+
+    #[test]
+    fn teardown_after_pause_is_a_lock() {
+        assert!(locked_teardown(Some(Duration::from_millis(400))));
+        assert!(locked_teardown(Some(LOCK_TEARDOWN_WINDOW)));
+        assert!(!locked_teardown(Some(LOCK_TEARDOWN_WINDOW + Duration::from_millis(1))));
+        assert!(!locked_teardown(None));
+        assert_eq!(teardown_kind(&[]), "of the session");
+        assert_eq!(teardown_kind(&[96, 110]), "of stream 96 and 110");
+    }
+
+    #[test]
+    fn known_setup_keys_cover_ios_26() {
+        assert!(KNOWN_SETUP_KEYS.contains(&"updateSessionRequest"));
+        assert!(KNOWN_SETUP_KEYS.contains(&"sessionCorrelationUUID"));
+    }
+}
+
+#[cfg(test)]
+mod pool_tests {
+    use super::*;
+
+    const LO: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
+
+    fn take(pool: &Pool<TcpListener>, port: u16, wait: Duration) -> Lease<'_, TcpListener> {
+        pool.take(wait, || listen_video(LO, port), || listen_video(LO, 0)).unwrap()
+    }
+
+    /// A second stream replacing the first gets the same fixed port once the first thread lets
+    /// go, never a fallback.
+    #[test]
+    fn replacing_stream_gets_the_same_port() {
+        let first = listen_video(LO, 0).unwrap();
+        let port = first.local_addr().unwrap().port();
+        let pool = Pool::new(Some(first));
+        let a = take(&pool, port, REBIND_WAIT);
+        assert_eq!(a.local_addr().unwrap().port(), port);
+        std::thread::scope(|s| {
+            let b = s.spawn(|| take(&pool, port, Duration::from_secs(2)).local_addr().unwrap().port());
+            std::thread::sleep(Duration::from_millis(60));
+            drop(a);
+            assert_eq!(b.join().unwrap(), port);
+        });
+        // and again after that one ended
+        assert_eq!(take(&pool, port, REBIND_WAIT).local_addr().unwrap().port(), port);
+    }
+
+    /// The previous holder never lets go: fall back to another port without losing the pooled one.
+    #[test]
+    fn stuck_holder_falls_back_and_keeps_the_pooled_port() {
+        let pool = Pool::new(Some(listen_video(LO, 0).unwrap()));
+        let a = take(&pool, 0, REBIND_WAIT);
+        let port = a.local_addr().unwrap().port();
+        let b = take(&pool, 0, Duration::from_millis(30));
+        assert_ne!(b.local_addr().unwrap().port(), port);
+        drop(b);
+        drop(a);
+        assert_eq!(take(&pool, 0, REBIND_WAIT).local_addr().unwrap().port(), port);
+    }
+
+    /// The fixed port was busy at start (an outgoing connection had it as its ephemeral port):
+    /// it is taken as soon as it is free and kept from then on.
+    #[test]
+    fn busy_at_start_binds_the_fixed_port_once_free() {
+        let squatter = TcpListener::bind((LO, 0)).unwrap();
+        let port = squatter.local_addr().unwrap().port();
+        let pool: Pool<TcpListener> = Pool::new(listen_video(LO, port).ok());
+        let fallback = take(&pool, port, Duration::from_millis(30));
+        assert_ne!(fallback.local_addr().unwrap().port(), port);
+        drop(fallback);
+        drop(squatter);
+        let l = take(&pool, port, REBIND_WAIT);
+        assert_eq!(l.local_addr().unwrap().port(), port);
+        drop(l);
+        assert!(matches!(*pool.slot.lock().unwrap(), Slot::Here(_)));
+    }
+
+    /// A connection queued while no stream waited is not handed to the next stream.
+    #[test]
+    fn video_listener_survives_and_accepts_the_next_phone() {
+        let pool = Pool::new(Some(listen_video(LO, 0).unwrap()));
+        let port = take(&pool, 0, REBIND_WAIT).local_addr().unwrap().port();
+        let stale = TcpStream::connect((LO, port)).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        let l = take(&pool, 0, REBIND_WAIT);
+        while l.accept().is_ok() {}
+        let fresh = TcpStream::connect((LO, port)).unwrap();
+        let end = Instant::now() + Duration::from_secs(2);
+        let got = loop {
+            match l.accept() {
+                Ok((_, peer)) => break peer,
+                Err(_) if Instant::now() < end => std::thread::sleep(Duration::from_millis(2)),
+                Err(e) => panic!("{e}"),
+            }
+        };
+        assert_eq!(got, fresh.local_addr().unwrap());
+        drop(stale);
     }
 }

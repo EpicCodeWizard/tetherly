@@ -28,22 +28,22 @@ fn form(s: &settings::Settings) -> Vec<SettingField> {
 
 impl Feature for Airplay {
     fn spec(&self) -> Spec {
-        Spec::new("airplay", "Screen and audio", Kind::Toggle)
+        Spec::new("airplay", i18n::t("settings.featureGroup.screenAudio"), Kind::Toggle)
             .realtime()
             .variant(
                 "airplay",
-                "AirPlay",
-                "On the phone: Control Center, Screen Mirroring. The phone and this PC must share a network (the Mobile hotspot works). Settings apply at the next Start.",
+                i18n::t("settings.feature.airplay.label"),
+                i18n::t("settings.feature.airplay.note"),
             )
             .variant(
                 "airplay-audio",
-                "AirPlay audio",
-                "Plays the phone's audio, no video. On the phone: the AirPlay button in Control Center's music controls or in an app. Same network as AirPlay. Output and volume apply at once.",
+                i18n::t("settings.feature.airplay.audioLabel"),
+                i18n::t("settings.feature.airplay.audioNote"),
             )
             .stop_timeout(Duration::from_secs(8))
-            .exit_note(api::EXIT_NO_DECODER, "No video decoder under the Hardware acceleration setting (GPU only, and no GPU here decodes H.264). Set it to Auto.")
-            .exit_note(api::EXIT_PORT_IN_USE, "TCP port 7000 is in use (another AirPlay receiver?).")
-            .exit_note(api::EXIT_ALREADY_RUNNING, "AirPlay is already running.")
+            .exit_note(api::EXIT_NO_DECODER, i18n::t("settings.feature.airplay.exitNoDecoder"))
+            .exit_note(api::EXIT_PORT_IN_USE, i18n::t("settings.feature.airplay.exitPortInUse"))
+            .exit_note(api::EXIT_ALREADY_RUNNING, i18n::t("settings.feature.airplay.exitAlreadyRunning"))
             .with_settings()
             .setup_actions()
     }

@@ -1,6 +1,8 @@
 //! The receiver's settings, kept in `%APPDATA%\Tetherly\airplay.json` and edited in the
-//! Tetherly window. Changes apply at the next Start (iOS reads /info once per session).
+//! Tetherly window. Changes apply at the next Start (iOS reads /info once per session); audio
+//! on or off also applies live through the mirror window.
 
+use i18n::{t, tf};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -9,13 +11,32 @@ use crate::protocol::{info, keys};
 
 /// DNS label limit; the RAOP instance (`<12 hex>@<name>`) shortens the name to fit too.
 pub const NAME_MAX_BYTES: usize = 63;
+/// The bare name: the fallback when the PC's name is unknown, and the old default.
 pub const DEFAULT_NAME: &str = "Tetherly";
+/// The default name is the PC's name with this after it, e.g. "DESKTOP (Tetherly)".
+pub const NAME_SUFFIX: &str = " (Tetherly)";
+/// The RAOP instance is `<12 hex>@<name>`.
+pub const RAOP_NAME_MAX_BYTES: usize = NAME_MAX_BYTES - 13;
 
-/// Display box presets: (width, height, label).
+/// The PC's name as setup shows it (Windows also names the Bluetooth radio after it).
+pub fn pc_name() -> String {
+    std::env::var("COMPUTERNAME").ok().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "PC".into())
+}
+
+/// "<pc> (Tetherly)" within [`NAME_MAX_BYTES`].
+pub fn default_name_for(pc: &str) -> String {
+    fit_name(&format!("{}{NAME_SUFFIX}", pc.trim()), NAME_MAX_BYTES)
+}
+
+pub fn default_name() -> String {
+    default_name_for(&pc_name())
+}
+
+/// Display box presets: (width, height, label key).
 pub const DISPLAY_PRESETS: &[(u32, u32, &str)] = &[
-    (1284, 2778, "Native portrait (1284x2778)"),
-    (2778, 2778, "Native in both orientations (2778x2778)"),
-    (1920, 1080, "1080p (1920x1080)"),
+    (1284, 2778, "screen.airplaySettings.presetPortrait"),
+    (2778, 2778, "screen.airplaySettings.presetBoth"),
+    (1920, 1080, "screen.airplaySettings.preset1080p"),
 ];
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -36,18 +57,25 @@ pub struct Settings {
     /// Advertise feature bit 42 so the phone may send HEVC.
     pub hevc: bool,
     pub overscanned: bool,
-    /// Decode and play the phone's audio.
+    /// Play the phone's audio here. Off: the stream (iOS always sends it while mirroring) is
+    /// dropped. The mirror window's Audio button overrides it live while the window is open.
     pub play_audio: bool,
     /// Persistent MAC style id: iOS caches receivers by it.
     pub device_id: String,
     /// Persistent Ed25519 seed (hex) of the advertised `pk`.
     pub key_seed: String,
+    /// Set once Play audio's old default (on) was reset; a file without it predates that.
+    #[serde(default)]
+    pub audio_off_default: bool,
+    /// The user typed the name. Off: the name follows the PC's ([`default_name`]).
+    #[serde(default)]
+    pub name_custom: bool,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
-            name: DEFAULT_NAME.into(),
+            name: default_name(),
             icon: info::DEFAULT_ICON.into(),
             model_override: String::new(),
             // native portrait on the 14 Plus class; the square box is the one to try next
@@ -57,9 +85,11 @@ impl Default for Settings {
             refresh_hz: 60,
             hevc: true,
             overscanned: false,
-            play_audio: true,
+            play_audio: false,
             device_id: String::new(),
             key_seed: String::new(),
+            audio_off_default: true,
+            name_custom: false,
         }
     }
 }
@@ -87,6 +117,18 @@ pub fn clean_name(n: &str, max: usize) -> String {
     if out.is_empty() { DEFAULT_NAME.into() } else { out }
 }
 
+/// [`clean_name`] that keeps a trailing [`NAME_SUFFIX`] whole: the part before it is cut instead.
+pub fn fit_name(n: &str, max: usize) -> String {
+    let n = n.trim();
+    match n.strip_suffix(NAME_SUFFIX) {
+        Some(base) if max > NAME_SUFFIX.len() && !base.trim().is_empty() => {
+            let base = clean_name(base, max - NAME_SUFFIX.len());
+            format!("{base}{NAME_SUFFIX}")
+        }
+        _ => clean_name(n, max),
+    }
+}
+
 fn clean_model(m: &str) -> String {
     m.trim().chars().filter(|c| c.is_ascii_graphic()).take(32).collect()
 }
@@ -109,8 +151,23 @@ fn parse_seed(s: &str) -> Option<[u8; 32]> {
 
 impl Settings {
     /// Values in range, identity present (generated once).
-    pub fn normalized(mut self) -> Settings {
-        self.name = clean_name(&self.name, NAME_MAX_BYTES);
+    pub fn normalized(self) -> Settings {
+        self.normalized_for(&pc_name())
+    }
+
+    /// [`Settings::normalized`] on a PC named `pc`.
+    fn normalized_for(mut self, pc: &str) -> Settings {
+        if !self.name_custom {
+            let n = self.name.trim();
+            // empty, the old default or an earlier "<pc> (Tetherly)": follows the PC's name;
+            // anything else in a file from before the flag was typed by the user
+            if n.is_empty() || n == DEFAULT_NAME || n.ends_with(NAME_SUFFIX) {
+                self.name = default_name_for(pc);
+            } else {
+                self.name_custom = true;
+            }
+        }
+        self.name = fit_name(&self.name, NAME_MAX_BYTES);
         // other classes give audio-only AirPlay, so an old file's choice is not kept
         self.icon = info::DEFAULT_ICON.into();
         self.model_override = clean_model(&self.model_override);
@@ -126,6 +183,11 @@ impl Settings {
         }
         if parse_seed(&self.key_seed).is_none() {
             self.key_seed = info::hex(&keys::random_bytes::<32>());
+        }
+        // audio used to default on, which took the phone's sound while mirroring
+        if !self.audio_off_default {
+            self.play_audio = false;
+            self.audio_off_default = true;
         }
         self
     }
@@ -193,36 +255,44 @@ pub struct Field {
     pub note: &'static str,
 }
 
+fn preset_label(key: &str) -> &'static str {
+    match key {
+        "screen.airplaySettings.presetPortrait" => t("screen.airplaySettings.presetPortrait"),
+        "screen.airplaySettings.presetBoth" => t("screen.airplaySettings.presetBoth"),
+        _ => t("screen.airplaySettings.preset1080p"),
+    }
+}
+
 pub fn fields(s: &Settings) -> Vec<Field> {
     let f = |id, label, kind, value: String, options: Vec<(String, String)>, note| Field { id, label, kind, value, options, note };
-    let mut display: Vec<(String, String)> = DISPLAY_PRESETS.iter().map(|(w, h, l)| (format!("{w}x{h}"), l.to_string())).collect();
-    display.push(("custom".into(), "Custom".into()));
+    let mut display: Vec<(String, String)> = DISPLAY_PRESETS.iter().map(|(w, h, l)| (format!("{w}x{h}"), preset_label(l).to_string())).collect();
+    display.push(("custom".into(), t("screen.airplaySettings.custom").into()));
     let preset = s.display_preset().map_or("custom".to_string(), |i| format!("{}x{}", DISPLAY_PRESETS[i].0, DISPLAY_PRESETS[i].1));
     vec![
-        f("name", "Name", "text", s.name.clone(), vec![], "Shown in Screen Mirroring on the phone. Up to 63 bytes."),
+        f("name", t("screen.airplaySettings.name"), "text", s.name.clone(), vec![], t("screen.airplaySettings.nameNote")),
         f(
             "model_override",
-            "Model (advanced)",
+            t("screen.airplaySettings.model"),
             "text",
             s.model_override.clone(),
             info::KNOWN_MODELS.iter().map(|(m, _)| (m.to_string(), m.to_string())).collect(),
-            "Leave empty for AppleTV3,2. Only Apple TV models get Screen Mirroring; a custom icon is not possible.",
+            t("screen.airplaySettings.modelNote"),
         ),
-        f("display", "Display", "select", preset, display, "The phone fits its screen in this box."),
-        f("width", "Width", "number", s.width.to_string(), vec![], ""),
-        f("height", "Height", "number", s.height.to_string(), vec![], ""),
-        f("max_fps", "Max frame rate", "number", s.max_fps.to_string(), vec![], "A request to the phone, not a guarantee."),
-        f("refresh_hz", "Refresh rate (Hz)", "number", s.refresh_hz.to_string(), vec![], ""),
-        f("hevc", "Allow HEVC", "bool", s.hevc.to_string(), vec![], "Lets the phone send HEVC for large displays."),
-        f("overscanned", "Overscanned", "bool", s.overscanned.to_string(), vec![], ""),
-        f("play_audio", "Play audio", "bool", s.play_audio.to_string(), vec![], "Plays the phone's sound on this PC."),
+        f("display", t("screen.airplaySettings.display"), "select", preset, display, t("screen.airplaySettings.displayNote")),
+        f("width", t("screen.airplaySettings.width"), "number", s.width.to_string(), vec![], ""),
+        f("height", t("screen.airplaySettings.height"), "number", s.height.to_string(), vec![], ""),
+        f("max_fps", t("screen.airplaySettings.maxFps"), "number", s.max_fps.to_string(), vec![], t("screen.airplaySettings.maxFpsNote")),
+        f("refresh_hz", t("screen.airplaySettings.refreshHz"), "number", s.refresh_hz.to_string(), vec![], ""),
+        f("hevc", t("screen.airplaySettings.hevc"), "bool", s.hevc.to_string(), vec![], t("screen.airplaySettings.hevcNote")),
+        f("overscanned", t("screen.airplaySettings.overscanned"), "bool", s.overscanned.to_string(), vec![], ""),
+        f("play_audio", t("screen.airplaySettings.playAudio"), "bool", s.play_audio.to_string(), vec![], t("screen.airplaySettings.playAudioNote")),
     ]
 }
 
 fn number(v: &str, lo: u32, hi: u32) -> Result<u32, String> {
-    let n: u32 = v.trim().parse().map_err(|_| format!("{v} is not a number"))?;
+    let n: u32 = v.trim().parse().map_err(|_| tf("screen.airplaySettings.notANumber", &[("value", &v)]))?;
     if !(lo..=hi).contains(&n) {
-        return Err(format!("use a value from {lo} to {hi}"));
+        return Err(tf("screen.airplaySettings.outOfRange", &[("lo", &lo), ("hi", &hi)]));
     }
     Ok(n)
 }
@@ -231,7 +301,7 @@ fn boolean(v: &str) -> Result<bool, String> {
     match v.trim() {
         "true" | "1" | "on" => Ok(true),
         "false" | "0" | "off" => Ok(false),
-        _ => Err(format!("{v} is not on or off")),
+        _ => Err(tf("screen.airplaySettings.notOnOff", &[("value", &v)])),
     }
 }
 
@@ -240,9 +310,10 @@ pub fn set(s: &mut Settings, id: &str, v: &str) -> Result<(), String> {
     match id {
         "name" => {
             if v.trim().is_empty() {
-                return Err("the name cannot be empty".into());
+                return Err(t("screen.airplaySettings.nameEmpty").into());
             }
-            s.name = clean_name(v, NAME_MAX_BYTES);
+            s.name = fit_name(v, NAME_MAX_BYTES);
+            s.name_custom = s.name != default_name();
         }
         "model_override" => s.model_override = clean_model(v),
         "display" => {
@@ -279,6 +350,43 @@ mod tests {
     }
 
     #[test]
+    fn default_name_is_the_pc_and_fits() {
+        assert_eq!(default_name_for("DESKTOP"), "DESKTOP (Tetherly)");
+        assert_eq!(default_name_for(" my.pc "), "my-pc (Tetherly)");
+        let long = default_name_for(&"x".repeat(80));
+        assert_eq!(long.len(), NAME_MAX_BYTES);
+        assert!(long.ends_with(NAME_SUFFIX));
+        let wide = default_name_for(&"é".repeat(40));
+        assert!(wide.len() <= NAME_MAX_BYTES && wide.ends_with(NAME_SUFFIX));
+        // the RAOP label `<12 hex>@<name>` keeps the suffix too
+        let raop = fit_name(&long, RAOP_NAME_MAX_BYTES);
+        assert!(raop.len() <= RAOP_NAME_MAX_BYTES && raop.ends_with(NAME_SUFFIX));
+        assert_eq!(fit_name("Living room", RAOP_NAME_MAX_BYTES), "Living room");
+        assert_eq!(fit_name(NAME_SUFFIX, 63), "(Tetherly)");
+    }
+
+    #[test]
+    fn old_and_default_names_follow_the_pc_custom_ones_stay() {
+        let old: Settings = serde_json::from_str(r#"{"name": "Tetherly"}"#).unwrap();
+        let n = old.normalized_for("DESKTOP");
+        assert_eq!(n.name, "DESKTOP (Tetherly)");
+        assert!(!n.name_custom);
+        // the PC was renamed
+        assert_eq!(n.clone().normalized_for("DESK").name, "DESK (Tetherly)");
+        let typed: Settings = serde_json::from_str(r#"{"name": "Living room"}"#).unwrap();
+        let t = typed.normalized_for("DESKTOP");
+        assert_eq!(t.name, "Living room");
+        assert!(t.name_custom);
+        assert_eq!(t.clone().normalized_for("DESK").name, "Living room");
+        let mut u = Settings::default().normalized();
+        set(&mut u, "name", "Office (Tetherly)").unwrap();
+        assert!(u.name_custom);
+        assert_eq!(u.clone().normalized_for("DESK").name, "Office (Tetherly)");
+        set(&mut u, "name", &default_name()).unwrap();
+        assert!(!u.name_custom);
+    }
+
+    #[test]
     fn identity_generated_once_and_fields_round_trip() {
         let s = Settings::default().normalized();
         assert_eq!(s.mac()[0] & 3, 2);
@@ -297,11 +405,24 @@ mod tests {
         assert_eq!(old.device_type(), None);
         set(&mut t, "model_override", " AppleTV6,2 ").unwrap();
         assert_eq!(t.model(), "AppleTV6,2");
+        assert!(!t.play_audio, "audio is off by default");
+        set(&mut t, "play_audio", "true").unwrap();
         assert!(t.play_audio);
         set(&mut t, "play_audio", "false").unwrap();
         assert!(!t.play_audio);
         assert!(fields(&t).iter().all(|f| f.id != "icon"));
         assert!(!t.hevc);
         assert!(set(&mut t, "nope", "1").is_err());
+    }
+
+    #[test]
+    fn old_audio_on_is_reset_once() {
+        let old: Settings = serde_json::from_str(r#"{"play_audio": true}"#).unwrap();
+        let n = old.normalized();
+        assert!(!n.play_audio && n.audio_off_default);
+        let mut t = n.clone();
+        set(&mut t, "play_audio", "true").unwrap();
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();
+        assert!(back.normalized().play_audio, "a choice made after the reset is kept");
     }
 }

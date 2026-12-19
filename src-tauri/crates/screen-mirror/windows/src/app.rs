@@ -29,7 +29,22 @@ pub struct Pipeline {
     pub dec: Decoder,
     pub audio: Option<Arc<AudioOut>>,
     pub audio_bytes: Arc<AtomicU64>,
+    /// Zeros pushed in place of the phone's sound while playback is off ([`set_play_audio`]).
+    silence: Vec<u8>,
     precreated: bool,
+}
+
+/// Plays the phone's sound (true) or drops it (false) on a mirror that negotiated audio, live.
+/// Off pushes silence in its place, so the output keeps its clock and cushion and turning it
+/// back on is instant. Process-wide, like the mirror (one capture per process).
+static PLAY_AUDIO: AtomicBool = AtomicBool::new(true);
+
+pub fn set_play_audio(on: bool) {
+    PLAY_AUDIO.store(on, Ordering::Relaxed);
+}
+
+pub fn play_audio() -> bool {
+    PLAY_AUDIO.load(Ordering::Relaxed)
 }
 
 unsafe impl Send for Pipeline {}
@@ -41,6 +56,7 @@ impl Pipeline {
             dec,
             audio: None,
             audio_bytes: Arc::new(AtomicU64::new(0)),
+            silence: Vec::new(),
             precreated: false,
         })
     }
@@ -84,10 +100,16 @@ impl FrameSink for Pipeline {
         self.precreated = self.dec.precreate(w, h).is_ok();
     }
     fn on_audio(&mut self, p: &[u8]) {
-        if let Some(a) = &self.audio {
+        let Some(a) = &self.audio else { return };
+        self.audio_bytes
+            .fetch_add(p.len() as u64, Ordering::Relaxed);
+        if play_audio() && !crate::audio_settings::muted() {
             a.push(p);
-            self.audio_bytes
-                .fetch_add(p.len() as u64, Ordering::Relaxed);
+        } else {
+            if self.silence.len() < p.len() {
+                self.silence.resize(p.len(), 0);
+            }
+            a.push(&self.silence[..p.len()]);
         }
     }
 }

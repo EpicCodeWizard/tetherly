@@ -19,6 +19,13 @@ pub struct Speaker {
 }
 
 impl Speaker {
+    /// Ring plus device audio in us, one sample per device period since the last call.
+    pub fn drain_buffered(&self, f: impl FnMut(u32)) {
+        if let Some(o) = &self.out {
+            o.drain_buffered(f);
+        }
+    }
+
     fn ensure(&mut self) -> Option<&LowLatencyOutput> {
         if self.out.is_none() && self.failed.is_none() {
             match LowLatencyOutput::start(LowLatencyConfig { src_rate: RATE, cushion_ms: CUSHION_MS, ..Default::default() }) {
@@ -31,6 +38,10 @@ impl Speaker {
 }
 
 impl AudioSink for Speaker {
+    fn prepare(&mut self) {
+        self.ensure();
+    }
+
     fn pcm(&mut self, samples: &[i16], gain: f32) {
         let mut buf = std::mem::take(&mut self.buf);
         let pcm: &[i16] = if gain == 1.0 {

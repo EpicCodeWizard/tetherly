@@ -36,7 +36,7 @@ const LIBUSB_DIR: &str = r"third_party\libusb-win32-1.4.0.2\bin";
 
 pub const SWITCH: Step = Step {
     id: "driver",
-    title: "Bind libusb-win32 as the phone's driver (Apple Mobile Device Service stops until the next sign-in)",
+    title: "Bind libusb-win32 as the phone's driver (Apple Mobile Device Service stops until the phone is back on Apple's driver)",
     admin: true,
 };
 pub const RESTORE: Step = Step {
@@ -126,6 +126,50 @@ pub fn present_phone() -> Option<(pnp::Device, String)> {
 /// libusb0 is the phone's function driver and no filter sits in its stack.
 pub fn bound(d: &pnp::Device) -> bool {
     d.service.eq_ignore_ascii_case("libusb0") && d.filters().is_empty()
+}
+
+/// usbipd-win holds the phone for WSL: its VBoxUSB stub is the function driver (a forced
+/// share), one of its usbip filters sits in the stack, or `usbipd bind` recorded the device
+/// ([`usbipd_bound`]; before the attach the stack may still show libusb0). Its driver must not be
+/// touched then: a switch resets the device under the WSL session. csmuxd lets go of it too, or
+/// its open handle makes `usbipd attach` fail.
+pub fn shared_with_wsl(d: &pnp::Device) -> bool {
+    stack_shared(&d.service, &d.filters()) || usbipd_bound(&d.instance_id)
+}
+
+/// Pure: VBoxUSB (usbipd's stub) is the function driver or a usbip filter is in the stack.
+pub fn stack_shared(service: &str, filters: &[String]) -> bool {
+    let usbip = |s: &str| {
+        let s = s.to_ascii_lowercase();
+        s == "vboxusb" || s.contains("usbip")
+    };
+    usbip(service) || filters.iter().any(|f| usbip(f))
+}
+
+/// usbipd-win's bound devices (`usbipd bind`, forced or not): one subkey each, with the device's
+/// `InstanceId`. Changes to it are watched under [`USBIPD_KEY`].
+pub const USBIPD_KEY: &str = r"SOFTWARE\usbipd-win";
+const USBIPD_DEVICES: &str = r"SOFTWARE\usbipd-win\Devices";
+
+/// Instance ids usbipd-win has bound (empty when usbipd-win is not installed).
+pub fn usbipd_bound_ids() -> Vec<String> {
+    use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
+    sys::reg_subkeys(HKEY_LOCAL_MACHINE, USBIPD_DEVICES, sys::View::Default)
+        .into_iter()
+        .filter_map(|g| {
+            sys::reg_string(HKEY_LOCAL_MACHINE, &format!(r"{USBIPD_DEVICES}\{g}"), "InstanceId", sys::View::Default)
+        })
+        .collect()
+}
+
+/// `usbipd bind` recorded this device.
+pub fn usbipd_bound(instance_id: &str) -> bool {
+    in_bound_list(&usbipd_bound_ids(), instance_id)
+}
+
+/// Pure: `instance_id` is in usbipd's bound list (instance ids compare case-insensitively).
+pub fn in_bound_list(bound: &[String], instance_id: &str) -> bool {
+    !instance_id.is_empty() && bound.iter().any(|b| b.trim().eq_ignore_ascii_case(instance_id))
 }
 
 /// Read-only: (ok, detail) for "libusb0 bound to phone".
@@ -297,8 +341,8 @@ pub fn product_id(o: &Opts) -> String {
         .unwrap_or_else(|| DEFAULT_PID.into())
 }
 
-/// The switch, in the script's order. Admin. Fails without changing anything when a record
-/// already exists.
+/// The switch, in the script's order. Admin. With a record already there and the phone back on
+/// Apple's driver, the recorded package is forced on again (or the record undone and remade).
 pub fn switch_to_libusb0(o: &Opts, log: &Log) -> Outcome {
     match switch(o, log) {
         Ok(m) => Outcome::Done(m),
@@ -311,7 +355,19 @@ fn switch(o: &Opts, log: &Log) -> Result<String, String> {
         return Err("run elevated".into());
     }
     if let Some(p) = state_file() {
-        return Err(format!("{} exists: use Apple's driver first (or delete it if stale)", p.display()));
+        // Windows put Apple's driver back (it ranks a WHQL package above ours on a re-install):
+        // force ours again from the record, else undo the record and switch afresh
+        let (ok, _) = check_bound();
+        if ok {
+            return Ok("already bound".into());
+        }
+        if let Some(m) = rebind(&p, log)? {
+            return Ok(m);
+        }
+        log.line(format!("{} is stale: undoing it before switching again", p.display()));
+        if let Outcome::Failed(e) = restore_apple_driver(o, log) {
+            return Err(format!("undoing the stale switch failed: {e}"));
+        }
     }
     let src = libusb_dir().ok_or("libusb-win32 1.4.0.2 not found next to the app")?;
     let pid = product_id(o);
@@ -400,12 +456,16 @@ fn switch(o: &Opts, log: &Log) -> Result<String, String> {
         return Err("installing the phone INF failed".into());
     };
     log.line(format!("phone package: {ours}"));
-    let mut reboot = BOOL(0);
-    // SAFETY: plain call; installs on matching devices where it ranks best (pnputil /install)
-    if let Err(e) = unsafe { DiInstallDriverW(None, &HSTRING::from(inf_path.as_os_str()), DIINSTALLDRIVER_FLAGS(0), Some(&mut reboot)) } {
-        log.line(format!("install on matching devices: {e}"));
+    if dev.is_none() {
+        let mut reboot = BOOL(0);
+        // SAFETY: plain call; installs on matching devices where it ranks best (pnputil /install).
+        // With the phone plugged in it never ranks above Apple's WHQL package (it failed with
+        // 0x80070103 every time and was followed by a fixed 3 s wait), so the forced install
+        // below goes first.
+        if let Err(e) = unsafe { DiInstallDriverW(None, &HSTRING::from(inf_path.as_os_str()), DIINSTALLDRIVER_FLAGS(0), Some(&mut reboot)) } {
+            log.line(format!("install on matching devices: {e}"));
+        }
     }
-    std::thread::sleep(std::time::Duration::from_secs(3));
     if let Some(d) = &dev {
         let svc = pnp::device(&d.instance_id).map(|x| x.service).unwrap_or_default();
         if !svc.eq_ignore_ascii_case("libusb0") {
@@ -423,10 +483,10 @@ fn switch(o: &Opts, log: &Log) -> Result<String, String> {
                     Err(e) => format!("failed, {e}"),
                 }
             ));
-            std::thread::sleep(std::time::Duration::from_secs(3));
         }
-        // the phone re-attaches after the switch; give it a moment before reading it back
-        pnp::wait_ok(&d.instance_id, 10_000, 500);
+        // the call above returns once the install ran; the phone's re-attach is read back as
+        // soon as it is there instead of after a fixed 3 s
+        wait_driver(&d.instance_id, true, 10_000);
         let now = pnp::device(&d.instance_id);
         let filters = now.as_ref().map(|x| x.filters()).unwrap_or_default();
         if !filters.is_empty() {
@@ -441,6 +501,144 @@ fn switch(o: &Opts, log: &Log) -> Result<String, String> {
         }
     }
     Ok("DONE".into())
+}
+
+/// The record's package forced onto the plugged-in phone again. None: the record does not fit
+/// (another phone model, or its package is gone), so it has to be undone and made again.
+fn rebind(file: &Path, log: &Log) -> Result<Option<String>, String> {
+    let Some(mut st) = load(file) else { return Ok(None) };
+    let inf = file.parent().map(|d| d.join("pkg").join(INF_NAME));
+    let Some(inf) = inf.filter(|p| p.exists()) else { return Ok(None) };
+    let Some((dev, pid)) = present_phone() else {
+        return Err("the phone is not on USB".into());
+    };
+    let hwid = format!(r"USB\VID_{APPLE_VID}&PID_{pid}");
+    if st.our_package.is_none() || !st.hwid.eq_ignore_ascii_case(&hwid) {
+        return Ok(None);
+    }
+    log.line(format!("the phone is back on '{}': forcing libusb0 again", dev.service));
+    st.amds_stopped |= apple::stop(log);
+    st.device = Some(dev.instance_id.clone());
+    save(&st)?;
+    if !pnp::wait_ok(&dev.instance_id, 15_000, 250) {
+        return Err("the phone did not come back after stopping Apple Mobile Device Service".into());
+    }
+    // Apple's re-install brought AppleLowerFilter back; libusb0 must never run on top of it
+    let now = pnp::device(&dev.instance_id).unwrap_or(dev.clone());
+    let filters = now.filters();
+    if !filters.is_empty() {
+        pnp::clear_filters(&dev.instance_id, !now.upper_filters.is_empty(), !now.lower_filters.is_empty())?;
+        for f in filters {
+            if !st.filters_removed.contains(&f) {
+                st.filters_removed.push(f);
+            }
+        }
+        save(&st)?;
+    }
+    let mut reboot = BOOL(0);
+    // SAFETY: plain call with strings that outlive it
+    let r = unsafe { UpdateDriverForPlugAndPlayDevicesW(None, &HSTRING::from(hwid.as_str()), &HSTRING::from(inf.as_os_str()), INSTALLFLAG_FORCE, Some(&mut reboot)) };
+    if let Err(e) = r {
+        return Err(format!("forcing the phone onto libusb0 failed: {e}"));
+    }
+    wait_driver(&dev.instance_id, true, 10_000);
+    log_device(log, &dev.instance_id);
+    let (ok, d) = check_bound();
+    if !ok {
+        return Err(format!("libusb0 is not running on the phone: {d}"));
+    }
+    Ok(Some("bound again".into()))
+}
+
+/// Waits (bounded) until the device runs with no problem on libusb0 (`libusb0`) or on any other
+/// driver (`!libusb0`). True when it does.
+fn wait_driver(id: &str, libusb0: bool, ms: u64) -> bool {
+    let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+    loop {
+        let on = pnp::device(id).is_some_and(|d| d.service.eq_ignore_ascii_case("libusb0"));
+        if pnp::status(id).ok() && on == libusb0 {
+            return true;
+        }
+        if std::time::Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// Pure: the record's original driver is a driver-store INF that can be forced back on.
+fn apple_inf_name(st: &State) -> Option<&str> {
+    st.original_driver
+        .as_deref()
+        .map(str::trim)
+        .filter(|n| n.to_ascii_lowercase().starts_with("oem") && n.to_ascii_lowercase().ends_with(".inf"))
+}
+
+/// The end of a wired mirror session: the phone goes back to Apple's driver, and the libusb0
+/// package, its signed catalog and the record stay in the driver store, so the next session's
+/// switch is a single forced install ([`rebind`]) instead of staging, catalog, certificate and
+/// signing again (and this end is one install instead of deleting both packages, a rescan and a
+/// fixed 3 s). Safe to keep: Apple's WHQL package ranks above ours at every plug-in, the
+/// certificate is public only (its key was deleted right after signing), and Uninstall
+/// ([`restore_apple_driver`]) still removes everything. Falls back to that full undo whenever
+/// the quick way cannot put Apple's driver back. Admin.
+pub fn release_to_apple(o: &Opts, log: &Log) -> Outcome {
+    if !is_elevated() {
+        return Outcome::Failed("run elevated".into());
+    }
+    let Some(file) = state_file() else {
+        return Outcome::AlreadyDone("nothing to undo (no state.json)".into());
+    };
+    let Some(st) = load(&file) else {
+        return restore_apple_driver(o, log);
+    };
+    // an old standalone csmuxd holds the phone open; the in-process one is stopped by the host
+    let _ = sys::kill_processes("csmuxd");
+    let Some((dev, pid)) = present_phone() else {
+        // unplugged: at the next plug-in Apple's package wins the ranking
+        if st.amds_stopped {
+            apple::start(log);
+        }
+        return Outcome::Done("the phone is not on USB; the libusb0 package stays staged".into());
+    };
+    if !dev.service.eq_ignore_ascii_case("libusb0") {
+        if st.amds_stopped {
+            apple::start(log);
+        }
+        return Outcome::AlreadyDone(format!("the phone is on '{}'", dev.service));
+    }
+    let Some(inf_name) = apple_inf_name(&st) else {
+        log.line("no Apple driver INF in the record: full undo");
+        return restore_apple_driver(o, log);
+    };
+    let inf = sys::system_root().join("INF").join(inf_name);
+    if !inf.exists() {
+        log.line(format!("{} is gone (Apple's driver was updated): full undo", inf.display()));
+        return restore_apple_driver(o, log);
+    }
+    let hwid = format!(r"USB\VID_{APPLE_VID}&PID_{pid}");
+    let mut reboot = BOOL(0);
+    // SAFETY: plain call with strings that outlive it
+    let r = unsafe { UpdateDriverForPlugAndPlayDevicesW(None, &HSTRING::from(hwid.as_str()), &HSTRING::from(inf.as_os_str()), INSTALLFLAG_FORCE, Some(&mut reboot)) };
+    log.line(format!(
+        "putting Apple's driver ({inf_name}) back on the phone: {}",
+        match &r {
+            Ok(()) => "ok".to_string(),
+            Err(e) => format!("failed, {e}"),
+        }
+    ));
+    if r.is_err() || !wait_driver(&dev.instance_id, false, 10_000) {
+        log.line("the phone is not on Apple's driver yet: full undo");
+        return restore_apple_driver(o, log);
+    }
+    log_device(log, &dev.instance_id);
+    if st.amds_stopped {
+        apple::start(log);
+    }
+    if !apple_ok_after_restore() {
+        log.line("Apple's usbmux is not running yet: Tetherly starts the Apple Devices app's process as the user next (else the next sign-in does)");
+    }
+    Outcome::Done("UNDONE (libusb0 package kept for the next session)".into())
 }
 
 /// Undoes the switch from the record, best effort like the script (every step runs). Admin.
@@ -482,7 +680,13 @@ pub fn restore_apple_driver(_o: &Opts, log: &Log) -> Outcome {
     if let Err(e) = pnp::rescan() {
         log.line(e);
     }
-    std::thread::sleep(std::time::Duration::from_secs(3));
+    // the rescan re-installs the phone on Apple's driver: read it back once it runs (bounded)
+    match &st.device {
+        Some(id) if pnp::status(id).present => {
+            wait_driver(id, false, 5_000);
+        }
+        _ => std::thread::sleep(std::time::Duration::from_secs(3)),
+    }
     if let Some(id) = &st.device {
         log_device(log, id);
         if st.amds_stopped {
@@ -500,7 +704,7 @@ pub fn restore_apple_driver(_o: &Opts, log: &Log) -> Outcome {
         return Outcome::Failed(format!("cannot retire {}: {e}", file.display()));
     }
     if !apple_ok_after_restore() {
-        log.line("Apple Mobile Device Service is not running yet; it starts at the next sign-in (Apple Devices startup task)");
+        log.line("Apple's usbmux is not running yet: Tetherly starts the Apple Devices app's process as the user next (else the next sign-in does)");
     }
     Outcome::Done("UNDONE".into())
 }
@@ -512,6 +716,19 @@ fn apple_ok_after_restore() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_usbipd_share_is_seen_in_the_stack_or_the_bound_list() {
+        assert!(!stack_shared("libusb0", &[]));
+        assert!(stack_shared("VBoxUSB", &[]));
+        assert!(stack_shared("libusb0", &["usbip_stub".into()]));
+        let id = r"USB\VID_05AC&PID_12A8\000081100000000000000002";
+        let bound = vec![r"usb\vid_05ac&pid_12a8\000081100000000000000002".to_string()];
+        assert!(in_bound_list(&bound, id));
+        assert!(!in_bound_list(&[], id));
+        assert!(!in_bound_list(&bound, r"USB\VID_05AC&PID_12A8\OTHER"));
+        assert!(!in_bound_list(&[String::new()], ""));
+    }
 
     const SRC: &str = "[Strings]\r\nDeviceName = \"libusb-win32\"\r\nDeviceID   = \"VID_0B05&PID_190E\"\r\n[Version]\r\nCatalogFile = libusb0.cat\r\n[Manufacturer]\r\n%VendorName% = Devices, NTX86, NTAMD64, NTARM64, NTX86.10.0...16299, NTAMD64.10.0...16299, NTARM64.10.0...16299\r\n";
 
@@ -532,6 +749,17 @@ mod tests {
         let bad = format!("{SRC}HKR,,UpperFilters,0x00010000,libusb0\r\n");
         assert!(make_inf(&bad, "12A8").unwrap_err().contains("filter"));
         assert!(make_inf("[Version]\r\n", "12A8").is_err());
+    }
+
+    #[test]
+    fn only_a_driver_store_inf_is_forced_back() {
+        let st = |d: Option<&str>| State { original_driver: d.map(str::to_string), ..State::default() };
+        assert_eq!(apple_inf_name(&st(Some("oem648.inf"))), Some("oem648.inf"));
+        assert_eq!(apple_inf_name(&st(Some(" OEM12.INF "))), Some("OEM12.INF"));
+        // in-box INFs, an empty record or none: the full undo decides
+        assert_eq!(apple_inf_name(&st(Some("usb.inf"))), None);
+        assert_eq!(apple_inf_name(&st(Some(""))), None);
+        assert_eq!(apple_inf_name(&st(None)), None);
     }
 
     #[test]

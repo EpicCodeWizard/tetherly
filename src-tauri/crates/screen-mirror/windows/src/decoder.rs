@@ -125,8 +125,13 @@ impl Decoder {
     /// hardware decoder (the own parser and the D3D11 decoder are H.264 only), whatever `o`
     /// asks for. Errs when no backend under the user's preference can decode `codec`.
     pub fn with_codec(o: &Options, codec: Codec) -> Result<Decoder, String> {
+        Self::with_codec_shared(o, codec, GpuShared::create(o.gpu_ordinal)?)
+    }
+
+    /// [`Decoder::with_codec`] on a [`GpuShared`] made earlier (AirPlay builds its presenter on
+    /// one before the phone says which codec it sends).
+    pub fn with_codec_shared(o: &Options, codec: Codec, shared: Arc<GpuShared>) -> Result<Decoder, String> {
         let best = gpu::choose(codec.job(), gpu::pref())?;
-        let shared = GpuShared::create(o.gpu_ordinal)?;
         let mut o = o.clone();
         // a host-memory decoder (the CPU) takes whole access units: its own parser, no DXVA
         if best.info().kind == gpu::Kind::Cpu {

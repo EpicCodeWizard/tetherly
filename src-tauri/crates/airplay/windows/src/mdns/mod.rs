@@ -27,6 +27,10 @@ pub struct ServiceSet {
     pub port: u16,
     pub airplay_txt: Vec<(String, String)>,
     pub raop_txt: Vec<(String, String)>,
+    /// Whether `_raop._tcp` is advertised. With audio hidden it stays on by default (its `ft`
+    /// carries the same reduced bits as `_airplay._tcp` and /info): with no RAOP service either,
+    /// iOS left the receiver out of Screen Mirroring. `TETHERLY_AIRPLAY_HIDE=raop|both` drops it.
+    pub raop: bool,
     /// Host label prefix; the interface index is appended.
     pub host_base: String,
 }
@@ -41,10 +45,9 @@ impl ServiceSet {
         dns::Advert {
             host: format!("{host}.local"),
             ip,
-            services: vec![
-                dns::Service { instance: self.name.clone(), service_type: dns::AIRPLAY.into(), port: self.port, txt: txt(&self.airplay_txt) },
-                dns::Service { instance: self.raop_instance(), service_type: dns::RAOP.into(), port: self.port, txt: txt(&self.raop_txt) },
-            ],
+            services: std::iter::once(dns::Service { instance: self.name.clone(), service_type: dns::AIRPLAY.into(), port: self.port, txt: txt(&self.airplay_txt) })
+                .chain(self.raop.then(|| dns::Service { instance: self.raop_instance(), service_type: dns::RAOP.into(), port: self.port, txt: txt(&self.raop_txt) }))
+                .collect(),
         }
     }
 }
@@ -75,11 +78,11 @@ fn advertise_on(set: &ServiceSet, i: &ifaces::Iface, use_windows: bool, log: &Lo
         // the PC's own .local name, which Windows mDNS answers on every interface
         let pc = windns::machine_host().unwrap_or_else(|| host.clone());
         let a = windns::Registration::register(&set.name, "_airplay._tcp", &pc, i.ip, set.port, &set.airplay_txt, i.index);
-        let r = windns::Registration::register(&set.raop_instance(), "_raop._tcp", &pc, i.ip, set.port, &set.raop_txt, i.index);
+        let r = if set.raop { windns::Registration::register(&set.raop_instance(), "_raop._tcp", &pc, i.ip, set.port, &set.raop_txt, i.index).map(Some) } else { Ok(None) };
         match (a, r) {
             (Ok(a), Ok(r)) => {
-                log(&format!("advertising on {} ({}) through Windows as {pc}.local", i.friendly, i.ip));
-                return Way::Windows(vec![a, r]);
+                log(&format!("advertising on {} ({}) through Windows as {pc}.local{}", i.friendly, i.ip, if set.raop { "" } else { " (no audio service)" }));
+                return Way::Windows(std::iter::once(a).chain(r).collect());
             }
             (a, r) => {
                 let why = a.err().or(r.err()).unwrap_or_default();

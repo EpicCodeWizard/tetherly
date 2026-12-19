@@ -5,9 +5,11 @@
 use std::path::{Path, PathBuf};
 use windows::core::{Interface, HSTRING};
 
-const SHORTCUT_FOLDER: &str = r"Tetherly\Phone media";
+/// Not under a "Tetherly" folder: Start and search would show these phone apps' icons (Apple
+/// Music) as Tetherly's.
+const SHORTCUT_FOLDER: &str = "iPhone media";
 /// Where earlier builds put the shortcuts; emptied and removed as they are rewritten.
-const OLD_SHORTCUT_FOLDER: &str = "ancs-bridge media";
+const OLD_SHORTCUT_FOLDERS: [&str; 2] = ["ancs-bridge media", r"Tetherly\Phone media"];
 
 pub fn apple_png(size: u32) -> Vec<u8> {
     let s = size as f64 / 256.0;
@@ -129,13 +131,14 @@ pub fn prepare(name: &str, aumid: &str, app_icon: Option<&Path>) {
         tracing::debug!("could not register media AUMID {aumid}: {e}");
     }
     let lnk = shortcut_path(name);
-    let old = shortcut_dir()
-        .parent()
-        .and_then(Path::parent)
-        .map(|programs| programs.join(OLD_SHORTCUT_FOLDER));
-    if let Some(old) = old {
-        let _ = std::fs::remove_file(old.join(format!("{}.lnk", file_safe(name))));
-        let _ = std::fs::remove_dir(&old); // only succeeds once it is empty
+    if let Some(programs) = shortcut_dir().parent() {
+        for folder in OLD_SHORTCUT_FOLDERS {
+            let old = programs.join(folder);
+            let _ = std::fs::remove_file(old.join(format!("{}.lnk", file_safe(name))));
+            let _ = std::fs::remove_dir(&old); // only succeeds once it is empty
+        }
+        // the "Tetherly" folder the old media folder sat in, once nothing else is left in it
+        let _ = std::fs::remove_dir(programs.join("Tetherly"));
     }
     if let Err(e) = std::fs::create_dir_all(shortcut_dir())
         .map_err(|e| windows::core::Error::new(windows::core::HRESULT(-1), e.to_string()))

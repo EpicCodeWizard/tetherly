@@ -82,36 +82,96 @@ pub fn sample(reply: &TimingPacket, t4_us: i64) -> TimingSample {
     TimingSample { offset_us: ((t2 - t1) + (t3 - t4_us)) / 2, rtt_us: (t4_us - t1) - (t3 - t2) }
 }
 
-/// The last eight samples; the one with the smallest delay gives the offset.
+/// Samples kept for the best-delay pick.
+pub const WINDOW: usize = 8;
+/// A sample older than the window's span (eight requests at the steady period) is dropped, so a
+/// stale low-delay sample cannot pin the offset after the clocks drifted.
+pub const WINDOW_AGE: Duration = Duration::from_secs(PERIOD.as_secs() * WINDOW as u64);
+/// UxPlay's `-reset` default: this many timing requests in a row without a reply means the
+/// phone is gone (15 at 3 s each after the burst).
+pub const MAX_MISSES: u32 = 15;
+
+/// The last eight samples, each with the time it arrived; the one with the smallest delay
+/// among those younger than [`WINDOW_AGE`] gives the offset.
 #[derive(Default, Clone)]
 pub struct Window {
-    s: [TimingSample; 8],
+    s: [Option<(Instant, TimingSample)>; WINDOW],
     n: usize,
 }
 
 impl Window {
-    pub fn add(&mut self, s: TimingSample) {
-        self.s[self.n % 8] = s;
+    pub fn add(&mut self, s: TimingSample, at: Instant) {
+        self.s[self.n % WINDOW] = Some((at, s));
         self.n += 1;
     }
-    pub fn best(&self) -> Option<TimingSample> {
-        self.s[..self.n.min(8)].iter().filter(|s| s.rtt_us >= 0).min_by_key(|s| s.rtt_us).copied()
+    pub fn best(&self, now: Instant) -> Option<TimingSample> {
+        self.s
+            .iter()
+            .flatten()
+            .filter(|(at, s)| s.rtt_us >= 0 && now.saturating_duration_since(*at) <= WINDOW_AGE)
+            .min_by_key(|(_, s)| s.rtt_us)
+            .map(|(_, s)| *s)
     }
 }
 
+/// When to send and when to give up. Pure: the caller passes the time.
+#[derive(Clone, Debug)]
+pub struct Schedule {
+    next: Instant,
+    sent: u32,
+    /// Requests sent since the last reply.
+    unanswered: u32,
+}
+
+impl Schedule {
+    pub fn new(now: Instant) -> Schedule {
+        Schedule { next: now, sent: 0, unanswered: 0 }
+    }
+    pub fn due(&self, now: Instant) -> bool {
+        now >= self.next
+    }
+    /// A request went out at `now`. The next is a period after this one, not after when this one
+    /// was due: a stalled loop sends one request, never a catch-up burst.
+    pub fn sent(&mut self, now: Instant) {
+        self.sent += 1;
+        self.unanswered += 1;
+        self.next = now + if self.sent < BURST { BURST_PERIOD } else { PERIOD };
+    }
+    pub fn answered(&mut self) {
+        self.unanswered = 0;
+    }
+    pub fn unanswered(&self) -> u32 {
+        self.unanswered
+    }
+    /// [`MAX_MISSES`] requests in a row went unanswered, the last for a full period.
+    pub fn dead(&self, now: Instant) -> bool {
+        self.unanswered >= MAX_MISSES && self.due(now)
+    }
+}
+
+/// Why [`run_client`] returned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClientEnd {
+    Done,
+    /// This many requests in a row got no reply.
+    NoReplies(u32),
+}
+
 /// Requests on UxPlay's schedule until `done`; `on_sample` gets the best offset after each reply.
-pub fn run_client(sock: &UdpSocket, peer: SocketAddr, done: &dyn Fn() -> bool, on_sample: &mut dyn FnMut(TimingSample)) {
+pub fn run_client(sock: &UdpSocket, peer: SocketAddr, done: &dyn Fn() -> bool, on_sample: &mut dyn FnMut(TimingSample)) -> ClientEnd {
     let _ = sock.set_read_timeout(Some(Duration::from_millis(50)));
-    let mut next = Instant::now();
-    let mut sent = 0u32;
+    let mut sched = Schedule::new(Instant::now());
     let mut win = Window::default();
     let mut buf = [0u8; 128];
     while !done() {
-        if Instant::now() >= next {
+        let now = Instant::now();
+        if sched.dead(now) {
+            return ClientEnd::NoReplies(sched.unanswered());
+        }
+        if sched.due(now) {
             let p = TimingPacket::request(us_to_ntp(now_us()));
             let _ = sock.send_to(&p.encode(), peer);
-            sent += 1;
-            next += if sent < BURST { BURST_PERIOD } else { PERIOD };
+            sched.sent(now);
         }
         if let Ok((n, from)) = sock.recv_from(&mut buf) {
             let t4 = now_us();
@@ -119,13 +179,16 @@ pub fn run_client(sock: &UdpSocket, peer: SocketAddr, done: &dyn Fn() -> bool, o
                 && let Some(r) = TimingPacket::decode(&buf[..n])
                 && r.kind == REPLY
             {
-                win.add(sample(&r, t4));
-                if let Some(b) = win.best() {
+                sched.answered();
+                let at = Instant::now();
+                win.add(sample(&r, t4), at);
+                if let Some(b) = win.best(at) {
                     on_sample(b);
                 }
             }
         }
     }
+    ClientEnd::Done
 }
 
 /// Answers one timing request like a sender (tests).
@@ -169,9 +232,74 @@ mod tests {
         let s = sample(&r, 1_001_100);
         assert_eq!(s.rtt_us, 1_000);
         assert!((s.offset_us - 4_000_000).abs() <= 1);
+        let t = Instant::now();
         let mut w = Window::default();
-        w.add(TimingSample { offset_us: 10, rtt_us: 900 });
-        w.add(TimingSample { offset_us: 20, rtt_us: 300 });
-        assert_eq!(w.best().unwrap().offset_us, 20);
+        w.add(TimingSample { offset_us: 10, rtt_us: 900 }, t);
+        w.add(TimingSample { offset_us: 20, rtt_us: 300 }, t);
+        assert_eq!(w.best(t).unwrap().offset_us, 20);
+    }
+
+    #[test]
+    fn window_ages_samples_out() {
+        let t = Instant::now();
+        let mut w = Window::default();
+        w.add(TimingSample { offset_us: 1, rtt_us: 100 }, t);
+        w.add(TimingSample { offset_us: 2, rtt_us: 900 }, t + Duration::from_secs(10));
+        assert_eq!(w.best(t + WINDOW_AGE).unwrap().offset_us, 1);
+        // the low-delay sample is older than the window now; the later one still counts
+        assert_eq!(w.best(t + WINDOW_AGE + Duration::from_millis(1)).unwrap().offset_us, 2);
+        assert_eq!(w.best(t + Duration::from_secs(10) + WINDOW_AGE + Duration::from_millis(1)), None);
+        // the ninth sample overwrites the first
+        for i in 0..WINDOW as i64 {
+            w.add(TimingSample { offset_us: 100 + i, rtt_us: 500 + i }, t);
+        }
+        assert_eq!(w.best(t).unwrap().offset_us, 100);
+    }
+
+    #[test]
+    fn schedule_has_no_catch_up_burst() {
+        let t0 = Instant::now();
+        let mut s = Schedule::new(t0);
+        let mut now = t0;
+        for _ in 0..BURST {
+            assert!(s.due(now));
+            s.sent(now);
+            assert!(!s.due(now));
+            now += if s.sent < BURST { BURST_PERIOD } else { PERIOD };
+        }
+        // steady state: a loop stalled for 20 s sends one request, then waits a full period
+        let late = now + Duration::from_secs(20);
+        assert!(s.due(late));
+        s.sent(late);
+        assert!(!s.due(late));
+        assert!(!s.due(late + PERIOD - Duration::from_millis(1)));
+        assert!(s.due(late + PERIOD));
+    }
+
+    #[test]
+    fn misses_end_the_session_after_the_limit() {
+        let t0 = Instant::now();
+        let mut s = Schedule::new(t0);
+        let mut now = t0;
+        for i in 1..=MAX_MISSES {
+            assert!(!s.dead(now), "dead after {} misses", i - 1);
+            s.sent(now);
+            now += PERIOD;
+            if i == 5 {
+                // a reply resets the count
+                s.answered();
+            }
+        }
+        assert_eq!(s.unanswered(), MAX_MISSES - 5);
+        for _ in 0..5 {
+            assert!(!s.dead(now));
+            s.sent(now);
+            assert!(!s.dead(now), "the last request gets its full period");
+            now += PERIOD;
+        }
+        assert_eq!(s.unanswered(), MAX_MISSES);
+        assert!(s.dead(now));
+        s.answered();
+        assert!(!s.dead(now));
     }
 }

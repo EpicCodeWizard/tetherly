@@ -13,6 +13,9 @@ pub use crate::options::{
     UsbWait,
 };
 
+/// Live audio switch for a mirror started with audio ([`Options::audio`]): play or drop.
+pub use crate::app::{play_audio, set_play_audio};
+
 /// `run`'s exit code when a mirror is already running in this process.
 pub const ALREADY_RUNNING_IN_PROCESS: i32 = 9;
 
@@ -116,12 +119,12 @@ pub mod muxd {
 
     use super::*;
 
-    /// csmuxd's flags: `--serial`, `-v`, `--no-take-over`, `--priority high|normal`.
+    /// csmuxd's flags: `--serial`, `-v`, `--priority high|normal`.
     pub use ::usb::csmuxd::MuxdArgs as Options;
 
     static MUXD_BUSY: AtomicBool = AtomicBool::new(false);
 
-    /// Serves usbmuxd on 127.0.0.1:27015 until `ctx.stop`; 0 also when csmuxd already runs.
+    /// Serves usbmuxd on csmuxd's port until `ctx.stop`; 0 also when csmuxd already runs.
     pub fn run(opts: Options, ctx: Ctx) -> i32 {
         if MUXD_BUSY.swap(true, Ordering::SeqCst) {
             ctx.out("csmuxd is already running");

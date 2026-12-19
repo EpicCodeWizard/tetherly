@@ -3,9 +3,10 @@
 //! protocol follows UxPlay and RPiPlay, and FairPlay is UxPlay's playfair C (GPL-3.0).
 //!
 //! The path: mDNS ([`mdns`]), `GET /info`, two `POST /fp-setup`, `SETUP` with `ekey`/`eiv`
-//! and NTP timing, `SETUP` of stream 110 (video) and 96 (audio, drained), `RECORD`, then
-//! `POST /feedback` every few seconds until a `TEARDOWN`. Features `0x527FFEE6` (no pairing:
-//! plaintext RTSP), bit 42 for HEVC when the setting is on.
+//! and NTP timing, `SETUP` of stream 110 (video) and 96 (audio; always taken while mirroring,
+//! iOS needs it, and played or dropped live per the audio choice), `RECORD`, then `POST /feedback` every few seconds
+//! until a `TEARDOWN`. Features `0x527FFEE6` (no pairing: plaintext RTSP), bit 42 for HEVC
+//! when the setting is on.
 //!
 //! What the phone can be told (all in [`settings`]): the name (63 bytes), the model (Apple TV
 //! only: AppleTV3,2, overridable in an advanced field), the display box (the phone fits its

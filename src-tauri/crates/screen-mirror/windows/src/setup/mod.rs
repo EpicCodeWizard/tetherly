@@ -4,8 +4,9 @@
 //!   2. libusb-win32 bound as the phone's function driver ([`driver::switch_to_libusb0`]), never
 //!      as a filter on Apple's stack; undone exactly by [`driver::restore_apple_driver`].
 //!
-//! While the phone is on libusb0, Apple's usbmux cannot see it; the other features reach it
-//! through csmuxd (127.0.0.1:27015). No firewall rule is needed. The DLL copies are recorded in
+//! While the phone is on libusb0, Apple's usbmux cannot see it; csmuxd (127.0.0.1:27016) serves
+//! the mirror, and every cable feature only when the PC uses Tetherly's own driver. Otherwise the
+//! phone is on libusb0 only for a wired screen mirror session. No firewall rule is needed. The DLL copies are recorded in
 //! `%ProgramData%\Tetherly\setup\screen-mirror\postinstall-state.json` (`copiedDll`, as the
 //! script's file next to it, which is still read).
 

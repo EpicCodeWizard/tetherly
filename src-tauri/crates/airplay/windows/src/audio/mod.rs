@@ -30,6 +30,8 @@ type CbcEnc = cbc::Encryptor<Aes128>;
 /// Where decoded audio goes: interleaved stereo s16 at 44.1 kHz. Created, used and dropped on
 /// the stream's thread.
 pub trait AudioSink {
+    /// The stream was set up: open the output now, so the first packet does not wait for it.
+    fn prepare(&mut self) {}
     /// One packet; `gain` is the sender's volume (linear, 0 mutes).
     fn pcm(&mut self, samples: &[i16], gain: f32);
     /// FLUSH: what is queued is stale (pause, seek, track change).

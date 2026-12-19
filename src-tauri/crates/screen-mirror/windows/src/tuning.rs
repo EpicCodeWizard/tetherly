@@ -6,7 +6,7 @@ use crate::options::Options;
 use tetherly_windows::cpu::{self, Role};
 use tetherly_windows::process::{self, Shared, service_pid};
 use tetherly_windows::thread::{HotThread, Mmcss, THREAD_PRIORITY_TIME_CRITICAL};
-use usb::amds::{AMDS_BOOST, Boost, BoostRules, FRAME_SERVER_BOOST, amds_pid};
+use usb::amds::{AMDS_BOOST, Boost, BoostRules, FRAME_SERVER_BOOST, muxd_pid};
 use windows::Win32::System::Memory::{QUOTA_LIMITS_HARDWS_MAX_DISABLE, QUOTA_LIMITS_HARDWS_MIN_DISABLE};
 use windows::core::w;
 
@@ -69,7 +69,7 @@ pub fn plan_report(o: &Options) -> String {
 }
 
 
-/// The usbmux service (AMDS or csmuxd) and the Frame Server at HIGH (and GPU HIGH) while we run;
+/// The usbmux service (csmuxd) and the Frame Server at HIGH (and GPU HIGH) while we run;
 /// it relays our lockdown traffic. A refusal is reported once.
 const BOOST: BoostRules = BoostRules {
     gpu: true,
@@ -91,8 +91,8 @@ impl Boosts {
         if amds {
             out.extend(self.amds.refresh(
                 AMDS_BOOST,
-                amds_pid(),
-                "usbmux service on 127.0.0.1:27015 (Apple Mobile Device Service or csmuxd)",
+                muxd_pid(),
+                "usbmux service (csmuxd)",
                 &BOOST,
             ));
         }
