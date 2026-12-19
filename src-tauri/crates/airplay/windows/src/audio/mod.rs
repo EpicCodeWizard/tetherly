@@ -1,6 +1,3 @@
-//! Rebuilt 2026-12-08 after the original `audio.rs` was deleted with no copy left; same public
-//! API (what `server.rs`, `speaker.rs` and the tests crate use).
-//!
 //! AirPlay audio (stream type 96, "realtime" RTP over UDP), the receiver side UxPlay and
 //! RPiPlay implement: each RTP payload is AES-128-CBC encrypted with the session key and SETUP's
 //! `eiv` (IV reset per packet, a trailing partial block in the clear), then ALAC, AAC-LC or

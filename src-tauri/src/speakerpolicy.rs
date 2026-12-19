@@ -1,5 +1,5 @@
 //! When this PC may be the phone's speaker (the `bluetooth-speaker` row, an A2DP sink through
-//! `AudioPlaybackConnection`). The owner's rule, and the only case: the Screen window is open and
+//! `AudioPlaybackConnection`). The only case: the Screen window is open and
 //! Bluetooth is the only link with the phone (no cable, no Wi-Fi). The window then starts the row
 //! and shows "Audio only" instead of video. During a call (the phone row ringing, dialing or in
 //! call) the role is removed completely: the row is stopped, which closes the sink, and the
@@ -54,7 +54,7 @@ pub struct Links {
     pub settled: bool,
 }
 
-/// Why the speaker may not run now, or None when the owner's rule holds.
+/// Why the speaker may not run now, or None when the rule holds.
 pub fn decide(window_open: bool, l: Links, in_call: bool) -> Option<&'static str> {
     if in_call {
         Some(*ON_CALL)
@@ -210,7 +210,7 @@ mod tests {
         assert_eq!(decide(false, l(false, false, true, true), false), Some(*NOT_FROM_WINDOW));
         assert_eq!(decide(true, l(true, false, true, true), false), Some(*LINK_UP));
         assert_eq!(decide(true, l(false, true, true, true), false), Some(*LINK_UP));
-        // the Wi-Fi drop of 23:06: the phone app closed, every link went down at once
+        // a Wi-Fi drop: the phone app closed, every link went down at once
         assert_eq!(decide(true, l(false, false, false, false), false), Some(*NO_BLUETOOTH));
         assert_eq!(decide(true, l(false, false, false, true), false), Some(*NO_BLUETOOTH));
         // Wi-Fi just dropped, Bluetooth still up: wait for it to come back first

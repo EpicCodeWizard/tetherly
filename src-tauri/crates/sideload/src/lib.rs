@@ -116,8 +116,6 @@ impl Sideload {
         cfg
     }
 
-    // ---- account ----
-
     /// Signs in with an Apple ID. `two_factor` is asked for the code (and may answer "send an SMS" or
     /// "call me" first). The password is used for this call only; the session tokens go to Credential
     /// Manager keyed by the Apple ID.
@@ -177,8 +175,6 @@ impl Sideload {
         r
     }
 
-    // ---- devices ----
-
     pub async fn devices_list(&self, progress: ProgressFn) -> DevicesReport {
         let rep = self.reporter(Op::Devices, progress);
         let r = devices::list().await;
@@ -190,8 +186,6 @@ impl Sideload {
     pub async fn developer_mode_status(&self, udid: &str) -> DeveloperModeReport {
         devices::developer_mode(udid).await
     }
-
-    // ---- push ----
 
     /// The steps of the push with any backend (the real one, or a mock in the tests).
     pub async fn push_with<B, M>(&self, op: Op, req: PushRequest, make: M, progress: ProgressFn, cancel: CancellationToken) -> InstallReport
@@ -279,8 +273,6 @@ impl Sideload {
         self.push_with(op, req, move || backend::RealBackend::new(paths), progress, cancel).await
     }
 
-    // ---- refresh schedule ----
-
     /// Install records with their expiry, for one phone or all. No network, no phone.
     pub fn refresh_status(&self, udid: Option<&str>) -> Vec<RefreshStatus> {
         let (cfg, _) = SideloadConfig::load(&self.paths.config);
@@ -294,8 +286,6 @@ impl Sideload {
         let (cfg, _) = SideloadConfig::load(&self.paths.config);
         records::due(&records::load(&self.paths.installs()), Utc::now(), &cfg.refresh)
     }
-
-    // ---- uninstall ----
 
     pub async fn uninstall_app(&self, udid: &str, progress: ProgressFn, cancel: CancellationToken) -> OpReport {
         let rep = self.reporter(Op::Uninstall, progress);
@@ -333,7 +323,7 @@ impl Sideload {
     }
 }
 
-// ---- the same calls on the real context, for the Tauri commands ----
+// the same calls on the real context, for the Tauri commands
 
 pub async fn account_sign_in(apple_id: &str, password: &str, two_factor: TwoFactorFn, progress: ProgressFn, cancel: CancellationToken) -> SignInReport {
     system().account_sign_in(apple_id, password, two_factor, progress, cancel).await

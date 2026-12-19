@@ -81,8 +81,6 @@ pub trait BleConnector: std::fmt::Debug + Send + Sync {
     fn connect(&self) -> BoxFut<Result<GattLink, String>>;
 }
 
-// ---------------------------------------------------------------------- framing
-
 pub fn chunk_size(mtu: usize) -> usize {
     mtu.max(MIN_MTU) - ATT_OVERHEAD
 }
@@ -164,8 +162,6 @@ pub fn bridge(link: GattLink) -> Stream {
     });
     Box::new(a)
 }
-
-// ---------------------------------------------------------------------- simulated Bluetooth
 
 /// An in-memory Bluetooth LE link for tests: a chosen MTU (20 to 185 bytes of payload, ATT MTU 23
 /// to 188), a delay per write (slow radio) and a switch to make the phone unreachable. Each

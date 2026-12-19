@@ -1,9 +1,9 @@
-//! File drive setup (was `postinstall.ps1` / `postuninstall.ps1`): the volume DLL, folder icons
-//! and WinFsp installer next to the exe, and WinFsp itself from the bundled, hash- and
-//! signature-checked MSI (Windows Installer API, no msiexec). The wireless speed test's firewall
-//! rules are gone (netbench is a test tool now); rules an older setup added are still removed on
-//! uninstall. Undo record: `%LOCALAPPDATA%\Tetherly\postinstall\files-windows.json` (same file and
-//! keys as the script). Apple Mobile Device Service is checked, never touched.
+//! File drive setup: the volume DLL, folder icons and WinFsp installer next to the exe, and
+//! WinFsp itself from the bundled, hash- and signature-checked MSI (Windows Installer API, no
+//! msiexec). Firewall rules an older setup added for the wireless speed test are still removed
+//! on uninstall. Undo record: `%LOCALAPPDATA%\Tetherly\postinstall\files-windows.json` (file
+//! and keys fixed so older records still load). Apple Mobile Device Service is checked, never
+//! touched.
 
 use std::path::{Path, PathBuf};
 

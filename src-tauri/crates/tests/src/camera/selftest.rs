@@ -1844,7 +1844,7 @@ pub fn test_ds_filter(o: &Options) {
         record(name64, R::Fail, &e);
         return;
     }
-    // the x64 probe runs in this process; the 32-bit graph check needed a separate x86 exe
+    // the x64 probe runs in this process; a 32-bit graph check would need a separate x86 exe
     let probe = |name: &str| {
         let args: Vec<String> = ["--capture", friendly.as_str(), "--seconds", "3"]
             .iter()

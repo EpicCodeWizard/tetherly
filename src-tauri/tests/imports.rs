@@ -3,7 +3,7 @@
 //! that is "entry point not found" on an older PC. Anything newer must be looked up at run time
 //! (GetProcAddress, QueryInterface, ApiInformation) instead. A DLL nobody has classified fails
 //! too, so a new dependency gets a look. The same check by hand: `dumpbin /imports tetherly.exe`.
-//! Minimum versions are Microsoft Learn's "Minimum supported client"; COMPATIBILITY.md has the URLs.
+//! Minimum versions are Microsoft Learn's "Minimum supported client".
 
 use std::collections::BTreeMap;
 

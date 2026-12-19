@@ -403,7 +403,7 @@ mod tests {
         let v6 = MethodId::new(Set::Diff, "tcp-ipv6");
         let v4 = MethodId::new(Set::Same, "tcp");
         let six = "[2001:db8::5]:47001";
-        // five profiles share the phone's IPv6 address, as on the user's PC
+        // five profiles share the phone's IPv6 address, as happens in practice
         let mut profiles: Vec<Profile> = (0..5).map(|i| profile(&format!("p{i}"), net(&format!("n{i}")), i, Some(link(v6.clone(), six, "10.0.0.9")))).collect();
         profiles.push(profile("home", net("home"), 9, Some(link(v4.clone(), "192.168.1.5:47001", "192.168.1.20"))));
         let saved = BTreeMap::new();

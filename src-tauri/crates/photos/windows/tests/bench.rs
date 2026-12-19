@@ -1,4 +1,4 @@
-//! Latency pass 2026-12: the window's first screen of photos against the data link's fake phone.
+//! The window's first screen of photos against the data link's fake phone.
 //! Each round starts with no open channels (the transport is pulled and plugged back), then does
 //! what the panel does: albums and the first page at once, then the first visible thumbnail (a
 //! cache miss). Host-only: the link's framing plus the PC side, not a real transport.

@@ -14,7 +14,7 @@ use windows::core::{HSTRING, PCWSTR};
 
 const DNS_REQUEST_PENDING: u32 = 9506;
 
-/// The PC's DNS host name (`DESKTOP` for `DESKTOP.local`), the name Windows mDNS answers A queries for.
+/// The PC's DNS host name (`DESKTOP-PC` for `DESKTOP-PC.local`), the name Windows mDNS answers A queries for.
 pub fn machine_host() -> Option<String> {
     use windows::Win32::System::SystemInformation::{ComputerNameDnsHostname, GetComputerNameExW};
     let mut buf = [0u16; 256];

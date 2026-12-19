@@ -28,5 +28,5 @@ features = [
 ]
 
 [features]
-# no hooks left (the cable/Wi-Fi failover went to the data link); kept for tetherly-tests' feature list
+# empty (cable/Wi-Fi failover lives in the data link); kept for tetherly-tests' feature list
 test-hooks = []

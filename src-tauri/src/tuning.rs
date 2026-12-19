@@ -267,7 +267,7 @@ mod tests {
         warm_start();
         warm_start();
         let l = warm_lines();
-        // the NVIDIA driver loads moved into gpu::warm ("gpu device"), so five steps and the total
+        // the NVIDIA driver loads are part of gpu::warm ("gpu device"): five steps and the total
         let steps = ["libusb0", "tetherfs_volume+winfsp", "imaging", "mfsensorgroup", "gpu device"];
         assert_eq!(l.len(), steps.len() + 1, "{l:?}");
         for (line, step) in l.iter().zip(steps) {

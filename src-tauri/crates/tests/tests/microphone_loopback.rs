@@ -267,7 +267,7 @@ fn ingest_s16_to_filter_reader_odd_packets() {
 }
 
 /// The C++ filter from the DLL (no registration) reading the Rust-made ring through a graph in
-/// this process (was ds_loopback.exe).
+/// this process.
 fn cpp_filter(arch: &str) {
     let Some(dll) = common::native(arch, "continuitymicrophone_ds.dll") else {
         eprintln!("SKIP {arch}: build native/ds_filter first (build.cmd)");

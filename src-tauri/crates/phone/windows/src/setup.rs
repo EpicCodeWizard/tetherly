@@ -1,9 +1,9 @@
-//! Phone calls setup (was `msix\free-channel.ps1` / `msix\restore-channel.ps1`): the in-box
+//! Phone calls setup: the in-box
 //! Windows Hands-Free driver (`BthHFEnum`) holds the iPhone's Hands-Free channel, so phone calls'
 //! RFCOMM-AT engine cannot open it. Freeing the channel disables that device (Device Manager's
 //! disable, kept across restarts); restoring enables it again. Needs the phone paired with
 //! Windows first: the device only exists after pairing. Nothing is recorded: restore enables
-//! every iPhone Hands-Free device, as the script did.
+//! every iPhone Hands-Free device.
 //!
 //! The same setup turns Windows' in-box A2DP sink for the iPhone off (`crate::sink`): with it and
 //! the Hands-Free device disabled, Windows cannot take the phone's audio or calls whether Tetherly
@@ -26,7 +26,7 @@ pub const RESTORE_CHANNEL: Step = Step {
     admin: true,
 };
 
-/// The script's filter: service BthHFEnum and a name that contains "iPhone" (any case), or
+/// Service BthHFEnum and a name that contains "iPhone" (any case), or
 /// Apple's Bluetooth vendor id (a renamed phone).
 pub fn is_iphone_hands_free(d: &pnp::Device) -> bool {
     d.service.eq_ignore_ascii_case(HF_SERVICE) && crate::sink::is_apple(d)

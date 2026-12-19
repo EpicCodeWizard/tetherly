@@ -23,7 +23,7 @@ pub enum Op {
 }
 
 /// The steps of `install_app` and `refresh_app`, in order. `session` and `device_check` come
-/// first and are quick; the seven in the owner's list follow.
+/// first and are quick; the seven push steps follow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StepId {
@@ -52,7 +52,7 @@ pub enum StepId {
 }
 
 impl StepId {
-    /// The seven steps of the push, as the owner listed them, for a step list in the UI.
+    /// The seven steps of the push, for a step list in the UI.
     pub const PUSH: [StepId; 7] = [
         StepId::Device,
         StepId::Cert,

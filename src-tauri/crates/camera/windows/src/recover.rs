@@ -36,7 +36,7 @@ mod tests {
         assert!(!stalled(0.5, false, false));
         assert!(!stalled(STALL_S, false, false));
         assert!(stalled(STALL_S + 0.1, false, false));
-        // the incident: one frame 89 s ago, the MF source repeating it
+        // one frame 89 s ago, the MF source repeating it
         assert!(stalled(89.0, false, false));
     }
 

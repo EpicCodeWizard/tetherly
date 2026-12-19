@@ -240,7 +240,7 @@ async fn held_link_new_pc_new_phone() {
 
     let lat = p.latency.lock().unwrap().clone();
     let held: Vec<&serde_json::Value> = lat.iter().filter(|v| v["link"] == "held").collect();
-    // the opening status handshake is a held session too now (one channel, no probe connection)
+    // the opening status handshake is a held session too (one channel, no probe connection)
     assert_eq!(held.len(), 6, "{lat:?}");
     assert!(held.iter().any(|v| v["direction"] == "phone to pc" && v["stages"].as_array().unwrap().iter().any(|s| s["name"] == "clipboard write")));
     assert!(held.iter().any(|v| v["direction"] == "pc to phone" && v["stages"].as_array().unwrap().iter().any(|s| s["name"] == "clipboard read")));

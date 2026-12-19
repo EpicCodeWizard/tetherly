@@ -236,7 +236,7 @@ impl Supervisor {
 
     /// Runs until `stop_rx` fires, then shuts down; always returns [`ExitCode::Interrupted`].
     pub fn run(&mut self, stop_rx: &Receiver<()>, emit: &mut Emit<'_>) -> ExitCode {
-        // Clone receivers so `select!` doesn't borrow `self` across the arms.
+        // cloned so `select!` doesn't borrow `self` across the arms
         let state_rx = self.state_rx.clone();
         let watch_rx = self.watch_rx.clone();
         let radio_rx = self.radio_rx.clone();

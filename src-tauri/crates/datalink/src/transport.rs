@@ -113,8 +113,6 @@ pub trait Transport: Send + Sync {
     }
 }
 
-// ---------------------------------------------------------------------- wired
-
 use crate::transport_usbmux as usbmux_client;
 
 /// usbmux to the phone's port 47140. Each stream is its own usbmux connection.
@@ -170,8 +168,6 @@ impl Transport for Wired {
         (!self.gone.is_cancelled()).then(|| Arc::new(Wired::on(self.device_id)) as Arc<dyn Transport>)
     }
 }
-
-// ---------------------------------------------------------------------- wifi
 
 /// One wireless way to the phone's data port, taken from a probe method that worked.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -289,10 +285,9 @@ impl Transport for Wifi {
     }
 }
 
-// ---------------------------------------------------------------------- bluetooth
-
 /// The data pair of the PC's link service (`8B1F5A33`/`8B1F5A34`, the phone app connects to the
-/// PC). One carrier per phone open, no extra streams: the raw byte stream is cut into chunks of ATT MTU - 3, one write or notification each.
+/// PC). One carrier per phone open, no extra streams: the raw byte stream is cut into chunks of
+/// ATT MTU - 3, one write or notification each.
 pub struct Bluetooth {
     name_hint: String,
     gone: CancellationToken,

@@ -1,4 +1,4 @@
-//! Former helper exes, now called in process: shared-memory reader, DirectShow probe, contention.
+//! In-process tools: shared-memory reader, DirectShow probe, contention.
 
 use super::windows;
 

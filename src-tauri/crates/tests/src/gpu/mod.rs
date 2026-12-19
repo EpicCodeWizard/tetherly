@@ -1,5 +1,4 @@
-//! The shared CUDA context with both video features: the old gpu-shared examples as library
-//! entries taking a line sink.
+//! The shared CUDA context with both video features, as library entries taking a line sink.
 
 use std::sync::Arc;
 

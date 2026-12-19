@@ -65,7 +65,7 @@ impl<T: Copy, const N: usize> SpscRing<T, N> {
                 tail: AtomicU32::new(0),
                 head_cache: UnsafeCell::new(0),
             });
-            // slots stay uninitialized: every read is preceded by a write.
+            // slots stay uninitialized: every read is preceded by a write
             b.assume_init()
         }
     }

@@ -1,7 +1,7 @@
 //! The on-screen stack of `scenario="incomingCall"` toasts, the only toasts Windows 11 shows
 //! side by side (up to 3). The newest `cap` stay on screen; the oldest leaves first, across all
 //! apps, and each leaves after its dwell (incomingCall toasts never time out by themselves).
-//! Remove then push, with no delay (the owner's choice): before a 4th banner is posted the
+//! Remove then push, with no delay: before a 4th banner is posted the
 //! oldest is hidden. Pure: the toaster does the `Hide()` and `Show()` calls.
 
 use std::collections::VecDeque;
@@ -164,7 +164,7 @@ mod tests {
 
     #[test]
     fn a_fast_burst_of_five_shows_each_in_order() {
-        // the owner's 5 texts: 1, 2, 3, then 4 must not be lost
+        // 5 texts: 1, 2, 3, then 4 must not be lost
         let t0 = Instant::now();
         let mut s = stack();
         let mut hidden = Vec::new();

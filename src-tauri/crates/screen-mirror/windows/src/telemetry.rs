@@ -1,5 +1,5 @@
 //! Telemetry thread: per-stage samples, the per-second line, CSV, the p95 alarm and the
-//! `latency` event. Stage names and CSV columns are parsed by tools/regress.ps1 and ab.ps1.
+//! `latency` event. Stage names and CSV columns are parsed by regression tooling; keep them stable.
 
 use crate::frame::*;
 use crate::log::EVENTS;

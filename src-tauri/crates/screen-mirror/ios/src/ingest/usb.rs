@@ -593,7 +593,7 @@ impl ValeriaUsbSource {
         let mut next_note = t0 + 5 * freq();
         let mut reset = false;
         let mut e2 = String::new();
-        // the re-enumerated phone shows up within a bus scan; 25 ms (was 100) saves up to 75 ms
+        // the re-enumerated phone shows up within a bus scan; 25 ms rather than 100 saves up to 75 ms
         let poll =
             std::time::Duration::from_millis(env_u("VS_ENUM_POLL_MS", 25).clamp(5, 1000) as u64);
         while qpc() < deadline {

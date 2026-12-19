@@ -1,7 +1,6 @@
 //! The AMS Entity Update / Remote Command parsers and the state model never
-//! panic on arbitrary bytes. Was the cargo-fuzz target `fuzz_entity_update`
-//! (`crates\_old\notifications\fuzz`); runs as a property test now that no
-//! standalone binaries are built.
+//! panic on arbitrary bytes. A property test rather than a cargo-fuzz target, so it runs
+//! with `cargo test`.
 
 use media_ios::ams::{model, parser};
 use proptest::prelude::*;

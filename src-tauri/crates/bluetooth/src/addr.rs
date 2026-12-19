@@ -1,5 +1,4 @@
-//! The Bluetooth device address, for every module (was `phone::hci::BdAddr`,
-//! `speaker::model::BtAddr` and the two `format_bt_address` copies).
+//! The Bluetooth device address, for every module.
 //!
 //! Held as Windows reports it: the 48-bit address in the low 6 bytes of a `u64`. Printed most
 //! significant byte first (`AA:BB:CC:DD:EE:FF`); little-endian on the HCI wire. Serializes as

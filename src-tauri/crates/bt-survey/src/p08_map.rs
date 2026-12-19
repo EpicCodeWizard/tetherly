@@ -613,7 +613,7 @@ mod tests {
             &[],
             &[obex::conn_id(1), typ("x-bt/MAP-NotificationRegistration"), app(&[(0x0E, vec![1])]), Hdr::Bytes(obex::hi::END_OF_BODY, vec![0x30])],
         );
-        // the note says 0x3A, but its own headers add up to 3+5+37+6+4 = 55 = 0x37
+        // not 0x3A: the headers add up to 3+5+37+6+4 = 55 = 0x37
         assert_eq!(&p[..3], &[0x82, 0x00, 0x37]);
         assert_eq!(&p[8..11], &[0x42, 0x00, 0x25]);
         assert_eq!(&p[p.len() - 4..], &[0x49, 0x00, 0x04, 0x30]);

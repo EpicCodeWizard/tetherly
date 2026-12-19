@@ -280,7 +280,7 @@ impl D3dDecoder {
         let bits = unsafe { std::slice::from_raw_parts(bp, bl) };
         let pad = (128 - bits.len() % 128) % 128;
         let last = n - 1;
-        // The zero padding counts as part of the last slice, as FFmpeg's DXVA path does.
+        // the zero padding counts as part of the last slice, as in FFmpeg's DXVA path
         let lb = self.slices[last].SliceBytesInBuffer;
         self.slices[last].SliceBytesInBuffer = lb + pad as u32;
         let tag = self.fence_value + 1;

@@ -161,7 +161,7 @@ struct Tx {
 
 /// Receive side: `data` payloads the reader task handed over, read by the feature in place (no
 /// task or pipe in between). Credit goes back as payloads fit in the first `INITIAL_WINDOW`
-/// bytes held here, the same budget the old in-memory pipe gave, and the rest as they are read.
+/// bytes held here, and the rest as they are read.
 #[derive(Default)]
 struct Inbox {
     q: VecDeque<Vec<u8>>,
@@ -1189,7 +1189,7 @@ mod tests {
         }
         // or keeps sending (the download phase)
         assert_eq!(keepalive_tick(2, false, true, false, true), (0, false));
-        // silence both ways: dead after three ticks, as before
+        // silence both ways: dead after three ticks
         let mut missed = 0;
         let mut dead = false;
         for _ in 0..MISSED_PONGS {

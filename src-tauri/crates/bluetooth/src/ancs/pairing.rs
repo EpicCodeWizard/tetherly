@@ -138,7 +138,7 @@ pub fn find_bonded() -> AppResult<Option<Candidate>> {
     Ok(None)
 }
 
-// ---- the bonded phone's device id, so the next start opens it with no search ----
+// the bonded phone's device id, so the next start opens it with no search
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Hint {

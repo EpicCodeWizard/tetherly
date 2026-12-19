@@ -349,7 +349,7 @@ async fn libheif_fuzz_corpus() {
 }
 
 /// Stage times for a 12 MP phone-sized JPEG (orientation 6, as a portrait shot is stored). Manual, release:
-/// `cargo test -p clipboard --release --test photo -- --ignored --nocapture twelve`.
+/// `cargo test -p tetherly-tests --features clipboard --release --test clipboard_photo -- --ignored --nocapture twelve`.
 #[tokio::test]
 #[ignore]
 async fn twelve_megapixel_photo_timing() {

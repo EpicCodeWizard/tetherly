@@ -75,7 +75,7 @@ airplay-windows = { path = "../airplay/windows", optional = true }
 # an AAC-ELD encoder for the fake phone (480-sample frames, as iOS sends)
 fdk-aac-sys = { version = "0.5", optional = true }
 
-# notifications: the AMS parser property test (was the cargo-fuzz target).
+# notifications: the AMS parser property test.
 media-ios = { path = "../media/ios", optional = true }
 # the ANCS engine for latency_bluetooth
 notifications-ios = { path = "../notifications/ios", optional = true }
@@ -337,7 +337,7 @@ required-features = ["microphone"]
 name = "latency_gate"
 required-features = ["camera", "mirror", "microphone", "files"]
 
-# latency pass 2026-12: host-only benches, one file per area
+# host-only latency benches, one file per area
 [[test]]
 name = "latency_datalink"
 required-features = ["link"]

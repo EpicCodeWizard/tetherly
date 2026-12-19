@@ -1,4 +1,4 @@
-//! remote-control, Windows side (was blehid): the PC as a Bluetooth LE HID keyboard and mouse
+//! remote-control, Windows side: the PC as a Bluetooth LE HID keyboard and mouse
 //! (HOGP). The `hid` core builds everywhere; the Windows-only modules are behind `cfg(windows)`.
 //! The BLE peripheral itself lives in `bluetooth::hid`.
 

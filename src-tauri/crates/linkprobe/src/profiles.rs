@@ -208,8 +208,6 @@ impl ProfileStore {
         self.net.current(None)
     }
 
-    // ------------------------------------------------------------------ file
-
     fn read(&self) -> ProfilesFile {
         match std::fs::read(&self.path) {
             Ok(b) => match serde_json::from_slice::<ProfilesFile>(&b) {
@@ -294,8 +292,6 @@ impl ProfileStore {
         Ok(out)
     }
 
-    // ------------------------------------------------------------------ queries
-
     pub fn load(&self) -> ProfilesFile {
         let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
         self.read()
@@ -350,8 +346,6 @@ impl ProfileStore {
     pub fn for_current_network(&self) -> Option<(Profile, MatchKind)> {
         self.find_for_key(&self.current_network())
     }
-
-    // ------------------------------------------------------------------ changes
 
     /// Adds the profile, or replaces the one with the same id.
     pub fn upsert(&self, p: Profile, make_active: bool) -> Result<(), String> {
@@ -440,8 +434,6 @@ impl ProfileStore {
         })
     }
 
-    // ------------------------------------------------------------------ the API the app binds
-
     pub fn summaries(&self) -> Vec<ProfileSummary> {
         let f = self.load();
         f.profiles.iter().map(|p| p.summary(f.active.as_deref() == Some(p.id.as_str()))).collect()
@@ -487,8 +479,6 @@ pub struct Created {
     pub profile: Option<ProfileSummary>,
     pub report: ProbeReport,
 }
-
-// ---------------------------------------------------------------------- free API (real store)
 
 /// The key of the network the PC is on, see [`NetworkKey`].
 pub fn current_network() -> NetworkKey {

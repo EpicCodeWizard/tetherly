@@ -89,7 +89,7 @@ fn tell_remote() {
 /// says what to do when the pointer cannot show.
 fn remote_changed() {
     let _ = std::thread::Builder::new().name("assistive-remote".into()).spawn(|| {
-        // the phone shows its own AssistiveTouch modal; the PC shows nothing (owner's rule)
+        // the phone shows its own AssistiveTouch modal; the PC shows nothing
         tell_remote();
         publish();
     });

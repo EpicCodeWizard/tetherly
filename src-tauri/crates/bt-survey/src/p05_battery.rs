@@ -13,7 +13,6 @@ use std::time::{Duration, Instant};
 use windows::Devices::Bluetooth::GenericAttributeProfile::{GattCharacteristic, GattClientCharacteristicConfigurationDescriptorValue as Cccd, GattProtectionLevel};
 use windows::Devices::Bluetooth::{BluetoothCacheMode, BluetoothLEDevice};
 
-// ---------- pure decoders ----------
 
 pub fn battery_level(v: &[u8]) -> String {
     match v.first() {
@@ -199,7 +198,6 @@ pub fn decode(short: u16, v: &[u8]) -> String {
     }
 }
 
-// ---------- Windows ----------
 
 fn short(c: &GattCharacteristic) -> u16 {
     c.Uuid().ok().and_then(|g| short_of(&g)).unwrap_or(0)

@@ -31,7 +31,7 @@ const sidecar = `${ipa}.json`;
 const DISTRO = process.env.TETHERLY_WSL_DISTRO || "archlinux";
 const FORMAT = 1;
 
-// ---- the source hash (same rules as ipa-stamp) ----
+// the source hash (same rules as ipa-stamp)
 
 const ROOT_FILES = ["Package.swift", "xtool.yml", "Info.plist", "Share-Info.plist"];
 const ROOT_DIRS = ["Sources", "Resources"];
@@ -108,7 +108,7 @@ export function verdict(ipaExists, stamp, current) {
   return stamp.format === FORMAT && stamp.hash === current ? "fresh" : "stale";
 }
 
-// ---- the WSL build ----
+// the WSL build
 
 // Runs inside WSL. $1 the tetherly-ios checkout, $2 the .part file to write (both WSL paths).
 const BASH = String.raw`

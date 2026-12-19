@@ -8,7 +8,7 @@
 //! batch when there is one, else the first runtime need). No service and no scheduled task: it
 //! lives exactly as long as the app. It waits on the parent's process handle and exits the
 //! moment the parent ends, and it serves one client connection; when that closes it exits too.
-//! Every admin step the app used to start with its own prompt goes through
+//! Every admin step that would otherwise start with its own prompt goes through
 //! [`tetherly_windows::elevate::run_self_elevated`], whose broker ([`client::broker`]) maps the
 //! step's `--tool` arguments onto the [`proto::Action`] allowlist and sends it here. The helper
 //! runs the step as a child of itself (this exe, same arguments as before, inheriting its

@@ -1,6 +1,5 @@
 //! COM/WinRT apartments, blocking waits on async operations and small WinRT helpers, for every
-//! Bluetooth module (was `notifications::util`, `remote::ble::init_mta`/`on_winrt`,
-//! `phone::builtin::winrt` and the apartment half of `speaker::engine::winrt`).
+//! Bluetooth module.
 //!
 //! Every MTA entry pins the process MTA first ([`pin_mta`]): without the pin the last
 //! `CoUninitialize` tears the MTA down under other threads and cached WinRT factories crash. The

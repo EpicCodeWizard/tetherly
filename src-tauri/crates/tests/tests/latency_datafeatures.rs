@@ -1,10 +1,9 @@
-//! Host-only latency benches for the datafeatures cells (latency pass 2026-12).
+//! Host-only latency benches for the datafeatures cells.
 //!
 //! Everything runs through the data link's fake phone (`wifi:loopback`), so the numbers are the
 //! PC side plus the link's framing, not a real transport. Run one at a time:
 //! `cargo test -p tetherly-tests --features clipboard,files,status --test latency_datafeatures -- --ignored --nocapture --test-threads=1`
 //! Each line: `bench <cell> <what>: n=.. p50=..us p95=..us p99=..us max=..us`.
-//! Written against APIs that predate the pass, so the same file runs on the backup tree.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -41,7 +40,7 @@ fn iters(default: usize) -> usize {
     std::env::var("BENCH_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(default)
 }
 
-// ---------------------------------------------------------------- clipboard
+// clipboard
 
 #[derive(Default)]
 struct MemClipboard {
@@ -165,7 +164,7 @@ fn bench_clipboard_over_the_link() {
     });
 }
 
-// ---------------------------------------------------------------- files
+// files
 
 mod files_bench {
     use super::*;
@@ -300,7 +299,7 @@ mod files_bench {
     }
 }
 
-// ---------------------------------------------------------------- status
+// status
 
 mod status_bench {
     use super::*;

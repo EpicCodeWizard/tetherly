@@ -37,8 +37,7 @@ fn run_stop_run_again_already_running_and_stop_while_waiting() {
     let instance = format!("ClipBridge.inproc.{}", std::process::id());
     let opts = |mode| Options { mode, data_dir: dd.clone(), instance_name: Some(instance.clone()), ..Default::default() };
 
-    // wireless twice: runtime, STA thread and mutex must all be released in between (the
-    // wireless HTTP server is gone: wireless rides the data link now)
+    // wireless twice: runtime, STA thread and mutex must all be released in between
     for round in 0..2 {
         let (h, ctl, ready, cap) = start(opts(Mode::Wireless));
         assert_eq!(ready.recv_timeout(Duration::from_secs(20)).unwrap(), "wireless", "round {round}");

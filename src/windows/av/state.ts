@@ -119,7 +119,7 @@ export function usePcSettings<T extends object>(feature: AvFeature) {
   return { settings, hw, reload: load, set, error, restarting, doneRestarting: () => setRestarting(false) };
 }
 
-// ---- the phone's side, through the data link (avsettings.rs, SettingsLink.swift) ----
+// the phone's side, through the data link (avsettings.rs, SettingsLink.swift)
 
 export interface PhoneOption {
   title: string;
@@ -174,7 +174,7 @@ export interface PhoneSetting {
   status?: string;
 }
 
-// ---- what the phone captures with; sent when a request carries `catalog: true` ----
+// what the phone captures with; sent when a request carries `catalog: true`
 
 export interface CaptureRate {
   fps: number;

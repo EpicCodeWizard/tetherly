@@ -2177,8 +2177,8 @@ long long msSince(Clock::time_point t) {
 }
 } // namespace
 
-// 185,148 folders held the mount 1.4 s; a folder listed before this lands is
-// fresher and wins over the saved one
+// restored on a thread: a large cache (185k folders) held the mount 1.4 s. A folder
+// listed before this lands is fresher and wins over the saved one
 void TetherVolume::loadCacheOnce() {
     if (cacheLoaded_) {
         return;
@@ -3036,8 +3036,8 @@ bool TetherVolume::mount(wchar_t letter, std::wstring& err) {
 
     FSP_FSCTL_VOLUME_PARAMS params;
     memset(&params, 0, sizeof(params));
-    // without Version WinFsp ignores every *TimeoutValid field, and the mount-time
-    // label and sizes were cached forever
+    // without Version WinFsp ignores every *TimeoutValid field and caches the
+    // mount-time label and sizes forever
     params.Version = sizeof(FSP_FSCTL_VOLUME_PARAMS);
     params.SectorSize = static_cast<UINT16>(kAllocationUnit);
     params.SectorsPerAllocationUnit = 1;

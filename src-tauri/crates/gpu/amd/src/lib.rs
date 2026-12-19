@@ -1,7 +1,7 @@
 //! AMD AMF: not implemented yet. To implement, fill in [`Backend`] below (probe the
 //! driver, answer [`Backend::can`] per job, return a device from [`Backend::open`]) and
 //! the `gpu_core::hw` traits that device hands out; the `gpu` crate already registers
-//! [`BACKEND`]. See `crates/gpu/docs/API.md`, "Adding a backend".
+//! [`BACKEND`].
 
 use gpu_core::{Backend, BackendInfo, Job, Kind};
 

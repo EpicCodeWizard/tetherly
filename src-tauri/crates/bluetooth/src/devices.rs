@@ -1,5 +1,4 @@
-//! Finding, opening and unpairing Bluetooth devices, for every module (was the enumeration in
-//! `notifications::pairing`, `remote::ble::targets` and `speaker::engine::discovery`). The
+//! Finding, opening and unpairing Bluetooth devices, for every module. The
 //! records each feature builds from these (ANCS candidates, HID targets, A2DP devices) stay with
 //! the feature: they read different properties.
 //!

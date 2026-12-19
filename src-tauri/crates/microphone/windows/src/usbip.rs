@@ -236,8 +236,8 @@ pub fn usbip_exe() -> String {
 
 /// usbip.exe runs only from Program Files and only with usbip-win2's signature (checked once
 /// per path per process). schtasks.exe is Windows' own, from the system folder (admin-only
-/// writes); it never carries usbip-win2's signature, and checking it for one made every task
-/// query and run fail, so the USB microphone was never chosen.
+/// writes); it never carries usbip-win2's signature, so checking it for one would fail every
+/// task query and run.
 fn trusted(exe: &str) -> bool {
     use std::collections::HashMap;
     use std::sync::OnceLock;
@@ -1217,7 +1217,7 @@ mod tests {
 
     #[test]
     fn schtasks_is_trusted_without_usbip_signature() {
-        // a usbip-win2 signature check on schtasks.exe hid the attach task, so no USB microphone
+        // a usbip-win2 signature check on schtasks.exe would hide the attach task
         assert!(trusted(&schtasks()));
         assert!(run_hidden(&schtasks(), &["/query", "/tn", r"\NoSuchTetherlyTask"]).is_some());
     }

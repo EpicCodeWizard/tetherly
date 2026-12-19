@@ -27,8 +27,6 @@ fn id(n: &str) -> MethodId {
     MethodId::new(Set::Diff, n)
 }
 
-// ---------------------------------------------------------------- STUN
-
 pub fn stun_request(txid: &[u8; 12]) -> Vec<u8> {
     let mut v = vec![0x00, 0x01, 0x00, 0x00];
     v.extend(MAGIC);
@@ -84,8 +82,6 @@ fn on_stun(p: &StunPending, d: &[u8]) {
         }
     }
 }
-
-// ---------------------------------------------------------------- port mapping formats
 
 pub fn natpmp_map_request(udp: bool, port: u16, lease: u32) -> Vec<u8> {
     let mut v = vec![0u8, if udp { 1 } else { 2 }, 0, 0];
@@ -168,8 +164,6 @@ fn xml_tag<'a>(t: &'a str, tag: &str) -> Option<&'a str> {
     let j = t[i..].find(&format!("</{tag}>"))? + i;
     Some(t[i..j].trim())
 }
-
-// ---------------------------------------------------------------- the set
 
 pub struct Diff {
     eng: Arc<Engine>,

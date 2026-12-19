@@ -1,7 +1,7 @@
 //! Protocol 3: Apple Continuity advertisements (company 0x004C), Instant Hotspot 0x0E included.
 //! Read only: an unfiltered passive scan, an active scan with every packet sampled, and an
 //! active scan with the Apple manufacturer filter and extended advertisements. Every Apple TLV
-//! type is decoded per the research note (both readings where sources disagree), raw hex always,
+//! type is decoded per the public write-ups (both readings where sources disagree), raw hex always,
 //! and likely phone candidates are picked by bond address, RSSI and the iPhone signature.
 
 use crate::device::Phone;
@@ -12,7 +12,6 @@ use std::collections::BTreeMap;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-// ---------- pure decoding ----------
 
 /// Splits Apple manufacturer data into (type, value) TLVs; a length past the end stops the
 /// loop and is reported.

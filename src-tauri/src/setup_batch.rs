@@ -66,7 +66,7 @@ pub struct Held {
     pub reason: String,
 }
 
-// ---- elevated side ----
+// elevated side
 
 /// Forwards to the tool log and keeps the `RESULT` line for the report.
 struct Tee {
@@ -158,7 +158,7 @@ pub fn run_tool(args: &[String], log: Arc<dyn LogHost>) -> i32 {
     if report.results.iter().all(|r| r.ok) { 0 } else { 1 }
 }
 
-// ---- unelevated side ----
+// unelevated side
 
 pub struct Launch {
     pub code: i32,
@@ -322,7 +322,7 @@ impl Drop for ReleaseCards {
     }
 }
 
-// ---- what the admin step left undone ----
+// what the admin step left undone
 
 pub const ADMIN_EVENT: &str = "admin://status";
 

@@ -611,7 +611,7 @@ fn a_realtime_feature_holds_the_process_settings_while_it_runs() {
     h.host.stop_all();
 }
 
-/// Latency pass 2026-12: a feature's `ctx.event` to the window's sink (the Tauri emit), the
+/// A feature's `ctx.event` to the window's sink (the Tauri emit), the
 /// path a general info snapshot, a pairing code or a call takes. One event every 37 ms, so no
 /// batching gap applies. Run: `cargo test -p tetherly --test host -- --ignored --nocapture bench_`.
 #[test]

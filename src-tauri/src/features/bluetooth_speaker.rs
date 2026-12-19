@@ -1,8 +1,8 @@
 //! Bluetooth speaker: the PC as an A2DP sink for the iPhone (native, no app). Started only by the
 //! Screen window with Bluetooth the only link, never during a call (`crate::speakerpolicy`, which
 //! also gates every other Start). The PC opens the
-//! stream itself; an iPhone never opens A2DP to a PC on its own, so waiting for it (the old
-//! behaviour) left the PC out of the phone's output list.
+//! stream itself; an iPhone never opens A2DP to a PC on its own, so waiting for it would leave
+//! the PC out of the phone's output list.
 
 use std::sync::mpsc::Receiver;
 

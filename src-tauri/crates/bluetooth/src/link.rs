@@ -1,5 +1,4 @@
-//! BLE connection parameters, for every module (was `notifications::link_params`,
-//! `notifications::ams_gatt::conn_params` and the parameter half of `remote::ble::link`).
+//! BLE connection parameters, for every module.
 //!
 //! The link idles at 60 ms; ThroughputOptimized gives 15 ms. WinRT offers presets only (Windows
 //! 11), not a specific interval, and reverts the parameters when the request is closed, so a
@@ -30,7 +29,7 @@ impl ConnParams {
 }
 
 /// When to ask again for the fast parameters while a request is held. iOS moves a link it did
-/// not pick (ANCS about a second after attach, NT-7) to its own idle interval, and Windows does
+/// not pick (ANCS about a second after attach) to its own idle interval, and Windows does
 /// not re-assert a held preference on its own; a fresh request brings the fast interval back.
 /// Event driven (each parameter change), and bounded so the PC never fights the phone.
 #[derive(Debug, Clone)]
@@ -348,7 +347,7 @@ mod stable_tests {
     fn the_stable_preset_only_lifts_a_short_timeout() {
         // iOS's own 720 ms: lift it
         assert!(stable_needed(Some(ConnParams::from_raw(24, 0, 72)), 4000));
-        // iOS already at 9600 ms (the session of 17 Dec): asking 4000 would cut it
+        // iOS already at 9600 ms: asking 4000 would cut it
         assert!(!stable_needed(Some(ConnParams::from_raw(48, 0, 960)), 4000));
         assert!(!stable_needed(Some(ConnParams::from_raw(48, 0, 400)), 4000));
         // no link yet, or no preset

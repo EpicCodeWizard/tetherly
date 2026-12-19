@@ -1,5 +1,4 @@
-//! ClipBridge: the guided phone test and its preflight (was `clipboard::app::phone_test` and the
-//! `api::preflight` / `api::phone_test_main` entries).
+//! ClipBridge: the guided phone test and its preflight.
 
 pub mod fake;
 pub mod phone_test;
@@ -86,7 +85,7 @@ pub fn phone_test_lines(args: &[String], line: impl Fn(&str) + Send + Sync + 'st
     phone_test(args, Some(Arc::new(line)))
 }
 
-/// `clipboard phone-test <args>` on the process console, as the old exe ran it.
+/// `clipboard phone-test <args>` on the process console.
 pub fn phone_test_main(args: &[String]) -> i32 {
     phone_test(args, None)
 }

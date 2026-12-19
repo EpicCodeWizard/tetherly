@@ -557,8 +557,8 @@ fn the_probe_runs_over_a_wifi_only_link_through_the_data_link() {
     assert!(matches!(&s.last_probe, Some(ProbeProgress::Skipped { reason }) if reason.contains("probe channel")), "{:?}", s.last_probe);
     assert!(up(&s, &wifi("a")));
     assert!(last(&s, Workflow::Wifi).contains("cache used"), "{}", last(&s, Workflow::Wifi));
-    // it does: the coordination runs on a `_probe` channel of the Wi-Fi session, and b is found
-    // (the owner's run: the one that ended stands for this network otherwise)
+    // it does when asked for: the coordination runs on a `_probe` channel of the Wi-Fi session,
+    // and b is found (otherwise the run that ended stands for this network)
     serve_probe(phone);
     phone.clear_calls();
     phone.set_speed(wifi("b"), Some(120.0));
@@ -1576,8 +1576,8 @@ fn the_probe_runs_once_and_nothing_restarts_it_but_a_new_network_or_the_owner() 
     datalink::setup::hold_probe(true);
     datalink::setup::hold_probe(false);
     wait_until("probing", 5, |s| s.probe_running);
-    // everything that used to restart it, while it runs: link changes, the phone's reports, the
-    // Bluetooth carrier ending and reopening, setup's end again, the owner asking again
+    // nothing restarts it while it runs: link changes, the phone's reports, the Bluetooth
+    // carrier ending and reopening, setup's end again, another request
     link.hint(Hint::Saved);
     link.hint(Hint::Network);
     link.hint(Hint::Phone);
@@ -1605,7 +1605,7 @@ fn the_probe_runs_once_and_nothing_restarts_it_but_a_new_network_or_the_owner() 
     assert_eq!(phone.probe_calls().len(), 1, "{:?}", phone.probe_calls());
     let started = probe_steps(&drain(&mut ev)).iter().filter(|p| matches!(p, ProbeProgress::Started { .. })).count();
     assert_eq!(started, 1, "one start shown");
-    // a real need: the owner asks
+    // a real need: the user asks
     datalink::setup::start_background_probe().unwrap();
     wait_until("the owner's run", 5, |_| phone.probe_calls().len() == 2);
     settle();
@@ -1618,7 +1618,7 @@ fn the_probe_runs_once_and_nothing_restarts_it_but_a_new_network_or_the_owner() 
 }
 
 /// A probe that did not finish (any error, not only a phone that did not answer) runs again
-/// shortly and keeps doing so until one completes: the owner's rule, never given up.
+/// shortly and keeps doing so until one completes, never given up.
 #[test]
 fn a_probe_that_did_not_finish_runs_again_until_one_completes() {
     let phone = FakePhone::global();
@@ -1779,8 +1779,8 @@ fn a_probed_pair_is_never_probed_again_after_a_restart_or_phone_report_blips() {
     assert_eq!(cached.probed.keys().cloned().collect::<Vec<_>>(), vec!["m1", "m2", "m3"]);
     assert_eq!(worked(&cached), vec!["m1", "m2"]);
 
-    // a restart; the links come up again before the phone's first report (as in the log: the
-    // search brought them up and the Wi-Fi workflow ran 12 ms before the report)
+    // a restart; the links come up again before the phone's first report (the search brings
+    // them up and the Wi-Fi workflow can run a few ms before the report)
     restart(phone, &[wifi("m1"), wifi("m2"), bt()]);
     phone.reachable(wifi("m1"), true);
     phone.reachable(wifi("m2"), true);
@@ -1921,8 +1921,8 @@ fn the_probe_goes_over_the_wifi_link_in_use_and_waits_for_the_phone() {
     link.set_retry(None);
 }
 
-/// The owner's rule: a probe that did not complete runs again every few seconds, no backoff,
-/// never given up (here ten times in a row, past the old limit of six).
+/// A probe that did not complete runs again every few seconds, no backoff,
+/// never given up (here ten times in a row).
 #[test]
 fn a_probe_that_does_not_complete_is_retried_until_it_does() {
     let phone = FakePhone::global();
@@ -1971,7 +1971,7 @@ fn no_probe_retry_loop_while_wifi_is_up() {
     link.set_retry(None);
 }
 
-/// The owner's order: the list starts with what is up (Bluetooth here); the cable joins the
+/// The list starts with what is up (Bluetooth here); the cable joins the
 /// moment it comes up and is switched to; then each Wi-Fi result joins the list the moment the
 /// probe reports it, mid-probe, and is switched to only when it is faster than every link listed.
 #[test]
@@ -2215,7 +2215,7 @@ fn wifi_tests(phone: &FakePhone) -> Vec<TransportId> {
     phone.speed_calls().into_iter().filter(|t| t.kind == Kind::Wifi).collect()
 }
 
-/// The owner's pipelining: the moment the probe finds a method working it comes up and its speed
+/// Pipelining: the moment the probe finds a method working it comes up and its speed
 /// test is queued, while the probe goes on finding the others. The queue runs one test at a time
 /// in the order the methods were found; a faster result switches at once, mid-probe; and no
 /// method is tested twice for the pair (not again after the probe either).
@@ -2284,7 +2284,7 @@ fn speed_tests_run_three_at_a_time() {
     assert!(["a", "b", "c", "d"].iter().all(|m| calls.contains(&wifi(m))) && calls.len() <= 7, "{calls:?}");
 }
 
-/// The owner's pipeline, step 1: every method's availability test starts at once, in the order
+/// Pipeline step 1: every method's availability test starts at once, in the order
 /// of the master list, none waiting for another.
 #[test]
 fn availability_tests_all_run_at_once_in_order() {
@@ -2491,7 +2491,7 @@ fn a_run_that_finds_nothing_where_methods_worked_keeps_the_cache_and_is_redone_o
     assert_eq!(worked(&datalink::store::net(datalink::testing::NETWORK)), vec!["m1"], "the cached success stays");
 }
 
-/// The owner's cache rule: a hit on the same network (the same router's other band: same subnet
+/// The cache rule: a hit on the same network (the same router's other band: same subnet
 /// and public address) brings the cached link up at once while the probe still tests every
 /// method; a different router numbering its LAN alike, or another subnet, is a miss (nothing
 /// cached comes up before the probe finds it). Every network change probes at once.

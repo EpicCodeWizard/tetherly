@@ -1,5 +1,5 @@
 //! The bridge as the host runs it, beside a live tray: private data dir and instance, wireless mode
-//! saved, served over the data link's fake phone (the old 127.0.0.1 HTTP listener is gone).
+//! saved, served over the data link's fake phone.
 
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;

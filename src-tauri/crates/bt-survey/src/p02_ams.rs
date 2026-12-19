@@ -1,4 +1,4 @@
-//! Protocol 2: Apple Media Service over LE GATT. Implements the research note's phases:
+//! Protocol 2: Apple Media Service over LE GATT. Runs these phases:
 //! environment, discovery, negative tests before subscribing, subscribe, ordered registration,
 //! Entity Attribute read-back of all 11 pairs, malformed frames, the command sweep (behind one
 //! prompt), timing and truncation in a live window, re-registration semantics and teardown.
@@ -20,7 +20,6 @@ pub const REMOTE_COMMAND: u128 = 0x9B3C81D8_57B1_4A8A_B8DF_0E56F7CA51C2;
 pub const ENTITY_UPDATE: u128 = 0x2F7CABCE_808D_411F_9A0C_BB92BA96C102;
 pub const ENTITY_ATTRIBUTE: u128 = 0xC6B2F38C_23AB_46D8_A6AB_A3A870BBD5D7;
 
-// ---------- pure protocol ----------
 
 pub fn command_name(c: u8) -> String {
     match c {
@@ -142,7 +141,6 @@ pub fn extrapolate(pinfo: &str, secs_since: f64) -> Option<f64> {
     Some(el + secs_since * rate)
 }
 
-// ---------- Windows ----------
 
 #[derive(Default, Clone, Debug)]
 struct PairState {

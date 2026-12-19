@@ -113,7 +113,7 @@ fn phone_error(store: &Store, b: &[u8]) {
     });
 }
 
-/// Serves one list channel until it ends: (the phone reported an error, a resync was asked for).
+/// Serves one list channel until it ends (the phone reported an error, a resync was asked for).
 async fn list_session(store: &Arc<Store>, mut ch: Channel, log: &Log) -> (bool, bool) {
     let transport = ch.transport.kind.as_str().to_string();
     store.set_state(SyncState { phase: Phase::Syncing, transport: Some(transport.clone()), ..Default::default() });

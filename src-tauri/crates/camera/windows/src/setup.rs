@@ -1,8 +1,7 @@
-//! Camera setup (was `postinstall.ps1` / `postuninstall.ps1`): `camerafy_mf.dll` and
-//! `camerafy_ds.dll` (x64, x86) copied to Program Files and registered, by the same code
-//! `install::install` / `install::uninstall` always used. Apple Mobile Device Support is checked,
-//! never installed. Nothing is recorded: uninstall removes exactly the fixed Program Files files
-//! and registrations.
+//! Camera setup: `camerafy_mf.dll` and `camerafy_ds.dll` (x64, x86) copied to Program Files and
+//! registered through `install::install` / `install::uninstall`. Apple Mobile Device Support is
+//! checked, never installed. Nothing is recorded: uninstall removes exactly the fixed Program
+//! Files files and registrations.
 
 use tetherly_windows::setup::sys;
 use tetherly_windows::setup::{Log, Opts, Outcome, SetupReport, Step};
@@ -157,7 +156,7 @@ pub fn register_dlls(_o: &Opts, log: &Log) -> Outcome {
     for l in text.lines() {
         log.line(l);
     }
-    // judge by the checks, as the script did when the elevated window's exit code was lost
+    // judge by the checks: the elevated window's exit code can be lost
     if registration_ok(&check()) {
         Outcome::Done("registered".into())
     } else if ok {

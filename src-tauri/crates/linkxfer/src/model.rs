@@ -244,7 +244,7 @@ pub struct Eval {
     pub quality: f64,
     /// Expected goodput (Bulk) or carried bitrate (live), Mbit/s.
     pub mbps: f64,
-    /// Latency figure the utility used, ms (class-specific, see the docs).
+    /// Latency figure the utility used, ms (class-specific).
     pub latency_ms: f64,
     pub recovery: Recovery,
     pub reason: String,

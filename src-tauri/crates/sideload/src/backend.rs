@@ -182,7 +182,7 @@ impl Backend for RealBackend {
         let team = self.team_id.clone();
         let s = self.sess()?;
         let before: HashSet<String> = s.qh_list_app_ids(&team).await.map_err(err_text)?.app_ids.into_iter().map(|a| a.identifier).collect();
-        // the owner's team already has the plain id and keeps it; every other team gets <id>.<TEAMID>
+        // the team that already owns the plain id keeps it; every other team gets <id>.<TEAMID>
         let (suffixed, main_id) = bundleid::decide(self.mode, &before, &self.original_id, &team);
         let signer = self.signer.as_mut().ok_or("no signer")?;
         // an identifier set here is what modify_bundle swaps in for the app's id in the app and in

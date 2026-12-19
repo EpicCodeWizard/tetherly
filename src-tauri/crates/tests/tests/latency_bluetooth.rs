@@ -1,4 +1,4 @@
-//! Host-only latency benches for the Bluetooth cells (latency pass 2026-12). No radio: each bench
+//! Host-only latency benches for the Bluetooth cells. No radio: each bench
 //! times the PC's own CPU work and queueing on one hot path, so the numbers are what the PC adds
 //! on top of the air time (one or more BLE connection intervals of 7.5 to 60 ms).
 //!
@@ -10,9 +10,6 @@
 //! - phone: HFP AT bytes -> parsed lines, and a call action -> AT command bytes;
 //! - data link carrier: bytes -> ATT-MTU chunks -> reassembled stream (a proxy of the chunking in
 //!   `datalink::transport::Bluetooth`), and the WinRT buffer copies on each chunk.
-//!
-//! Only public APIs that existed before this pass are used, so the file also builds against the
-//! pre-pass tree for A/B runs.
 //!
 //! Run: `cargo test --release -p tetherly-tests --features remote,notifications,phone,speaker --test latency_bluetooth -- --ignored --nocapture --test-threads=1`
 #![cfg(windows)]
@@ -55,7 +52,7 @@ fn time_each(label: &str, n: usize, mut f: impl FnMut(usize)) {
     stats(label, us);
 }
 
-// ------------------------------------------------------------------ remote control (BLE HID)
+// remote control (BLE HID)
 
 mod hid {
     use super::*;
@@ -139,13 +136,13 @@ mod hid {
     }
 }
 
-// ---------------------------------------------------------------- WinRT buffers (every notify)
+// WinRT buffers (every notify)
 
 mod buffers {
     use super::*;
     use windows_mic::Storage::Streams::{DataReader, DataWriter, IBuffer};
 
-    // the pre-pass helpers, kept here as the reference for the A/B
+    // the plain DataWriter / DataReader copies, as the A/B reference
     fn reference_from(bytes: &[u8]) -> IBuffer {
         let w = DataWriter::new().unwrap();
         w.WriteBytes(bytes).unwrap();
@@ -198,7 +195,7 @@ mod buffers {
     }
 }
 
-// ------------------------------------------------------------------------ notifications (ANCS)
+// notifications (ANCS)
 
 mod ancs {
     use super::*;
@@ -329,7 +326,7 @@ mod ancs {
     }
 }
 
-// ------------------------------------------------------------------------------- media (AMS)
+// media (AMS)
 
 mod ams {
     use super::*;
@@ -387,7 +384,7 @@ mod ams {
     }
 }
 
-// ------------------------------------------------------------------------------ phone (HFP AT)
+// phone (HFP AT)
 
 mod hfp {
     use super::*;
@@ -424,7 +421,7 @@ mod hfp {
     }
 }
 
-// ------------------------------------------------------------- data link carrier (BLE chunking)
+// data link carrier (BLE chunking)
 
 mod chunker {
     use super::*;

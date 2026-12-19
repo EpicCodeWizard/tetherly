@@ -1,4 +1,4 @@
-//! The guided test of the drive with the real iPhone (was `files-windows phone-test`).
+//! The guided test of the drive with the real iPhone.
 //! Lines go to `Options::lines` and questions to `Options::answers` when set, else to the
 //! process console.
 //! Preflight, then numbered steps that verify themselves; steps that mount or use

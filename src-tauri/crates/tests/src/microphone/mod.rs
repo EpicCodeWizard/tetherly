@@ -1,7 +1,7 @@
 //! The microphone's self test, bench and guided phone test, and the test helpers its integration
 //! tests share.
 
-// index loops and check!(!(a < b)) follow the C++ reference (microphone-windows native/cpp_ref)
+// index loops and check!(!(a < b)) follow the C++ reference implementation
 #![allow(clippy::needless_range_loop, clippy::neg_cmp_op_on_partial_ord)]
 
 pub mod bench;

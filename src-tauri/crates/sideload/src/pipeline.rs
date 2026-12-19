@@ -174,7 +174,7 @@ fn stop_to_report(rep: &Reporter, base: InstallReport, id: StepId, s: Stop) -> I
     }
 }
 
-/// `install_app` and `refresh_app`: the steps from the owner's list, in order.
+/// `install_app` and `refresh_app`: the seven push steps, in order.
 pub async fn run_push<B: Backend>(
     b: &mut B,
     req: &PushRequest,

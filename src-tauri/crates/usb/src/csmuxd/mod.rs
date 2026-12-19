@@ -1,7 +1,8 @@
 //! csmuxd: usbmuxd on 127.0.0.1:[`PORT`] (its own port, never Apple's 27015) for a phone on the
 //! libusb0 driver; every Tetherly usbmux client connects here. Apple's service is never stopped
-//! or touched: it keeps its port, and sees no phone that is on libusb0. Device thread, OUT writer, accept loop and one
-//! thread per client; data is ACKed only after it reached the client's socket.
+//! or touched: it keeps its port, and sees no phone that is on libusb0. Device thread, OUT
+//! writer, accept loop and one thread per client; data is ACKed only after it reached the
+//! client's socket.
 
 pub mod client;
 

@@ -107,8 +107,8 @@ fn call_noise(rec: &NotificationRecord, scenario: Scenario, update: bool) -> Opt
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
     /// Windows 11 22000.588+: banners are posted as `scenario="incomingCall"` toasts with no
-    /// `<actions>` (the owner's pick in toast-stack-lab: they stack and look like normal
-    /// toasts); the newest 3 stay, oldest out first, each taken down after [`STACK_DWELL`].
+    /// `<actions>` (they stack and look like normal toasts); the newest 3 stay, oldest out
+    /// first, each taken down after [`STACK_DWELL`].
     Stack,
     /// Older builds: one toast per app, the newest replacing the last, one banner at a time.
     PerApp,
@@ -271,7 +271,7 @@ fn take_down(uid: u32, s: &Shown, why: &str) {
         &format!("uid={uid} tag={} why={why} ok={}", s.place.tag, r.is_ok()),
     );
     if r.is_err() {
-        // the lab's fallback when Hide() does not clear it
+        // fallback when Hide() does not clear it
         let _ = remove_from_history(&s.place, &s.aumid);
     }
 }
@@ -419,7 +419,7 @@ impl Toaster {
         // unknown build: treat the newer features as unsupported
         let build = super::util::os_build();
         let urgent_supported = build.is_some_and(|b| b >= super::util::BUILD_22H2);
-        // only incomingCall toasts stack on screen (toast-stack-lab, build 26300); normal,
+        // only incomingCall toasts stack on screen (tested on build 26300); normal,
         // header, group, urgent and high-priority toasts all show one banner at a time
         let mode = match super::util::device_family_version()
             .ok()
@@ -1186,16 +1186,16 @@ fn xml_escape(s: &str) -> String {
     out
 }
 
-/// The lab's sound for stacked toasts: Windows' normal notification sound, not a ringtone.
+/// Sound for stacked toasts: Windows' normal notification sound, not a ringtone.
 const STACK_AUDIO: &str = "<audio src=\"ms-winsoundevent:Notification.Default\" loop=\"false\"/>";
 
-/// Whether this banner goes on the stack: every banner, time-sensitive ones too (the owner's
-/// choice). Silent posts have no banner.
+/// Whether this banner goes on the stack: every banner, time-sensitive ones too. Silent posts
+/// have no banner.
 fn stacks(mode: Mode, behavior: &ToastBehavior) -> bool {
     mode == Mode::Stack && !behavior.suppress_popup
 }
 
-/// The owner's one exception to mirroring ANCS: a button labelled Clear or Dismiss (any case)
+/// The one exception to mirroring ANCS: a button labelled Clear or Dismiss (any case)
 /// is never shown; the toast's own X already does that.
 fn hidden_label(label: &str) -> bool {
     let l = label.trim();
@@ -1213,10 +1213,9 @@ fn button_style(kind: ActionKind) -> &'static str {
 /// The pre-stacking toast: title, subtitle and message only (the app name and icon come from
 /// the AUMID), no image. Buttons mirror the ANCS actions (label from ANCS, Success for the
 /// positive and Critical for the negative one), except a Clear or Dismiss ([`hidden_label`]).
-/// A body click opens Tetherly (a call: the Phone window) and
-/// never acts on the phone.
-/// `stacked`: the owner's pick from toast-stack-lab ("incomingCall, no actions"): the same
-/// toast with `scenario="incomingCall"` and the normal notification sound, so it stacks.
+/// A body click opens Tetherly (a call: the Phone window) and never acts on the phone.
+/// `stacked`: the same toast with `scenario="incomingCall"`, no actions and the normal
+/// notification sound, so it stacks.
 pub fn build_toast_xml(
     rec: &NotificationRecord,
     behavior: ToastBehavior,
@@ -1580,8 +1579,7 @@ mod tests {
 
     #[test]
     fn stacked_toast_is_the_labs_incoming_call_with_no_actions() {
-        // toast-stack-lab "incomingCall, no actions" as run in `survey delay`: scenario
-        // incomingCall, no <actions>, Notification.Default audio with loop="false"
+        // scenario incomingCall, no <actions>, Notification.Default audio with loop="false"
         let rec = rec_with_actions(0x00, "", "");
         let xml = toast_xml(&rec, normal(), true);
         assert!(xml.contains(" scenario=\"incomingCall\""), "{xml}");
@@ -1622,7 +1620,7 @@ mod tests {
         );
         let dismiss = toast_xml(&rec_with_actions(0x18, " dismiss ", "CLEAR"), normal(), false);
         assert!(!dismiss.contains("<actions"), "{dismiss}");
-        // the stacked banner is the same toast plus only the lab's scenario and sound
+        // the stacked banner is the same toast plus only the stacking scenario and sound
         let stacked = toast_xml(&rec, normal(), true);
         assert!(!stacked.contains("<image"), "{stacked}");
         assert_eq!(
@@ -1661,7 +1659,7 @@ mod tests {
         assert!(toast_xml(&rec, urgent, true).contains("scenario=\"incomingCall\""));
     }
 
-    /// The owner's burst: 5 notifications 300 ms apart through the real Toaster. Each goes on
+    /// A burst of 5 notifications 300 ms apart through the real Toaster. Each goes on
     /// screen in order, the oldest is hidden before the 4th and 5th are posted, and every one
     /// keeps its Notification Center copy. Pops real toasts, so it is opt-in.
     #[test]

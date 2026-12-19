@@ -1,5 +1,4 @@
-//! HID over GATT for remote control (was `remote`, blehid `ble`, `doctor`, `error` and the HID GATT
-//! service's report map and assigned numbers): the BLE HID peripheral (HOGP) on WinRT.
+//! HID over GATT for remote control: the BLE HID peripheral (HOGP) on WinRT.
 //! Capture, hooks, coalescing, the coordinator and report encoding stay in
 //! `remote-control-windows`.
 
@@ -15,7 +14,7 @@ pub mod doctor;
 
 use serde::Serialize;
 
-/// One input report to notify; `report_id` picks the characteristic (was in blehid `hid::encoder`).
+/// One input report to notify; `report_id` picks the characteristic.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EncodedReport {
     pub report_id: u8,

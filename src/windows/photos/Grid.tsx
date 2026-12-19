@@ -154,8 +154,8 @@ export default function Grid(p: Props) {
       const b = Math.min(g.rows, Math.ceil((y + g.h - HEAD) / g.rowH));
       if (a !== g.r0 || b !== g.r1) setTop(y);
     };
-    // thumbnails that land mid-scroll show at once: a fade on each put every new one on its own
-    // compositor layer, and re-layering hundreds of them per second dropped frames
+    // thumbnails that land mid-scroll show at once: a fade on each puts every new one on its own
+    // compositor layer, and re-layering hundreds of them per second drops frames
     let still = 0;
     const settle = () => {
       still = 0;
@@ -193,15 +193,15 @@ export default function Grid(p: Props) {
     dir.current = top >= lastTop.current ? 1 : -1;
     lastTop.current = top;
   }, [top]);
-  // At most one ask per ASK_MS, for the latest range. Not a debounce: a debounce reset on every row
-  // change asked nothing until the scroll stopped, so a long scroll showed only empty cells.
+  // at most one ask per ASK_MS, for the latest range. Not a debounce: one reset on every row
+  // change asks nothing until the scroll stops, so a long scroll shows only empty cells
   const range = useRef({ data, total, d0, d1, cols, px });
   range.current = { data, total, d0, d1, cols, px };
   const asked = useRef(0);
   const askTimer = useRef(0);
   // the cells the current epoch asked for: a new epoch (which cancels everything still in flight)
-  // only once the view has left them all. A new epoch on every ask cancelled each thumbnail before
-  // it landed, so a scroll showed empty cells and the phone kept starting and dropping work.
+  // only once the view has left them all. A new epoch on every ask would cancel each thumbnail
+  // before it lands, and the phone would keep starting and dropping work
   const epochSpan = useRef({ from: 0, to: -1 });
   useEffect(() => {
     if (askTimer.current) return;
@@ -254,7 +254,7 @@ export default function Grid(p: Props) {
     onRange(first, last);
   }, [data, data.version, total, d0, d1, onRange]);
 
-  // ctrl+wheel and trackpad pinch step the zoom. Passive: a blocking wheel listener made every
+  // ctrl+wheel and trackpad pinch step the zoom. Passive: a blocking wheel listener makes every
   // scroll of the grid wait for the main thread. Nothing to prevent anyway: WebView2's own zoom and
   // pinch zoom are off (uiwin.rs), and a ctrl+wheel never scrolls.
   const pinch = useRef(0);
@@ -432,7 +432,7 @@ const Cell = memo(function Cell({ it, d, x, y, cell, url, fav, sel, selecting, a
   const alt = altText(it);
   // a thumbnail fades in only when it lands in a cell already showing, with the grid still. Decided
   // once, at render: a cell that mounts with its thumbnail cached, or a scroll ending, never
-  // replays the fade (that flashed every thumbnail on screen black)
+  // replays the fade (that would flash every thumbnail on screen black)
   const emptyAtMount = useRef(!url);
   const fade = useRef(false);
   const lastUrl = useRef(url);

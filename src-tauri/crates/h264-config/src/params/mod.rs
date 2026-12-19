@@ -1,6 +1,7 @@
 //! H.264 parameter-set and slice-header parsing that fills GPU-agnostic picture parameters
-//! ([`PictureParams`]) and DXVA's directly (NVDEC's: `gpu_nvidia::cuvid`). Progressive 8-bit 4:2:0, I and P slices; anything else is a [`Reject`] so the
-//! caller can fall back to the CUVID parser. No input can make it panic.
+//! ([`PictureParams`]) and DXVA's directly (NVDEC's: `gpu_nvidia::cuvid`). Progressive 8-bit
+//! 4:2:0, I and P slices; anything else is a [`Reject`] so the caller can fall back to the CUVID
+//! parser. No input can make it panic.
 
 mod bits;
 pub mod dxva;

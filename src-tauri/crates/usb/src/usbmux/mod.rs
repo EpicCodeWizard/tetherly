@@ -1,7 +1,7 @@
 //! usbmux client on 127.0.0.1, never another host. Which daemon answers is the PC's driver
 //! mode ([`Mode`], one value for the process, [`port`]): Apple's service (Apple Mobile Device
 //! Service / AppleMobileDeviceProcess on 127.0.0.1:27015, the default) with the phone on Apple's
-//! driver, or csmuxd on 127.0.0.1:27016 when the owner chose Tetherly's own driver for this PC.
+//! driver, or csmuxd on 127.0.0.1:27016 when the user chose Tetherly's own driver for this PC.
 //! The phone's actual driver wins over the mode ([`set_route`]): on libusb0 csmuxd serves it, on
 //! Apple's driver Apple's usbmux does.
 //! A 16-byte little-endian header {length, version 1, message 8 (plist), tag}, then an XML plist;
@@ -43,7 +43,7 @@ static TAG: AtomicU32 = AtomicU32::new(1);
 pub enum Mode {
     /// The phone stays on Apple's driver; Apple's service serves usbmux (the default).
     Apple,
-    /// The owner chose Tetherly's own driver ("Continue Anyways"): the phone on libusb0, csmuxd
+    /// The user chose Tetherly's own driver ("Continue Anyways"): the phone on libusb0, csmuxd
     /// serves usbmux.
     Csmuxd,
 }
@@ -64,7 +64,7 @@ static MODE: AtomicU8 = AtomicU8::new(MODE_UNSET);
 /// The file's content for [`Mode::Csmuxd`]; anything else (or no file) is [`Mode::Apple`].
 const OWN_DRIVER: &str = "own-driver";
 
-/// `%LOCALAPPDATA%\Tetherly\usb-driver.txt`: the owner's choice for this PC.
+/// `%LOCALAPPDATA%\Tetherly\usb-driver.txt`: the user's choice for this PC.
 pub fn mode_file() -> Option<std::path::PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|d| std::path::PathBuf::from(d).join("Tetherly").join("usb-driver.txt"))
 }

@@ -488,8 +488,6 @@ mod win {
         table.iter().find(|a| a.ip == ip).cloned()
     }
 
-    // ------------------------------------------------------------------ socket options
-
     use windows::Win32::Networking::WinSock::{setsockopt, SOCKET};
 
     pub const IP_UNICAST_IF: i32 = 31;
@@ -604,7 +602,7 @@ mod tests {
         assert_eq!((how, ad.alias.as_str()), (SharedHow::AnyAdapter, "Ethernet"));
         let only_hotspot = vec![t[3].clone()];
         assert!(pick_shared_any(&only_hotspot, &p4, &["2001:db8::1".parse().unwrap()], true).is_none());
-        // a real shared subnet still wins, hotspot included, as before
+        // a real shared subnet still wins, hotspot included
         let (h, how) = pick_shared_any(&t, &["172.16.9.9".parse().unwrap()], &[], true).unwrap();
         assert!(h.is_wifi_direct() && how == SharedHow::V4Subnet);
     }

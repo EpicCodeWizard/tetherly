@@ -583,7 +583,7 @@ mod tests {
 
     #[test]
     fn get_size_packet_length() {
-        // telecom/pb.vcf GetPhonebookSize. The note sums 3+5+33+18+10 = 0x45, but its AppParams
+        // telecom/pb.vcf GetPhonebookSize. Summing 3+5+33+18+10 gives 0x45, but the AppParams
         // header (two 4-byte TLVs) is 3+8 = 11 bytes, so the packet is 0x46.
         let p = packet(
             op::GET_FINAL,
@@ -602,7 +602,7 @@ mod tests {
         let down = setpath_packet(0x02, &[conn_id(0x11223344), name("telecom")]);
         assert_eq!(down.len(), 0x1D);
         assert_eq!(&down[10..13], &[0x01, 0x00, 0x13]);
-        // the note writes `85 00 08 03 00 CB <connid>`, but those are 10 bytes, so the length is 0x0A
+        // `85 00 08 03 00 CB <connid>` is 10 bytes, so the length is 0x0A
         let up = setpath_packet(0x03, &[conn_id(0x11223344)]);
         assert_eq!(up, crate::util::parse_hex("85 00 0A 03 00 CB 11 22 33 44").unwrap());
     }

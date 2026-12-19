@@ -1,5 +1,5 @@
 // The "Install Tetherly on your iPhone" step's state, kept pure so tests can drive it
-// (app/tests/installflow.test.ts). The screen is InstallApp.tsx; the calls are sideloadcmds.rs.
+// (tests/installflow.test.ts). The screen is InstallApp.tsx; the calls are sideloadcmds.rs.
 
 import { t } from "../i18n/index.ts";
 

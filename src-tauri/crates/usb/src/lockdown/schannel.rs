@@ -344,7 +344,7 @@ impl<'a> LockdownClient<'a> {
                 0,
                 Some(&kpi as *const _ as *const c_void),
             );
-            // Sanity: does the pair record's key belong to its certificate?
+            // does the pair record's key belong to its certificate?
             let hash: [u8; 32] = std::array::from_fn(|i| i as u8 + 1);
             let pad = BCRYPT_PKCS1_PADDING_INFO {
                 pszAlgId: BCRYPT_SHA256_ALGORITHM,

@@ -143,7 +143,7 @@ impl Host for Events {
     }
 }
 
-/// A port nothing listens on: the tester no longer talks to usbmuxd, and must not reach a real one.
+/// A port nothing listens on: the tester does not talk to usbmuxd and must not reach a real one.
 fn closed_port() -> u16 {
     TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
 }

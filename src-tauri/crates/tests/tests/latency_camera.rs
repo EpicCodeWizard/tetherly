@@ -1,4 +1,4 @@
-//! Host-only latency benches for the camera cells (latency pass 2026-12).
+//! Host-only latency benches for the camera cells.
 //!
 //! cargo test -p tetherly-tests --release --features camera --test latency_camera -- --ignored --nocapture --test-threads=1
 //!

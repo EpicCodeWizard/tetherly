@@ -1,4 +1,4 @@
-//! Protocol 1: Apple Notification Center Service over LE GATT. Implements the research note's
+//! Protocol 1: Apple Notification Center Service over LE GATT. Runs the
 //! test plan: discovery (uncached), characteristic and CCCD dump, read probes, Data Source then
 //! Notification Source subscription, the PreExisting replay, full attribute dumps per UID,
 //! per-attribute, order, max-length and duplicate probes, app attributes, every error-code probe,
@@ -21,7 +21,6 @@ pub const NOTIFICATION_SOURCE: u128 = 0x9FBF120D_6301_42D9_8C58_25E699A21DBD;
 pub const CONTROL_POINT: u128 = 0x69D1D8F3_45E1_49A8_9821_9BBDFDAAD9D9;
 pub const DATA_SOURCE: u128 = 0x22EAC6E9_24D6_4BB5_BE44_B36ACE7C7BFB;
 
-// ---------- pure protocol ----------
 
 pub fn event_name(e: u8) -> String {
     match e {
@@ -230,7 +229,6 @@ pub fn tuple_text(id: u8, v: &[u8], message_len: Option<usize>) -> String {
     t
 }
 
-// ---------- Windows ----------
 
 struct Client {
     ctx: Ctx,

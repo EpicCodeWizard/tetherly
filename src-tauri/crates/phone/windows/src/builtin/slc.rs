@@ -1,5 +1,5 @@
-//! The SLC handshake over the raw and WinRT RFCOMM sockets (was `run_slc` on `btsock::BtRfcommSocket`
-//! and `rfcomm::RfcommAtEngine`; the sockets moved to `bluetooth::hfp::builtin`, the profile stays here).
+//! The SLC handshake over the raw and WinRT RFCOMM sockets. The sockets live in
+//! `bluetooth::hfp::builtin`; the profile stays here.
 
 use crate::profile::at::AtParser;
 use crate::profile::slc::{Slc, SlcAction, SlcConfig};

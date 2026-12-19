@@ -2,8 +2,7 @@
 //! listens there, and keeping it (and the camera's Frame Server) at HIGH priority while a feature
 //! streams through it. HIGH is the ceiling: REALTIME is never set and never restored to (the
 //! muxd is busy for every USB packet; at REALTIME Apple's once froze the whole PC). Apple's
-//! service is never looked up or touched here. The power plan is never
-//! touched.
+//! service is never looked up or touched here. The power plan is never touched.
 //!
 //! Boost keys are shared by every feature in the process: the first holder applies, the others
 //! join, and the restore runs when the last holder lets go.

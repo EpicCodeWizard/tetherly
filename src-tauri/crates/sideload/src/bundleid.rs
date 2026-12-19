@@ -1,7 +1,7 @@
 //! Which bundle id the signed app gets.
 //!
 //! A bundle id is unique across every Apple ID, so only one team can own the plain id. Default
-//! (`auto`): the owner's team, which already has the plain id in its App ID list, keeps it; every
+//! (`auto`): the team that already has the plain id in its App ID list keeps it; every
 //! other Apple ID gets `<plain id>.<TEAMID>`. No Apple ID is hardcoded: the list of the signed-in
 //! team decides. The nested ids keep the main id as their prefix (the share extension becomes
 //! `<main>.<TEAMID>.share`).
@@ -16,7 +16,8 @@ pub enum BundleIdMode {
     /// The plain id when the team already owns it, else with the team id.
     #[default]
     Auto,
-    /// Never change the ids (the owner's builds). Fails with `bundle_id_unavailable` for any team that is not the owner's.
+    /// Never change the ids. Fails with `bundle_id_unavailable` for any team that does not own
+    /// the plain id.
     Plain,
     /// Always add the team id.
     TeamSuffix,

@@ -132,7 +132,7 @@ pub fn connected_now(name_hint: &str) -> bool {
 }
 
 /// The phone's app has a carrier open on the PC's link service (it is connected and answers).
-/// `_d` is kept for callers from when this was a heard advertisement.
+/// `_d` is unused.
 pub fn heard_within(_d: Duration) -> bool {
     crate::link_gatt::phone_open()
 }

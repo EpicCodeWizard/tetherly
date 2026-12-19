@@ -732,9 +732,9 @@ mod tests {
         assert_eq!(s.reports(), vec![vec![0, 0, 0x4C, 0, 0, 0, 0, 0], vec![0; 8]]);
     }
 
-    /// The 2026-12-14 live run: the hook was dead (keys came from raw input) and Ctrl+Alt+Del
+    /// A live run where the hook was dead (keys came from raw input) and Ctrl+Alt+Del
     /// took the secure desktop, so the releases of Ctrl, Alt and Delete never came; every later
-    /// report carried `05 .. 4c`. Now the press of Delete with Ctrl+Alt lets go of everything on
+    /// report carried `05 .. 4c`. The press of Delete with Ctrl+Alt lets go of everything on
     /// the phone and is not forwarded.
     #[test]
     fn ctrl_alt_del_from_raw_input_leaves_nothing_stuck() {
@@ -782,7 +782,7 @@ mod tests {
         assert_eq!(s.resync(Resync::Seen, &[]), 0, "a resync released a key the hook swallowed");
     }
 
-    /// The owner's report (2026-12-14): Shift held, a hook reinstall resynced it away and Shift+A
+    /// Regression: Shift held, a hook reinstall resynced it away and Shift+A
     /// went out as a bare A. Lock on, Shift down, reinstall plus resync, A down/up, Shift up.
     #[test]
     fn shift_survives_a_hook_reinstall() {

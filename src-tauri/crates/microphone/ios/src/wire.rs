@@ -1,4 +1,4 @@
-//! ContinuityMicrophone wire protocol, version 1 (the iOS app's protocol document is the authority).
+//! ContinuityMicrophone wire protocol, version 1 (the iOS app defines it).
 
 pub const PROTOCOL_VERSION: u32 = 1;
 

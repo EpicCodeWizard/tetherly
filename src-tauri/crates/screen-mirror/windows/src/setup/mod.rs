@@ -1,4 +1,4 @@
-//! Screen mirror setup (was `postinstall.ps1` / `postuninstall.ps1`):
+//! Screen mirror setup:
 //!   1. libusb0.dll (libusb-win32 1.4.0.2, bundled) next to tetherly.exe, which runs the mirror
 //!      and csmuxd in process;
 //!   2. libusb-win32 bound as the phone's function driver ([`driver::switch_to_libusb0`]), never
@@ -7,8 +7,8 @@
 //! While the phone is on libusb0, Apple's usbmux cannot see it; csmuxd (127.0.0.1:27016) serves
 //! the mirror, and every cable feature only when the PC uses Tetherly's own driver. Otherwise the
 //! phone is on libusb0 only for a wired screen mirror session. No firewall rule is needed. The DLL copies are recorded in
-//! `%ProgramData%\Tetherly\setup\screen-mirror\postinstall-state.json` (`copiedDll`, as the
-//! script's file next to it, which is still read).
+//! `%ProgramData%\Tetherly\setup\screen-mirror\postinstall-state.json` (`copiedDll`; an older copy
+//! of the file next to the exe is still read).
 
 pub mod apple;
 pub mod driver;

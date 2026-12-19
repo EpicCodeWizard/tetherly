@@ -3,7 +3,7 @@
 //! the support code both sides share (logging and the hot-path event log, QPC, the SPSC ring, the
 //! audio thread setup, the options).
 
-// index loops and check!(!(a < b)) follow the C++ reference (native/cpp_ref)
+// index loops and check!(!(a < b)) mirror the C++ filter code
 #![allow(clippy::needless_range_loop, clippy::neg_cmp_op_on_partial_ord)]
 
 #[macro_use]

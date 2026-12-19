@@ -615,7 +615,7 @@ mod tests {
     use std::sync::{mpsc, Arc, Mutex};
     use tetherly_windows::{Host, Stream};
 
-    // Runs share the per-process RUNNING flag, so these tests take turns.
+    // runs share the per-process RUNNING flag, so these tests take turns
     static SERIAL: Mutex<()> = Mutex::new(());
 
     #[derive(Default)]
@@ -920,7 +920,7 @@ mod tests {
     #[test]
     fn an_in_call_with_no_call_listed_right_after_an_end_stays_off_screen() {
         let ms = Duration::from_millis;
-        // 17 Dec: the indicator came back 1.2 s after the end with an empty list
+        // the indicator came back 1.2 s after the end with an empty list
         assert!(hold_reentry(Phase::InCall, 0, Some(ms(1172))));
         assert!(hold_reentry(Phase::InCall, 0, Some(ms(2999))));
         assert!(!hold_reentry(Phase::InCall, 0, Some(REENTRY_WINDOW)), "past the window it shows");
@@ -1028,7 +1028,7 @@ mod tests {
         assert_eq!(d.unlisted, None, "dialing is not talking");
     }
 
-    /// The 17 Dec log: a call ends, the indicator flips back for 0.5 s with nothing listed.
+    /// A call ends, the indicator flips back for 0.5 s with nothing listed.
     #[test]
     fn the_phantom_after_an_end_never_reaches_the_window() {
         let cap = Arc::new(Cap::default());

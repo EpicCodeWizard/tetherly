@@ -1,4 +1,4 @@
-//! ANCS and AMS (was `notifications`, ancs-bridge): the ANCS and AMS GATT clients on one BLE
+//! ANCS and AMS: the ANCS and AMS GATT clients on one BLE
 //! link, the BLE peripheral and pairing, launch checks and the connection driver. Link
 //! parameters are [`crate::link`], apartments and buffers [`crate::com`]. The ANCS engine and the toaster are in the
 //! `notifications-*` crates, the AMS hub in `media-ios`; they plug in through

@@ -73,7 +73,7 @@ pub struct DeviceInfo {
     pub build: Option<String>,
     pub hardware_model: Option<String>,
     pub device_class: Option<String>,
-    /// `a4:c3:f0:11:22:33`: the phone's BR/EDR address (onboarding pages it for classic pairing).
+    /// `00:11:22:33:44:55`: the phone's BR/EDR address (onboarding pages it for classic pairing).
     pub bluetooth_address: Option<String>,
     /// `UniqueDeviceID`, the UDID: with `bluetooth_address`, the key the PC caches the name by.
     pub unique_device_id: Option<String>,
@@ -303,7 +303,7 @@ async fn poll(
             log.log(format!("battery: GetValue {e}"));
             return Ok(());
         }
-        // Every poll, so the reading's age stays fresh.
+        // every poll, so the reading's age stays fresh
         if let Some(r) = Reading::from_value(v.get("Value"))
             && tx.send(Event::Lockdown(Some(r))).is_err()
         {

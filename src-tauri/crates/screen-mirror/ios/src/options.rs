@@ -157,7 +157,7 @@ pub struct Options {
     pub test_map_hold_us: u32,
     /// Test hook: (picture n, ms), one presenter stall on the n-th picture, holding nothing.
     pub test_present_stall: (u64, u32),
-    /// Test hook: decode surface ownership check off (the behaviour before the fix).
+    /// Test hook: decode surface ownership check off.
     pub test_no_surface_guard: bool,
 }
 

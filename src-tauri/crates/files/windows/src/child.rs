@@ -1,7 +1,7 @@
 //! The phone tester's child mount (`tetherly.exe --tool files-windows mount ..`): the volume
 //! is served from its own process, because file I/O on a WinFsp volume from the process
 //! that hosts it deadlocks. Stops on console events and on stdin closing (the parent's
-//! stop signal), as the old standalone exe did.
+//! stop signal).
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,7 +61,7 @@ pub fn install_stop_handlers(stop: &StopToken) {
     }
 }
 
-/// `args` are the `mount` arguments (without the `mount` word). Returns the old exe's code.
+/// `args` are the `mount` arguments (without the `mount` word). Returns the process exit code.
 pub fn mount_main(args: &[String], ctx: Ctx) -> i32 {
     let log_dir = folders::log_dir();
     folders::ensure_directory(&log_dir);

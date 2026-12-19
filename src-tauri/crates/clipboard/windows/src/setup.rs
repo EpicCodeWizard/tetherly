@@ -1,8 +1,8 @@
-//! Clipboard setup (was `postinstall.ps1` / `postuninstall.ps1`): the imaging bundle next to the
+//! Clipboard setup: the imaging bundle next to the
 //! exe, the ClipBridge data folders and, only when asked, the firewall rule for wireless mode.
-//! Nothing starts at sign-in from here (owner's rule: only when the user turns it on). What
-//! install did is recorded in `%LOCALAPPDATA%\ClipBridge\postinstall-state.json` (same file and
-//! keys as the script) and undone by [`uninstall`]. Apple device support is checked, never
+//! Nothing starts at sign-in from here; that happens only when the user turns it on. What
+//! install did is recorded in `%LOCALAPPDATA%\ClipBridge\postinstall-state.json` (file and keys fixed
+//! so older records still load) and undone by [`uninstall`]. Apple device support is checked, never
 //! installed or touched.
 
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ use tetherly_windows::setup::sys;
 use tetherly_windows::setup::{Log, Opts, Outcome, SetupReport, Step, run_steps};
 
 pub const FIREWALL_RULE: &str = "ClipBridge";
-/// Made by the old `tools\firewall-clipbridge.ps1`; counts as present, never removed here.
+/// The older rule name; counts as present, never removed here.
 pub const FIREWALL_RULE_OLD: &str = "ClipBridge wireless";
 pub const DEFAULT_PORT: u16 = 47433;
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -96,7 +96,7 @@ fn local() -> PathBuf {
     crate::api::data_paths(None).1
 }
 
-/// The folders the script created: roaming, then logs, spill, files, traces under local.
+/// The data folders: roaming, then logs, spill, files, traces under local.
 pub fn data_folders() -> Vec<PathBuf> {
     let l = local();
     vec![roaming(), l.join("logs"), l.join("spill"), l.join("files"), l.join("traces")]
@@ -262,7 +262,7 @@ pub fn create_data_folders(_o: &Opts, _log: &Log) -> Outcome {
     Outcome::Done(format!("created {} folders", created.len()))
 }
 
-/// Only with `opts.firewall` (default off, as the script's default No). Admin.
+/// Only with `opts.firewall` (default off). Admin.
 pub fn add_wireless_firewall_rule(o: &Opts, _log: &Log) -> Outcome {
     if check_firewall() {
         return Outcome::AlreadyDone("a ClipBridge rule is present".into());

@@ -1,5 +1,4 @@
-//! The sources against the loopback fake phone, and `api::once` / `api::run` as the old exe's
-//! `once` and `watch` used them (the exe is gone: they run in process here).
+//! The sources against the loopback fake phone, and `api::once` / `api::run` in process.
 //!
 //! Each source is tied to a transport: the cable gives lockdown only, Wi-Fi the app's `status`
 //! service only (Bluetooth, the phone's own GATT, has no fake here). `sources` names the source
@@ -108,7 +107,7 @@ async fn once_on_the_cable_uses_lockdown_only() {
     let seen = fake.seen.lock().unwrap();
     assert!(seen.client_cert, "the pairing record's certificate was not presented");
     assert!(seen.stop_session, "no StopSession: {:?}", seen.lockdown);
-    // only lockdown uses usbmux now (tags 1 / 2 / 3); the app's line rides the data link
+    // only lockdown uses usbmux (tags 1 / 2 / 3); the app's line rides the data link
     assert!(seen.mux.contains(&(3, "Connect".into())) && !seen.mux.contains(&(2, "Connect".into())));
     assert!(seen.mux.contains(&(2, "ReadPairRecord".into())));
 }
@@ -159,7 +158,7 @@ async fn wifi_uses_the_app_only() {
     assert!(snap.connected);
     // the fake phone's transport is wifi:loopback
     assert_eq!(snap.via, Some("wifi"));
-    // no battery percent on Wi-Fi (the owner's chart), though the app's line carries one
+    // no battery percent on Wi-Fi, though the app's line carries one
     assert_eq!((snap.percent, snap.percent_source), (None, None));
     assert_eq!((snap.low_power, snap.plugged_in), (Some(false), Some(true)));
     assert_eq!(snap.time_pattern.as_deref(), Some("h:mm"));

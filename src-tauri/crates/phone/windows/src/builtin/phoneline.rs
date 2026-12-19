@@ -1,5 +1,5 @@
-//! Paired Hands-Free phones from `Windows.ApplicationModel.Calls`. The PhoneLine call engine
-//! (which put call audio on the PC) is gone: call control is RFCOMM-AT ([`super::bthf`]).
+//! Paired Hands-Free phones from `Windows.ApplicationModel.Calls`. Call control is RFCOMM-AT
+//! ([`super::bthf`]), not the PhoneLine call engine, which puts call audio on the PC.
 
 use windows::ApplicationModel::Calls::PhoneLineTransportDevice;
 use windows::Devices::Enumeration::DeviceInformation;

@@ -183,7 +183,7 @@ impl AncsFeature for AncsApp {
     }
 }
 
-/// The owner's rule: closing a toast (X, swipe) clears the notification on the phone too, with
+/// Closing a toast (X, swipe) clears the notification on the phone too, with
 /// its negative action. Our own Hide() and timeouts never do; the engine also never declines a
 /// ringing call this way.
 fn proxy_user_dismissals(settings: &mut Settings) {

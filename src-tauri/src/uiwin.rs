@@ -127,7 +127,7 @@ pub fn sanitize_webview_env() {
 
 /// The main or Phone window opened or closed: fetch the latest calls, favorites and contacts
 /// from the phone. These, and the Phone window's contacts page opening or closing, are the only
-/// triggers (owner's rule): never on focus, a timer or a reconnect. In the background; a
+/// triggers: never on focus, a timer or a reconnect. In the background; a
 /// trigger while a pull runs joins it.
 pub fn sync_on_open(app: &AppHandle, label: &str) {
     if label != MAIN && label != PHONE {
@@ -472,7 +472,7 @@ pub fn window_system_menu(window: tauri::WebviewWindow, x: i32, y: i32) -> Resul
     Ok(())
 }
 
-// ---- cards ----
+// cards
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(default)]
@@ -772,7 +772,7 @@ pub async fn cards_set(app: AppHandle, host: State<'_, Host>, card: String, on: 
     Ok(c)
 }
 
-// ---- phone identity ----
+// phone identity
 
 /// The phone named in the main window's status bar. `name` and the models stick from the last
 /// snapshot that had them (Wi-Fi gives none) and survive restarts; `connected` is live.
@@ -781,8 +781,8 @@ pub async fn cards_set(app: AppHandle, host: State<'_, Host>, card: String, on: 
 /// app's own GATT name) a generic "iPhone", so a generic name never replaces a real one. Real
 /// names come from lockdown `DeviceName` over the cable, from the phone's GAP Device Name
 /// (0x2A00) read live over Bluetooth LE (`gapName` in the snapshot; iOS serves the user-assigned
-/// name there, checked on the owner's phone), and from the paired classic record. Never from
-/// Windows' name for the LE record: that can be junk (the owner's phone's was once "4"), and
+/// name there, checked on a test phone), and from the paired classic record. Never from
+/// Windows' name for the LE record: that can be junk (a test phone's was once "4"), and
 /// Windows' classic record name can stay a stale "iPhone" (it is only a fallback).
 /// `display` is what every window shows (see [`display_name`]): the real name, else one cached
 /// for this phone, else the model's marketing name, else "iPhone".
@@ -797,7 +797,7 @@ pub struct Identity {
     pub name: Option<String>,
     pub model: Option<String>,
     pub model_number: Option<String>,
-    /// The current phone's lockdown UDID and BR/EDR address (`f8:00:00:00:00:01`), once known.
+    /// The current phone's lockdown UDID and BR/EDR address (`00:11:22:33:44:55`), once known.
     #[serde(default)]
     pub udid: Option<String>,
     #[serde(default)]
@@ -818,7 +818,7 @@ fn bt_key(a: &str) -> String {
     format!("bt:{a}")
 }
 
-/// `F80000000001`, `f8-7d-...` or `f8:7d:...` as `f8:00:00:00:00:01`; None if not 6 bytes.
+/// `001122334455`, `00-11-...` or `00:11:...` as `00:11:22:33:44:55`; None if not 6 bytes.
 fn norm_bt(a: &str) -> Option<String> {
     let hex: String = a.chars().filter(|c| c.is_ascii_hexdigit()).collect::<String>().to_ascii_lowercase();
     (hex.len() == 12 && hex != "000000000000").then(|| hex.as_bytes().chunks(2).map(|c| String::from_utf8_lossy(c).into_owned()).collect::<Vec<_>>().join(":"))
@@ -1320,7 +1320,7 @@ mod tests {
 
     #[test]
     fn a_stored_junk_name_is_dropped_at_load_and_the_classic_name_replaces_it() {
-        // the owner's identity.json after the LE record's "4" got in
+        // an identity.json after the LE record's "4" got in
         let t = r#"{"name":"4","model":"iPhone14,8","modelNumber":"MQ3W3LL/A","udid":"00008110-0000000000000001","btAddress":"f8:00:00:00:00:01",
             "names":{"bt:f8:00:00:00:00:01":"4","udid:00008110-0000000000000001":"4"},"connected":true,"display":"4"}"#;
         let mut id: Identity = serde_json::from_str(t).unwrap();
@@ -1378,7 +1378,7 @@ mod tests {
 
     #[test]
     fn the_bluetooth_name_is_cached_and_shown_on_wifi_and_after_a_restart() {
-        // the owner's identity.json after setup over Bluetooth: the model from the LE record only
+        // an identity.json after setup over Bluetooth: the model from the LE record only
         let mut id: Identity = serde_json::from_str(r#"{"name":null,"model":"iPhone14,8","modelNumber":null,"udid":null,"btAddress":null,"names":{},"connected":true,"display":"iPhone 14 Plus"}"#).unwrap();
         assert_eq!(shown(&id).display, "iPhone 14 Plus");
         // setup's classic step names the record; Windows still calls it "iPhone"
@@ -1419,7 +1419,7 @@ mod tests {
 
     #[test]
     fn the_gap_name_names_the_phone_over_bluetooth() {
-        // the owner's identity.json: classic address known, Windows' records both say "iPhone"
+        // an identity.json: classic address known, Windows' records both say "iPhone"
         let mut id: Identity = serde_json::from_str(r#"{"name":null,"model":"iPhone14,8","btAddress":"f8:00:00:00:00:01","names":{}}"#).unwrap();
         assert_eq!(shown(&id).display, "iPhone 14 Plus");
         // Bluetooth only: `name` is Windows' LE record name, `gapName` the phone's own answer

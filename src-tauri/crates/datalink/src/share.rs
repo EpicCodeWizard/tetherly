@@ -134,8 +134,6 @@ fn own_pipe() -> Option<String> {
     app_pipe().map(|b| format!("{b}.{}", std::process::id()))
 }
 
-// ---------------------------------------------------------------------- owner side
-
 static SERVING_APP: OnceLock<()> = OnceLock::new();
 static SERVING_OWN: OnceLock<()> = OnceLock::new();
 
@@ -267,8 +265,6 @@ async fn open_for(link: &'static Link, mut p: NamedPipeServer, service: &str, pr
     };
     both(to_child, from_child).await;
 }
-
-// ---------------------------------------------------------------------- child side
 
 static CHILD: AtomicBool = AtomicBool::new(false);
 

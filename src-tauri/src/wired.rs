@@ -189,7 +189,7 @@ pub fn facts() -> (Facts, Option<String>) {
     (f, id)
 }
 
-// ---- the cable as the status shows it ----
+// the cable as the status shows it
 
 /// The phone is on USB now (Apple's driver or libusb0) and not shared with WSL: the last facts.
 static ON_USB: AtomicBool = AtomicBool::new(false);
@@ -580,7 +580,7 @@ fn restore(host: &Host, cause: &str, id: Option<&str>) {
 /// Before a restore: Apple's usbmux is started in the background and waited for (bounded) while
 /// csmuxd still serves the phone, so the data link keeps flowing until the switch itself, and
 /// Apple's usbmux takes the phone the moment it is on Apple's driver. Started after the switch
-/// instead, it listened 5 s later and re-plugged the phone once more.
+/// instead, it listens 5 s later and re-plugs the phone once more.
 fn prestart_apple(host: &Host, cause: &str) {
     if own_driver() || apple::usbmux_running() {
         return;
@@ -867,7 +867,7 @@ pub fn on_state(host: &Host, row: &str, state: &RowState) {
     }
 }
 
-// ---- Apple's usbmux and the startup prompt ----
+// Apple's usbmux and the startup prompt
 
 pub const EVENT: &str = "usb-driver://status";
 
@@ -887,7 +887,7 @@ pub struct DriverView {
     pub note: String,
 }
 
-/// Set by the startup check when Apple's usbmux does not run; cleared once it runs or the owner
+/// Set by the startup check when Apple's usbmux does not run; cleared once it runs or the user
 /// chooses the own driver.
 static ASK: AtomicBool = AtomicBool::new(false);
 static ACTING: AtomicBool = AtomicBool::new(false);
@@ -1032,7 +1032,7 @@ fn apple_check(host: &Host, cause: &str) {
         }
         Err(e) => e,
     };
-    // the owner chose meanwhile (Continue Anyways, Launch App, a mirror)
+    // the user chose meanwhile (Continue Anyways, Launch App, a mirror)
     if stand_down() || ACTING.load(Ordering::SeqCst) {
         push_view();
         return;
@@ -1077,7 +1077,7 @@ fn recheck_apple(host: &Host, f: &Facts) {
     }
 }
 
-// ---- installing the iPhone app (crate sideload) ----
+// installing the iPhone app (crate sideload)
 
 const SIDELOAD_WAIT: &str = "the iPhone app is being installed through Apple's usbmux: the phone stays on Apple's driver until that is over";
 /// Until when a sideload call holds the phone on Apple's driver ([`Facts::sideloading`]).
@@ -1250,7 +1250,7 @@ pub async fn usb_driver_status() -> Result<DriverView, String> {
     .await
 }
 
-/// "Launch App": opens the Apple Devices app, its window included (the owner asked for it); its
+/// "Launch App": opens the Apple Devices app, its window included (the user asked for it); its
 /// usbmux follows, and the prompt closes when Apple's usbmux listens (looked for here for a
 /// minute, then by the background re-check).
 #[tauri::command]

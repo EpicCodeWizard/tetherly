@@ -151,8 +151,8 @@ fn bt_look() -> BtLook {
 
 /// The Bluetooth fact as far as the data link settles it: Some(true) up or pairing; `last` (the
 /// answer before) while a run or bring-up is in flight, which is no change of state; None: ask
-/// the OS whether the phone answers. A run in flight used to count as "up": every run flipped the
-/// fact, the decision and the "connect Bluetooth" prompt on and off again, twice a second.
+/// the OS whether the phone answers. A run in flight is not "up": that would flip the fact, the
+/// decision and the "connect Bluetooth" prompt on and off with every run, twice a second.
 fn bt_settled(look: BtLook, last: bool) -> Option<bool> {
     if look.up || look.pairing {
         return Some(true);
@@ -204,7 +204,7 @@ fn hold(stream: tokio::net::TcpStream) {
                                 let now = if up { 1 } else { 2 };
                                 PHONE_NET.store(now, Ordering::SeqCst);
                                 // the same line again on a held connection that came back is
-                                // no change (it re-ran the Wi-Fi workflow after every probe)
+                                // no change (else the Wi-Fi workflow re-runs after every probe)
                                 if PHONE_NET_LAST.swap(now, Ordering::SeqCst) != now {
                                     trigger(Trigger::Network);
                                 }

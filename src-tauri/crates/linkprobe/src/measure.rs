@@ -292,7 +292,6 @@ pub async fn run_side(eng: &Arc<Engine>, id: &MethodId, link: Option<Link>, secs
     run_client(eng, id, &l, secs as f64).await
 }
 
-// ------------------------------------------------------------------------------------------------
 // Matched-load rounds (measurement v2)
 //
 // One round of one method, in this order, every method treated alike (TCP included):

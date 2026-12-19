@@ -71,7 +71,7 @@ fn lagging_presenter_never_shows_a_wrong_picture_d3d11() {
 }
 
 /// Same scenarios with the NVDEC surface check off: with a separate present thread pictures
-/// differ. `cargo test -p screen-mirror --test decode_lag -- --ignored`
+/// differ. `cargo test -p tetherly-tests --features mirror --test mirror_decode_lag -- --ignored`
 #[test]
 #[ignore]
 fn without_the_surface_check_pictures_differ() {

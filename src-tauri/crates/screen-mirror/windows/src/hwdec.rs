@@ -200,7 +200,7 @@ pub trait HwHost {
 pub struct HwOptions {
     /// Scale to the on-screen size when that is smaller than the stream.
     pub resize: bool,
-    /// Decode surface ownership check (off: the behaviour before the fix, a test hook).
+    /// Decode surface ownership check (off only as a test hook).
     pub surface_guard: bool,
 }
 

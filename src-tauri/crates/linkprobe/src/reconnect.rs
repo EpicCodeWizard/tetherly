@@ -96,7 +96,7 @@ pub enum ReconnectProgress {
 
 pub type ReconnectProgressFn = Arc<dyn Fn(ReconnectProgress) + Send + Sync>;
 
-/// How the reconnect ended. Suggested UI text is in `setup-architecture.md`.
+/// How the reconnect ended.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "result", rename_all = "snake_case")]
 pub enum ReconnectOutcome {

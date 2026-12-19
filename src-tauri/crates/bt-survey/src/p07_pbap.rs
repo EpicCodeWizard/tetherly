@@ -481,7 +481,7 @@ mod tests {
 
     #[test]
     fn pull_request_matches_note() {
-        // the note's PullPhoneBook AppParams block: 4C 00 18, 06 08 FF*8, 07 01 01, 04 02 FF FF, 05 02 00 00
+        // the expected PullPhoneBook AppParams block: 4C 00 18, 06 08 FF*8, 07 01 01, 04 02 FF FF, 05 02 00 00
         let a = app(&[(0x06, vec![0xFF; 8]), (0x07, vec![1]), (0x04, vec![0xFF, 0xFF]), (0x05, vec![0, 0])]);
         let mut v = Vec::new();
         a.encode(&mut v);

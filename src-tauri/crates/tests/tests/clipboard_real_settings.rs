@@ -1,5 +1,5 @@
 //! Read-only check that the tray's existing settings.json and DPAPI token are understood. Never prints the token.
-//! Ignored by default: `cargo test --test real_settings -- --ignored`.
+//! Ignored by default: `cargo test -p tetherly-tests --features clipboard --test clipboard_real_settings -- --ignored`.
 
 #[test]
 #[ignore]

@@ -151,9 +151,9 @@ pub enum Event {
     Log(String),
 }
 
-/// How many availability tests the PC runs at once: every method in parallel (the owner's spec),
-/// so a slow one (a hole punch, a multicast timeout) never holds up a fast one. More than the
-/// registry has; the queue stays for its order and its progress events.
+/// How many availability tests the PC runs at once: every method in parallel, so a slow one (a
+/// hole punch, a multicast timeout) never holds up a fast one. More than the registry has; the
+/// queue stays for its order and its progress events.
 pub const TEST_SLOTS: usize = 64;
 
 /// A method's place in the testing queue.
@@ -410,8 +410,6 @@ impl Engine {
         self.epoch.elapsed().as_micros() as u64
     }
 
-    // ---------------------------------------------------------------- results
-
     pub fn results(&self) -> BTreeMap<MethodId, MethodState> {
         self.results.lock().unwrap().clone()
     }
@@ -486,8 +484,6 @@ impl Engine {
         });
     }
 
-    // ---------------------------------------------------------------- links
-
     pub fn keep_link(&self, id: &MethodId, link: Link) {
         self.links.lock().unwrap().entry(id.clone()).or_insert(link);
     }
@@ -495,8 +491,6 @@ impl Engine {
     pub fn link(&self, id: &MethodId) -> Option<Link> {
         self.links.lock().unwrap().get(id).cloned()
     }
-
-    // ---------------------------------------------------------------- dispatch
 
     /// Handles every P2P1 and P2PM line in `text` received on a session of `set`.
     pub fn dispatch(&self, set: Set, text: &str, via: &str, reply: &dyn Fn(String)) {
@@ -573,8 +567,6 @@ impl Engine {
             self.ok(id, oks.join("; "), iface);
         }
     }
-
-    // ---------------------------------------------------------------- measurement
 
     /// Clears the receive counters of a method before a measurement.
     pub fn measure_reset(&self, id: &MethodId) {

@@ -5,8 +5,8 @@
 //!
 //! A step is one public function `fn(&Opts, &Log) -> Outcome`: small, idempotent (a second call
 //! answers [`Outcome::AlreadyDone`]), never prints, and reports progress through the [`Log`].
-//! Each has a matching read-only check. A feature's `install`/`uninstall` call its steps in the
-//! order the old scripts used.
+//! Each has a matching read-only check. A feature's `install`/`uninstall` call its steps in a
+//! fixed order.
 
 #[cfg(windows)]
 pub mod firewall;
@@ -130,7 +130,7 @@ impl SetupReport {
     }
 }
 
-/// Choices for install and uninstall. Defaults are what the old scripts did with `-Yes`.
+/// Choices for install and uninstall. Defaults are the unattended choices.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Opts {
     /// Uninstall: also remove shared components this feature installed (WinFsp, usbip-win2).
@@ -298,8 +298,8 @@ pub fn default_log_path(feature: &str, verb: &str) -> PathBuf {
 }
 
 /// The body of a `--tool <feature> <verb> [opts]` entry: parses [`Opts`], opens the log file
-/// (`--log`, else [`default_log_path`] when there is no sink), runs `f`, writes the result as the last line and returns
-/// the exit code (0 ok, 1 failed, 2 bad options). No console output.
+/// (`--log`, else [`default_log_path`] when there is no sink), runs `f`, writes the result as
+/// the last line and returns the exit code (0 ok, 1 failed, 2 bad options). No console output.
 pub fn run_tool(
     feature: &str,
     verb: &str,

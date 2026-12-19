@@ -1,6 +1,6 @@
 # continuitymicrophone_ds.dll (DirectShow microphone, x64 and x86). The receiver (microphone-windows,
-# in tetherly.exe) writes the shared ring it reads (src/common/ipc.h). No exes: the test sinks that
-# were ds_probe.exe and ds_loopback.exe run in process (microphone-windows ds_check.rs).
+# in tetherly.exe) writes the shared ring it reads (src/common/ipc.h). No exes: the test sinks run
+# in process (microphone-windows ds_check.rs).
 cmake_minimum_required(VERSION 3.25)
 project(continuitymicrophone_native LANGUAGES C CXX)
 

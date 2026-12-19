@@ -1,6 +1,5 @@
 //! The camera and/or the screen mirror through their `api::run` in one process, with the host's
-//! real-time hold, each line prefixed with the feature's name. Replays only. (Was the gpu-shared
-//! `together` example.)
+//! real-time hold, each line prefixed with the feature's name. Replays only.
 
 use super::Sink;
 use std::sync::Arc;
@@ -51,7 +50,7 @@ pub fn split(s: &str) -> Vec<String> {
     v
 }
 
-/// Runs for `secs` (the old default was 20): the camera with `camera` flags and/or the mirror with
+/// Runs for `secs` (20 is typical): the camera with `camera` flags and/or the mirror with
 /// `mirror` flags (see [`split`]), under the real-time hold unless `realtime` is false.
 pub fn run(secs: f64, cam: Option<Vec<String>>, mir: Option<Vec<String>>, realtime: bool, out: Sink) {
     let _hold = realtime.then(|| tetherly_windows::process::realtime("together example"));

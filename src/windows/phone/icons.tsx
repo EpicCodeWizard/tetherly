@@ -1,5 +1,5 @@
 // Framework7 Icons (MIT, by Vladimir Kharlampidi), path data inlined so nothing loads at runtime.
-// License: app/src/ui/framework7-icons.LICENSE. Each icon names its source file; all draw in currentColor.
+// License: src/ui/framework7-icons.LICENSE. Each icon names its source file; all draw in currentColor.
 import type { SVGProps } from "react";
 
 type P = SVGProps<SVGSVGElement> & { size?: number };

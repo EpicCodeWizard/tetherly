@@ -1,4 +1,4 @@
-//! What files-windows' `api` offered for the tester, preflight and speed test.
+//! Entry points for the files tester, preflight and speed test.
 
 use clap::Parser;
 use files_windows::cli::{Cli, Cmd};
@@ -62,7 +62,7 @@ fn phone_test_with(args: &[String], lines: Option<LineSink>, answers: Option<Ans
     }
 }
 
-/// The wireless speed test server (was `files-windows netbench`).
+/// The wireless speed test server.
 pub mod netbench {
     use std::sync::{Arc, Mutex};
 

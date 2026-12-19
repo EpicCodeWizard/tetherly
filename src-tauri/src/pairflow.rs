@@ -57,7 +57,7 @@ pub const NEEDED_EVENT: &str = "pair://needed";
 pub const SERVICE: &str = "_pair";
 pub const URL_VERSION: &str = "3";
 
-// ---- URL, token and QR (pure) ----
+// URL, token and QR (pure)
 
 /// What the QR code carries.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -160,7 +160,7 @@ pub fn qr_svg(text: &str) -> Result<String, String> {
     ))
 }
 
-// ---- steps and the planner (pure) ----
+// steps and the planner (pure)
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -188,9 +188,9 @@ impl StepId {
     /// Bluetooth permission, the one pairing request, notification sharing (iOS asks right after
     /// the pairing), contacts sharing, the PC's UAC prompt, then each of the app's permissions.
     /// The silent steps (calls link, data link, keyboard) sit where they run, as sub-steps.
-    // No keyboard step: remote control reuses the one bond and needs the cable or Wi-Fi too
-    // (owner's table), so it sets itself up the first time it is used, never during setup.
-    // Owner's rule: setup pairs once, keeps that link, and gathers permissions only (the app's
+    // No keyboard step: remote control reuses the one bond and needs the cable or Wi-Fi too,
+    // so it sets itself up the first time it is used, never during setup.
+    // Setup pairs once, keeps that link, and gathers permissions only (the app's
     // and the two Bluetooth grants). No feature is started or tested here: no calls; they run
     // after setup on the one bond. The data link and the Wi-Fi probe are no steps either: they
     // start in the background the moment the bond is made ([`start_early`]) and never hold up
@@ -455,7 +455,7 @@ impl Progress {
     }
 }
 
-// ---- runtime state ----
+// runtime state
 
 static PROGRESS: Mutex<Option<Progress>> = Mutex::new(None);
 static WAKE: Condvar = Condvar::new();
@@ -664,7 +664,7 @@ pub fn stored_wired_in(v: Option<&serde_json::Value>) -> bool {
     v.and_then(|v| v.get("wired")?.as_bool()).unwrap_or(false)
 }
 
-// ---- the iPhone app (installed over the cable, or the user says it is there) ----
+// the iPhone app (installed over the cable, or the user says it is there)
 
 /// The Tetherly app is on the iPhone: installed from this PC, or the user chose "Already
 /// installed". Until it is, setup opens on the install step, before the QR code. Kept in
@@ -706,7 +706,7 @@ pub fn pair_app_done(how: String) -> Result<(), String> {
     Ok(())
 }
 
-// ---- the iPhone forgot this PC (Windows kept the bond) ----
+// the iPhone forgot this PC (Windows kept the bond)
 
 /// The iPhone no longer has this PC in its Bluetooth settings, while Windows still has the bond:
 /// the Bluetooth part of setup is lost, the rest holds (Wi-Fi and cable features keep working).
@@ -821,7 +821,7 @@ pub fn bt_works(why: &str) {
     publish();
 }
 
-// ---- the clean re-pair: the iPhone forgot this PC, Windows kept the bond ----
+// the clean re-pair: the iPhone forgot this PC, Windows kept the bond
 
 /// An automatic clean re-pair runs: from the verdict until its pairing run ends.
 static AUTO: AtomicBool = AtomicBool::new(false);
@@ -1129,7 +1129,7 @@ fn log(v: serde_json::Value) {
     }
 }
 
-// ---- observers ----
+// observers
 
 /// From the host's sink, every event: the rows' states and events this flow waits on.
 pub fn observe(ev: &HostEvent) {
@@ -1300,9 +1300,9 @@ fn cable_changed() {
     }
 }
 
-// ---- facts ----
+// facts
 
-/// `a4:c3:f0:11:22:33` (lockdown's form) as a 48-bit address.
+/// `00:11:22:33:44:55` (lockdown's form) as a 48-bit address.
 pub fn parse_addr(s: &str) -> Option<u64> {
     let hex: String = s.chars().filter(|c| *c != ':' && *c != '-').collect();
     (hex.len() == 12).then(|| u64::from_str_radix(&hex, 16).ok()).flatten().filter(|a| *a != 0)
@@ -1462,8 +1462,8 @@ pub fn parse_steps(v: serde_json::Value) -> Vec<(StepId, StepState)> {
 }
 
 /// The steps of a setup left part way that still hold. Without the LE bond the phone pairs again
-/// from scratch, and that is a fresh attempt: nothing of the earlier one is kept (the owner's
-/// choice). With it: the classic steps only while Windows has the classic pairing; the rest (the
+/// from scratch, and that is a fresh attempt: nothing of the earlier one is kept. With it: the
+/// classic steps only while Windows has the classic pairing; the rest (the
 /// phone's answers) as they were.
 pub fn resumable(steps: &[(StepId, StepState)], le_bonded: bool, classic_paired: bool) -> Vec<(StepId, StepState)> {
     // nothing counts from a run that never paired: its other steps were the phone of before
@@ -1626,8 +1626,8 @@ fn check_loss(app: &AppHandle) {
 }
 
 /// The sticky verdict, with a loss check when the records look wrong. Only a finished run makes
-/// setup complete: Windows' pairings alone never do (a run left part way has them too, which
-/// is how a half-done setup used to read as finished and start every feature).
+/// setup complete: Windows' pairings alone never do (a run left part way has them too, so a
+/// half-done setup would read as finished and start every feature).
 fn verdict(app: &AppHandle) -> bool {
     if STICKY.load(Ordering::SeqCst) {
         if needed() {
@@ -1665,7 +1665,7 @@ fn tell_phone_removed() -> bool {
     sent
 }
 
-// ---- the phone still holds the old pairing ----
+// the phone still holds the old pairing
 
 /// "Pair a New iPhone" ran: the removed phone still holds its half of the bond (iOS keeps it until
 /// the user forgets this PC there), so setup says so up front, and a phone that is bonded in
@@ -1904,7 +1904,7 @@ fn bt_needed() -> bool {
     !bond_held(classic, le, link)
 }
 
-// ---- steps ----
+// steps
 
 enum Out {
     Done,
@@ -2468,7 +2468,7 @@ fn ensure_server() -> Result<(), String> {
 #[cfg(not(windows))]
 fn stop_server() {}
 
-// ---- the automatic Bluetooth request (`btpair.rs`, outside setup) ----
+// the automatic Bluetooth request (`btpair.rs`, outside setup)
 
 /// A Bluetooth request holds the setup service: a token write goes to that request, not to a
 /// new setup run.
@@ -2913,8 +2913,8 @@ fn step_contacts(app: &AppHandle) -> Out {
 
 /// How long after the pairing iOS's own "Allow <PC> to receive your notifications" prompt may
 /// still be up. The PC cannot see that prompt, and an ANCS that is not subscribed yet reads the
-/// same as one the user turned off, so "off" waits this long. The owner's log had the answer
-/// ~30 s after the pairing, hence the margin.
+/// same as one the user turned off, so "off" waits this long. The answer has come ~30 s after
+/// the pairing, hence the margin.
 const NOTIF_PROMPT_WINDOW: Duration = Duration::from_secs(45);
 
 /// When this run's pairing finished: the start of the notifications prompt window.
@@ -2990,7 +2990,7 @@ fn step_notifications(host: &Host) -> Out {
     Out::Needs(notifications_off_text())
 }
 
-// ---- grants iOS never answers: notifications sharing and contacts sync ----
+// grants iOS never answers: notifications sharing and contacts sync
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Grant {
@@ -3457,7 +3457,7 @@ fn run(app: AppHandle) {
                 let gone = bluetooth::bond::forget_tetherly_phone(&known_phone_le(), true, &crate::uiwin::known_phone());
                 // the classic record comes back with the new bond (CTKD), and with it Windows'
                 // in-box Hands-Free and A2DP sink, enabled: the Classic step was settled from the
-                // facts before this, so it never frees them (17 Dec: "held by iPhone Hands-Free
+                // facts before this, so it never frees them (seen: "held by iPhone Hands-Free
                 // HF", then the phone dropping the calls link mid-call)
                 if gone.classic.is_some() {
                     CLASSIC_REPAIRED.store(true, Ordering::SeqCst);
@@ -3643,7 +3643,7 @@ fn run(app: AppHandle) {
     datalink::Link::global().kick(datalink::Workflow::Bluetooth, false);
 }
 
-// ---- commands ----
+// commands
 
 #[derive(Serialize)]
 pub struct PairStatus {
@@ -3810,7 +3810,7 @@ pub fn pair_bluetooth_now(app: AppHandle) -> Result<Progress, String> {
     Ok(p)
 }
 
-// ---- wired mode ends by itself once Bluetooth works ----
+// wired mode ends by itself once Bluetooth works
 
 /// Pure: wired mode ends by itself. Only after a complete setup, never while a run or a removal
 /// is going (the run decides at its end).
@@ -3926,7 +3926,7 @@ pub fn start(app: &AppHandle) {
     });
 }
 
-// ---- removing the iPhone ("Pair a New iPhone", then "Clear and pair new") ----
+// removing the iPhone ("Pair a New iPhone", then "Clear and pair new")
 
 /// Files and folders that hold only the set-up phone's state, under `roaming` (`%APPDATA%`) and
 /// `local` (`%LOCALAPPDATA%`): its name and model, the link from before profiles, the bonded LE
@@ -4222,7 +4222,7 @@ mod tests {
 
     #[test]
     fn one_failed_first_try_is_not_an_old_bond() {
-        // 2026-12-17: the first try failed with Failed and no prompt, the next one paired
+        // seen: the first try failed with Failed and no prompt, the next one paired
         assert!(!stale_bond_suspected(0));
         assert!(!stale_bond_suspected(1));
         assert!(!stale_bond_suspected(2));
@@ -4335,7 +4335,7 @@ mod tests {
         let bond = Instant::now();
         let deadline = notif_deadline(&mut Some(bond), bond + Duration::from_secs(1));
         assert_eq!(deadline, bond + NOTIF_PROMPT_WINDOW);
-        // the owner's log: no subscription 9 s after the pairing, then Allow at ~30 s
+        // a real log: no subscription 9 s after the pairing, then Allow at ~30 s
         assert_eq!(notif_phase(false, bond + Duration::from_secs(9), deadline), NotifPhase::Pending);
         assert_eq!(notif_phase(false, bond + Duration::from_secs(29), deadline), NotifPhase::Pending);
         assert_eq!(notif_phase(true, bond + Duration::from_secs(30), deadline), NotifPhase::Granted);
@@ -4413,7 +4413,7 @@ mod tests {
 
     #[test]
     fn the_one_pairing_comes_first() {
-        // the owner's failed run: brand-new state, QR path, no cable
+        // a failed run: brand-new state, QR path, no cable
         let fresh = plan(&Facts::default());
         assert_eq!(fresh[1].0, StepId::Pair);
         assert_eq!(blocked_by(StepId::Pair, &|_| false), Some(StepId::AppBluetooth));
@@ -4543,7 +4543,7 @@ mod tests {
 
     #[test]
     fn the_le_bond_is_read_by_record_id_whatever_name_windows_shows() {
-        // the incident: the phone's LE record is paired but Windows names it "4". Ending wired
+        // the phone's LE record is paired but Windows names it "4". Ending wired
         // mode saw it by id; the loss check looked for a name with "iphone" and wiped setup
         assert_eq!(le_bond(true, true, false, false), Some(true), "a known record, any name");
         assert_eq!(le_bond(true, false, true, false), Some(true), "notifications subscribed on it");
@@ -4607,7 +4607,7 @@ mod tests {
     fn a_pc_without_bluetooth_setup_starts_in_wired_mode() {
         // no adapter, no peripheral role or a radio that stays off: the run is wired by itself
         assert!(starts_wired_only(false, false, true));
-        // Bluetooth works here: the owner picks the way
+        // Bluetooth works here: the user picks the way
         assert!(!starts_wired_only(false, false, false));
         // Pair Bluetooth after a wired setup is the Bluetooth steps, never wired only
         assert!(!starts_wired_only(false, true, true));

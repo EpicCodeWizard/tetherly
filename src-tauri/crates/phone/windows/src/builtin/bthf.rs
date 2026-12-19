@@ -1082,7 +1082,7 @@ mod latency_tests {
         sh.pending.push_back(p(Some("answer"), t0));
         sh.pending.push_back(Pending { name: None, clcc: Some(1), sent: t0 }); // the reader's AT+CLCC
         sh.pending.push_back(p(Some("hang up"), t0 + Duration::from_millis(5)));
-        // Unsolicited lines answer nothing.
+        // unsolicited lines answer nothing
         assert!(on_final_result(&mut sh, &AtLine::Ring, t0).is_none());
         assert_eq!(sh.pending.len(), 3);
 

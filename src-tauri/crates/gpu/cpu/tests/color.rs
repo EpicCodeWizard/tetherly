@@ -63,7 +63,7 @@ fn error_vs_shader(c: ColorInfo, nv12: bool) -> (u8, f64, f64) {
     for r in 0..h {
         for x in 0..w {
             // yuvutils clamps limited-range luma below 16 (sub-black) to 16; the shader does not.
-            // Encoders keep luma >= 16, so those pixels are left out (see docs/API.md).
+            // encoders keep luma >= 16, so those pixels are left out
             if !c.full_range && y[r * w + x] < 16 {
                 continue;
             }

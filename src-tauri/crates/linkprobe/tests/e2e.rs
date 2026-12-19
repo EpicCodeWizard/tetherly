@@ -400,8 +400,6 @@ async fn cancel_ends_the_probe() {
     assert_eq!(r.outcome, Outcome::Cancelled);
 }
 
-// ---------------------------------------------------------------- revalidate
-
 fn stored(method: &str, client: &str, peer: Option<String>, port: u16, pc: &str, phone: &str) -> linkprobe::StoredLink {
     linkprobe::StoredLink {
         version: linkprobe::store::FILE_VERSION,
@@ -491,8 +489,6 @@ async fn revalidate_phone_client_waits_for_the_ping() {
     assert!(matches!(r, linkprobe::Revalidation::Valid { .. }), "{r:?}");
     assert!(pinger.await.unwrap().is_some());
 }
-
-// ---------------------------------------------------------------- profiles and reconnect
 
 fn temp_dir(tag: &str) -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!("linkprobe-e2e-{tag}-{}-{}", std::process::id(), linkprobe::profiles::new_id()));
@@ -856,8 +852,6 @@ async fn create_profile_saves_under_the_current_network_and_names_may_repeat() {
     assert!(all.create("   ", None, ProbeOpts::default(), Arc::new(|_| {}), CancellationToken::new()).await.is_err(), "a name is required");
     let _ = std::fs::remove_dir_all(dir);
 }
-
-// ---------------------------------------------------------------- Bluetooth transport
 
 fn fake_phone_ble(mut streams: tokio::sync::mpsc::UnboundedReceiver<linkprobe::ble::Stream>, sessions: usize, side: SideOpts, profiles: Arc<PhoneProfiles>) -> tokio::task::JoinHandle<Vec<linkprobe::phone::PhoneOutcome>> {
     tokio::spawn(async move {

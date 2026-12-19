@@ -1,5 +1,5 @@
 //! The microphone as a library for the Tetherly host: typed options, `run`, and the one-shot
-//! actions that were `microphone.exe` runs.
+//! actions.
 
 use tetherly_windows::Ctx;
 
@@ -131,7 +131,7 @@ impl Default for Options {
 }
 
 impl Options {
-    /// The CLI flags of the receiver (as `microphone.exe` took them, without the program name).
+    /// The receiver's CLI flags, without the program name.
     pub fn from_args(args: &[String]) -> Result<Options, String> {
         use clap::Parser;
         let cli = options::Cli::try_parse_from(
@@ -277,7 +277,7 @@ impl Options {
     }
 }
 
-/// Exit codes of `run`, as the exe's.
+/// Exit codes of `run`.
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_FAILED: i32 = 1;
 pub const EXIT_BAD_OPTIONS: i32 = 2;
@@ -292,7 +292,7 @@ fn internal(opts: &Options, ctx: &Ctx) -> Result<options::Options, i32> {
     })
 }
 
-/// Runs the receiver until stopped and returns the exe's exit code; safe to call again.
+/// Runs the receiver until stopped and returns its exit code; safe to call again.
 pub fn run(opts: Options, ctx: Ctx) -> i32 {
     let rc = match internal(&opts, &ctx) {
         Ok(o) => app::run_mode(&o, Mode::Receiver, Some(ctx)),

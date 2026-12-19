@@ -1,5 +1,5 @@
-//! Microphone setup (was `postinstall.ps1` / `postuninstall.ps1`): installs, through the same
-//! code `--tool microphone install` always ran (`install::run_elevated`), usbip-win2 when it is
+//! Microphone setup: installs, through the same code as `--tool microphone install`
+//! (`install::run_elevated`), usbip-win2 when it is
 //! missing (the bundled installer, else the pinned download, hash and signature checked), a copy
 //! of tetherly.exe in Program Files\continuitymicrophone for the SYSTEM scheduled tasks, the
 //! DirectShow filter (x64 and x86) and the scheduled tasks. Both microphones are on by default.
@@ -84,7 +84,7 @@ pub fn usbip_supported() -> bool {
     crate::env_check::windows_build() >= USBIP_MIN_BUILD
 }
 
-/// Read-only: what the script's -Check printed, same names.
+/// Read-only: the installed filter, usbip-win2 and the scheduled tasks.
 pub fn check() -> SetupReport {
     let mut r = SetupReport::default();
     let f64 = dest64().join(ids::DS_DLL_NAME);

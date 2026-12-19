@@ -1,4 +1,4 @@
-//! Phone status (was device-status): the guided phone test, its preflight and the loopback fake
+//! Phone status: the guided phone test, its preflight and the loopback fake
 //! phone the integration tests run against.
 
 pub mod fake;

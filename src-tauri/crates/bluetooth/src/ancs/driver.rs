@@ -230,7 +230,7 @@ impl<F: AncsFeature> Driver<F> {
         // rules, and the renewals that followed fought it; this one also lifts iOS's 720 ms
         // supervision timeout to seconds
         // asked only to lift a timeout shorter than the preset's: on a link iOS already runs at
-        // 9600 ms the request cut it to 4000 ms and made iOS renegotiate (17 Dec session)
+        // 9600 ms the request cut it to 4000 ms and made iOS renegotiate
         let wants = self.conn_params == ConnParamPolicy::Always;
         let mut fast_link = if wants && link::stable_needed_now(&device) {
             crate::btlog::log(serde_json::json!({ "ancs": "connection parameters", "asked": link::stable_preset_text() }));

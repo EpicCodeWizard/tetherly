@@ -1,5 +1,5 @@
 #pragma once
-// ContinuityMicrophone wire protocol, version 1 (the iOS app's protocol document is the authority).
+// ContinuityMicrophone wire protocol, version 1 (the iOS app defines it).
 #include <stdint.h>
 #include <string.h>
 #include <string>

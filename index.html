@@ -50,7 +50,7 @@
 
         // Ctrl+wheel and pinch zoom are off in WebView2 itself (uiwin.rs, zoom_hotkeys_enabled). No
         // wheel listener here: a blocking one on the document makes every scroll wait for the main
-        // thread, which is what made scrolling lag while the PC was busy.
+        // thread, so scrolling lags while the PC is busy.
 
         // a file dropped on the window would navigate away from the app
         document.addEventListener("dragover", function (event) { event.preventDefault(); });

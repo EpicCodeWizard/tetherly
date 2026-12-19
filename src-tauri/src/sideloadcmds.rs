@@ -1,5 +1,4 @@
-//! Tauri commands for installing the iPhone app (crate `sideload`). The UI is the owner's: these
-//! are the functions it binds to.
+//! Tauri commands for installing the iPhone app (crate `sideload`).
 //!
 //! Event: `sideload://progress`, payload `sideload::Progress` (tagged by `kind`, every event has
 //! `log_line`). Only one long call (sign in, install, refresh, uninstall, devices) runs at a

@@ -1,5 +1,4 @@
-//! The built-in Windows stack's Bluetooth sockets (was hfpcli `builtin::{btsock, rfcomm}`; its
-//! `winrt` helpers are now [`crate::com`]).
+//! The built-in Windows stack's Bluetooth sockets.
 
 pub mod btsock;
 pub mod rfcomm;

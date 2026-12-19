@@ -43,7 +43,7 @@ const SERVICES: &[(&str, &str)] = &[
     ("photos", "photos"),
 ];
 
-/// What a feature needs, from the owner's table ("bluetooth" is this PC's radio on, or the link
+/// What a feature needs, from the feature table ("bluetooth" is this PC's radio on, or the link
 /// on Bluetooth; "wired" and "wifi" are those link transports up):
 /// screen wired or wifi (remote control in it BT and (wired or wifi)), notifications and media
 /// BT, phone BT or wired or wifi (calls only with BT), clipboard and general info any of the
@@ -75,20 +75,20 @@ const WIFI_ONLY: &[&str] = &["device-status"];
 
 const REQUIREMENTS: &[(&str, Requirement)] = &[
     ("remote-control", Requirement::BluetoothAndFast),
-    // owner: the screen mirrors without Bluetooth; only remote control needs it
+    // the screen mirrors without Bluetooth; only remote control needs it
     ("screen-mirror", Requirement::Wired),
     ("airplay", Requirement::Wifi),
     ("notifications", Requirement::Bluetooth),
     ("bluetooth-speaker", Requirement::Bluetooth),
-    // owner: over the cable or Wi-Fi alone the Phone window is contacts only
+    // over the cable or Wi-Fi alone the Phone window is contacts only
     ("phone-calls", Requirement::BluetoothOrFast),
     ("contacts", Requirement::AnyLink),
     ("clipboard", Requirement::AnyLink),
-    // owner: files and photos need the cable or Wi-Fi (too slow over Bluetooth)
+    // files and photos need the cable or Wi-Fi (too slow over Bluetooth)
     ("files-windows", Requirement::Fast),
     ("photos", Requirement::Fast),
     ("device-status", Requirement::AnyLink),
-    // owner: the microphone needs the cable or Wi-Fi (over the Bluetooth data link it floods it)
+    // the microphone needs the cable or Wi-Fi (over the Bluetooth data link it floods it)
     ("microphone", Requirement::Fast),
     ("camera", Requirement::Fast),
 ];
@@ -236,7 +236,7 @@ pub fn setup_held(feature: &str) -> bool {
     check(feature).reason.as_deref() == Some(bluetooth::gate::held_text())
 }
 
-/// Owner's rule: nothing starts before setup is complete, Bluetooth or not (a Bluetooth feature
+/// Nothing starts before setup is complete, Bluetooth or not (a Bluetooth feature
 /// would pair on its own, the others would talk to an app not set up). Only the helpers
 /// (`Requirement::Any`, csmuxd) run, and setup's own probe while its step runs.
 fn held_by_setup(mut g: Gate, complete: bool, probe: bool) -> Gate {
@@ -599,7 +599,7 @@ mod tests {
         assert!(evaluate_with("notifications", &on(Kind::Bluetooth, &[], &[]), true, false).ready);
     }
 
-    /// The owner's table, card by card.
+    /// The feature table, card by card.
     #[test]
     fn owner_table() {
         let none = View::default();

@@ -123,7 +123,7 @@ impl GattServer {
             None
         };
 
-        // Boot reports for boot-protocol hosts (TVs / BIOS).
+        // boot reports for boot-protocol hosts (TVs / BIOS)
         let boot_kbd = create_char(
             &hid,
             UUID_BOOT_KEYBOARD_INPUT,

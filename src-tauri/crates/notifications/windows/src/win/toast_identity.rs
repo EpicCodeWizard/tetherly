@@ -1,6 +1,7 @@
 //! The AUMID a mirrored notification is posted under. The toast header's name
 //! and icon come from the AUMID registration, not from the toast: a known app
-//! gets `AncsBridge.App.v4.<bundle>` (or `.tile` while it has no icon), anything else the generic identity.
+//! gets `AncsBridge.App.v4.<bundle>` (or `.tile` while it has no icon), anything else the
+//! generic identity.
 
 use crate::model::NotificationRecord;
 use serde::{Deserialize, Serialize};

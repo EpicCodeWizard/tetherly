@@ -145,7 +145,6 @@ impl Service {
     }
 }
 
-/// One fake link to the phone.
 struct FakeLink {
     /// Cancelled when the link is dropped; a fresh one for the next bring-up.
     gone: CancellationToken,
@@ -430,7 +429,7 @@ impl FakePhone {
     /// The probe runs as the real one does: every method's availability test goes through the
     /// testing queue (at most [`linkprobe::TEST_SLOTS`] at once, the rest in order), method `m`'s
     /// test taking `tests[m]` (unlisted: no time); each one that works (it has a speed) is offered
-    /// the moment its test passes ([`Link::offer_probed`]), with no figure. None: as before.
+    /// the moment its test passes ([`Link::offer_probed`]), with no figure. None: the modes above.
     pub fn set_probe_queue(&self, tests: Option<&[(&str, Duration)]>) {
         *lock(&self.probe_queue) = tests.map(|t| t.iter().map(|(m, d)| (m.to_string(), *d)).collect());
     }

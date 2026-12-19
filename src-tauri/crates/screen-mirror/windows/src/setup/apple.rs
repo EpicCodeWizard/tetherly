@@ -63,7 +63,7 @@ fn with_com<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
 }
 
 /// Opens the Apple Devices app, its window included (its first app list entry, through the
-/// activation manager); its usbmux starts with it. Only for the owner's "Launch App".
+/// activation manager); its usbmux starts with it. Only for the user's "Launch App".
 pub fn launch_store_app() -> Result<(), String> {
     use windows::Win32::System::Com::{CLSCTX_LOCAL_SERVER, CoCreateInstance};
     use windows::Win32::UI::Shell::{AO_NONE, ApplicationActivationManager, IApplicationActivationManager};
@@ -111,8 +111,7 @@ pub fn start_service(log: &Log) -> Result<(), String> {
 }
 
 /// Stops the service (and what depends on it) and ends the app's process. True when either was
-/// running; then waits (bounded, 1 s) until the process is gone and usbmux no longer listens,
-/// rather than the script's fixed second.
+/// running; then waits (bounded, 1 s) until the process is gone and usbmux no longer listens.
 pub fn stop(log: &Log) -> bool {
     let mut stopped = false;
     if sys::service_state(SERVICE) == ServiceState::Running {
@@ -234,7 +233,7 @@ fn start_in_package(family: &str) -> Result<(), String> {
 /// its sign-in startup task does) when the package is installed and its process is not running.
 /// Not elevated: the app's own process, as the user, with no window. Ok(true) when it was
 /// started. Err when the package is missing or the activator fails; the caller then asks, and
-/// only the owner's "Launch App" opens the app's window ([`launch_store_app`]).
+/// only the user's "Launch App" opens the app's window ([`launch_store_app`]).
 pub fn start_store_usbmux() -> Result<bool, String> {
     if !sys::processes_named(PROCESS).is_empty() {
         return Ok(false);

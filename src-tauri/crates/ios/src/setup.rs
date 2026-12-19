@@ -1,8 +1,8 @@
-//! Setup for the phone status feature (was `postinstall.ps1` / `postuninstall.ps1`): the log
-//! folder `%LOCALAPPDATA%\StatusMirror`. What install changed is recorded in
-//! `%LOCALAPPDATA%\Tetherly\postinstall\device-status.json` (same file and keys as the script)
-//! and undone by [`uninstall`]. Lockdown goes through the usbmux service in use
-//! (`usb::usbmux::port`, Apple's or csmuxd's), which setup neither checks, starts nor changes.
+//! Setup for the phone status feature: the log folder `%LOCALAPPDATA%\StatusMirror`. What
+//! install changed is recorded in `%LOCALAPPDATA%\Tetherly\postinstall\device-status.json` (same
+//! file and keys as older builds) and undone by [`uninstall`]. Lockdown goes through the usbmux
+//! service in use (`usb::usbmux::port`, Apple's or csmuxd's), which setup neither checks, starts
+//! nor changes.
 
 use std::path::PathBuf;
 

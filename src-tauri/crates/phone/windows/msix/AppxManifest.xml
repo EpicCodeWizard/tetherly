@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Loose (unsigned, dev-mode) MSIX manifest that gives tetherly.exe (phone calls, was hfpcli) package identity and
+  Loose (unsigned, dev-mode) MSIX manifest that gives tetherly.exe (phone calls) package identity and
   the restricted `phoneCall` capability so PhoneLineTransportDevice.RegisterApp /
   PhoneLine work over the built-in Windows Bluetooth stack (the capability Phone
   Link has). Register with:  Add-AppxPackage -Register msix\AppxManifest.xml

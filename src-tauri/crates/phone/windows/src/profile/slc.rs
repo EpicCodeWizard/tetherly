@@ -313,7 +313,7 @@ mod tests {
     fn error_aborts_with_failure() {
         let mut slc = Slc::new(SlcConfig::default());
         let _ = slc.begin();
-        // AG rejects BRSF.
+        // AG rejects BRSF
         let actions = slc.handle(&AtLine::Error);
         assert_eq!(actions.len(), 1);
         assert!(matches!(actions[0], SlcAction::Failed(_)));
@@ -321,7 +321,7 @@ mod tests {
 
     #[test]
     fn no_bac_when_ag_lacks_codec_negotiation() {
-        // AG features without codec negotiation bit (9).
+        // AG features without the codec negotiation bit (9)
         let mut slc = Slc::new(SlcConfig::default());
         let _ = slc.begin();
         slc.handle(&AtLine::Response {
@@ -329,7 +329,7 @@ mod tests {
             args: "1".into(), // only 3-way
         });
         let acts = slc.handle(&AtLine::Ok);
-        // First queued command after BRSF must be CIND=?, not BAC.
+        // the first queued command after BRSF must be CIND=?, not BAC
         match &acts[0] {
             SlcAction::Send(b) => {
                 assert!(String::from_utf8_lossy(b).starts_with("AT+CIND=?"))

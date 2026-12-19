@@ -249,7 +249,7 @@ impl Default for PairGate {
 /// The process's one pairing gate.
 pub static GATE: PairGate = PairGate::new();
 
-/// The owner's rule: the PC and the phone pair exactly once, in setup's pairing step. Open only
+/// The PC and the phone pair exactly once, in setup's pairing step. Open only
 /// while that step runs (`setup_gatt::bond`); every other path that could start a pairing (the
 /// data link, notifications, the speaker, a classic page) is refused instead of asking the user
 /// again.
@@ -802,7 +802,7 @@ mod tests {
     #[test]
     fn the_known_phone_s_classic_record_is_found_when_the_le_side_says_nothing() {
         let c = |a: u64, n: &str| (a, n.to_string());
-        // the owner's repair: LE record from a random address with the junk name "4"
+        // a repair seen in practice: LE record from a random address with the junk name "4"
         let classic = vec![c(0xf80000000001, "iPhone-sim"), c(0x010203040506, "Work iPhone"), c(0x0a0b0c0d0e0f, "MX Keys")];
         let le_addrs = [0x720000000006];
         let le_names = vec!["4".to_string()];

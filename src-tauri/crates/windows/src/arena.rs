@@ -17,7 +17,7 @@ pub struct Arena {
     mask: u64,
 }
 
-// the mapping is plain memory; who writes which span is the owner's protocol
+// the mapping is plain memory; who writes which span is up to the caller
 unsafe impl Send for Arena {}
 unsafe impl Sync for Arena {}
 

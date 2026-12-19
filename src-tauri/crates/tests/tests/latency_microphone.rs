@@ -1,4 +1,4 @@
-//! Host-only latency benches for the microphone cells (latency pass 2026-12).
+//! Host-only latency benches for the microphone cells.
 //!
 //! cargo test -p tetherly-tests --release --features microphone --test latency_microphone -- --ignored --nocapture --test-threads 1
 //!
@@ -59,7 +59,7 @@ fn report(name: &str, v: &mut [f64]) {
     );
 }
 
-// ---- libopus (compiled into microphone-ios from the phone's COpus) ----
+// libopus (compiled into microphone-ios from the phone's COpus)
 
 #[allow(non_camel_case_types)]
 type opus_ptr = *mut std::ffi::c_void;
@@ -165,7 +165,7 @@ impl Signal {
     }
 }
 
-// ---- the receive side under test: the real ingest and ring, with each publish recorded ----
+// the receive side under test: the real ingest and ring, with each publish recorded
 
 /// The real publisher; also records publish minus the frame's phone timestamp.
 struct Rec {
@@ -380,7 +380,7 @@ fn opus_codec_cost() {
     }
 }
 
-// ---- api::run against a fake phone app: start and reconnect ----
+// api::run against a fake phone app: start and reconnect
 
 /// The phone app's side of the "microphone" service: Hello on every sideband, audio (PCM,
 /// 128 frames at real time) on every audio channel until it ends.

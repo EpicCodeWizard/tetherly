@@ -1,4 +1,4 @@
-//! The Bluetooth speaker (was bluesink, then `speaker`): an A2DP audio sink for Windows. It supervises the OS sink
+//! The Bluetooth speaker: an A2DP audio sink for Windows. It supervises the OS sink
 //! (`AudioPlaybackConnection`) and never touches the remote-control profile.
 
 pub mod engine;

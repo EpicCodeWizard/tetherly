@@ -13,7 +13,7 @@ fn entries(exe: &str, args: &[&str]) -> Vec<serde_json::Value> {
     parse_entries(&String::from_utf8_lossy(&out.stdout))
 }
 
-/// What `clipboard dump --json` printed, now in process.
+/// The in-process equivalent of `clipboard dump --json`.
 fn rust_entries() -> Vec<serde_json::Value> {
     let o = clipboard_windows::api::DumpOptions { json: true, ole: true, derived: true, hex: 0, timeout_ms: 2000 };
     parse_entries(&clipboard_windows::app::dump::collect(&o).stdout)

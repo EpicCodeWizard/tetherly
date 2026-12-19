@@ -1,6 +1,6 @@
 // What the startup admin step (setup_batch.rs, `admin://status`) left undone, as the window shows
 // it: the modal, Retry admin and the cards. Kept pure so tests can drive it
-// (app/tests/adminsetup.test.ts). The modal is AdminModal.tsx.
+// (tests/adminsetup.test.ts). The modal is AdminModal.tsx.
 
 import { t } from "../i18n/index.ts";
 

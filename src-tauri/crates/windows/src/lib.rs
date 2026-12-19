@@ -7,7 +7,7 @@
 //!     pub struct Options { .. }                       // typed, Default
 //!     pub enum Command { .. }                         // only if the feature takes commands while running
 //!     pub fn run(opts: Options, ctx: Ctx) -> i32      // blocks until stopped; the exe's exit code
-//!     pub fn some_one_shot(..) -> Result<T, String>   // actions that used to be separate exe runs
+//!     pub fn some_one_shot(..) -> Result<T, String>   // one-shot actions
 //! }
 //! ```
 //!

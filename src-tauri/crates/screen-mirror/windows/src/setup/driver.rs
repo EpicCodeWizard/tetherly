@@ -1,6 +1,5 @@
-//! The libusb0 driver switch (was `tools\driver\install-libusb0.ps1`, `uninstall-libusb0.ps1`,
-//! `driver-common.ps1`). Binds libusb-win32 (libusb0.sys 1.4.0.2) as the function driver of ONE
-//! iPhone, in the scripts' order; every change is recorded in `state.json` before or right after
+//! The libusb0 driver switch. Binds libusb-win32 (libusb0.sys 1.4.0.2) as the function driver of
+//! ONE iPhone; every change is recorded in `state.json` before or right after
 //! it is made, and [`restore_apple_driver`] undoes exactly what is recorded:
 //!   1. the Microsoft-signed libusb-win32 package in the driver store (trusted under HVCI);
 //!   2. a local code-signing certificate that signs a one-device INF catalog; its private key is
@@ -45,7 +44,7 @@ pub const RESTORE: Step = Step {
     admin: true,
 };
 
-/// The undo record. Same keys and order as the script's state.json.
+/// The undo record (state.json; key names and order are fixed so older records still load).
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct State {
@@ -66,7 +65,7 @@ pub fn state_dir() -> PathBuf {
     sys::machine_state_dir("screen-mirror").join("driver")
 }
 
-/// Where the scripts kept their state.json (next to them), still honoured for undo.
+/// Older state.json locations, still honoured for undo.
 fn legacy_state_dirs() -> Vec<PathBuf> {
     vec![
         sys::exe_dir().join(r"setup\screen-mirror\windows\tools\driver"),
@@ -188,7 +187,7 @@ pub fn check_bound() -> (bool, String) {
 }
 
 fn kv_replace(text: &str, key: &str, old_value: &str, new_line: &str) -> String {
-    // `key\s*=\s*old_value`, case-insensitive, like the script's -replace
+    // `key\s*=\s*old_value`, case-insensitive
     let lower = text.to_ascii_lowercase();
     let (k, v) = (key.to_ascii_lowercase(), old_value.to_ascii_lowercase());
     let mut out = String::new();
@@ -219,7 +218,7 @@ fn kv_replace(text: &str, key: &str, old_value: &str, new_line: &str) -> String 
     out
 }
 
-/// The one-device INF from libusb0.inf, exactly as the script rewrote it: the phone's hardware
+/// The one-device INF rewritten from libusb0.inf: the phone's hardware
 /// id, its name, our catalog, x64 sections only. Refuses anything that would add a filter.
 pub fn make_inf(src: &str, pid: &str) -> Result<String, String> {
     let mut s = kv_replace(src, "DeviceID", "\"VID_0B05&PID_190E\"", &format!("DeviceID   = \"VID_05AC&PID_{pid}\""));
@@ -341,7 +340,7 @@ pub fn product_id(o: &Opts) -> String {
         .unwrap_or_else(|| DEFAULT_PID.into())
 }
 
-/// The switch, in the script's order. Admin. With a record already there and the phone back on
+/// The switch. Admin. With a record already there and the phone back on
 /// Apple's driver, the recorded package is forced on again (or the record undone and remade).
 pub fn switch_to_libusb0(o: &Opts, log: &Log) -> Outcome {
     match switch(o, log) {
@@ -641,7 +640,7 @@ pub fn release_to_apple(o: &Opts, log: &Log) -> Outcome {
     Outcome::Done("UNDONE (libusb0 package kept for the next session)".into())
 }
 
-/// Undoes the switch from the record, best effort like the script (every step runs). Admin.
+/// Undoes the switch from the record, best effort (every step runs). Admin.
 pub fn restore_apple_driver(_o: &Opts, log: &Log) -> Outcome {
     if !is_elevated() {
         return Outcome::Failed("run elevated".into());

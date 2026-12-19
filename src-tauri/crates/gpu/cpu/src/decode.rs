@@ -97,9 +97,9 @@ impl Default for DecodeOptions {
     }
 }
 
-/// Slice threads used when [`DecodeOptions::threads`] is 0 (measured on an i7-12650H, see
-/// docs/API.md): the phone's H.264 has 4 slices per picture, so more threads idle; HEVC gains up
-/// to 6. Never more than the logical CPUs.
+/// Slice threads used when [`DecodeOptions::threads`] is 0 (measured on an i7-12650H): the
+/// phone's H.264 has 4 slices per picture, so more threads idle; HEVC gains up to 6. Never
+/// more than the logical CPUs.
 pub fn default_threads(codec: Codec) -> u32 {
     let n = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(4);
     n.min(if codec == Codec::Hevc { 6 } else { 4 }).max(1)

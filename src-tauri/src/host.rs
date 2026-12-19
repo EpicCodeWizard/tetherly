@@ -1102,8 +1102,7 @@ pub fn tool_log_path(feature: &str, verb: &str) -> PathBuf {
 }
 
 /// A failed run's log (the window does not show run logs):
-/// `%LOCALAPPDATA%\Tetherly\logs
-/// `%LOCALAPPDATA%/Tetherly/logs/run-<feature>.log`, replaced by the next failure.
+/// `%LOCALAPPDATA%\Tetherly\logs\run-<feature>.log`, replaced by the next failure.
 fn write_run_log<'a>(feature: &str, state: &State, log: impl IntoIterator<Item = &'a LogLine>) {
     let path = tool_log_path(feature, "x").with_file_name(format!("run-{feature}.log"));
     let mut text = format!("{state:?}\n");

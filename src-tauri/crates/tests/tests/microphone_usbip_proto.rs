@@ -1,5 +1,5 @@
 // USB/IP and UAC bytes against the C++ reference: data/microphone/usbip_cpp_dump.txt is what
-// `usbip_ref dump` (microphone-windows native/cpp_ref, no longer built) printed.
+// its `usbip_ref dump` printed.
 use microphone_windows::usbip::{self, Device, Identity, wire};
 
 fn hex(v: &[u8]) -> String {

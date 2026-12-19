@@ -110,8 +110,8 @@ fn yuv(img: &Image, vui: Option<(bool, u8)>) -> Result<gpu::image_ops::Yuv, Stri
 
 /// The tiles through the decoders `pref` allows. Auto and CPU: CPU decoders on the worker
 /// threads (on the machines measured they match one hardware session, which also pays its
-/// decoder creation and a first-use start; see docs). GPU: one hardware session; tiles it
-/// cannot do go to the CPU decoders.
+/// decoder creation and a first-use start). GPU: one hardware session; tiles it cannot do go
+/// to the CPU decoders.
 pub fn decode_tiles(img: &Image, o: &Options) -> Result<(decode::Grid, Path, String), String> {
     let w = Workers::of(o);
     let (g, i) = match o.pref {

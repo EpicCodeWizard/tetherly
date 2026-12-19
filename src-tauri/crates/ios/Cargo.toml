@@ -1,7 +1,7 @@
 [package]
 name = "tetherly-ios"
 version = "0.1.0"
-# 2024 as the old device-status crate (let chains, tail-expression scopes).
+# 2024 for let chains and tail-expression scopes
 edition = "2024"
 description = "Phone status: battery, charging, thermal, clock, device info (lockdown, Bluetooth LE, app)"
 

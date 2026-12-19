@@ -74,10 +74,10 @@ pub struct SideloadConfig {
     pub refresh: RefreshConfig,
     /// Another IPA than the bundled one (for tests and for a newer build before a release).
     pub ipa_path: Option<PathBuf>,
-    /// `auto` (default): the bundle id stays plain when the signed-in team already owns that App ID
-    /// (the owner's team), else it becomes `<id>.<TEAMID>`. `plain`: never change it. `team_suffix`:
-    /// always add the team id. A bundle id is unique across all Apple IDs, so only one team can own
-    /// the plain one.
+    /// `auto` (default): the bundle id stays plain when the signed-in team already owns that App
+    /// ID, else it becomes `<id>.<TEAMID>`. `plain`: never change it. `team_suffix`: always add
+    /// the team id. A bundle id is unique across all Apple IDs, so only one team can own the plain
+    /// one.
     pub bundle_id_mode: BundleIdMode,
 }
 
@@ -125,7 +125,7 @@ impl SideloadConfig {
         }
     }
 
-    /// Writes the defaults when there is no file yet, so the owner has something to edit.
+    /// Writes the defaults when there is no file yet, so there is something to edit.
     pub fn write_default_if_missing(path: &Path) {
         if path.exists() {
             return;

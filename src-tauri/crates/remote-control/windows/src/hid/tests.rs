@@ -65,7 +65,7 @@ fn shift_plus_a() {
 fn auto_repeat_is_suppressed() {
     let mut e = Encoder::new(false);
     assert!(kbd(&mut e, InputEvent::KeyDown(key(0x41))).is_some());
-    // Second key-down of the same held key: no state change, no report.
+    // a held key's repeat changes nothing and sends nothing
     assert!(kbd(&mut e, InputEvent::KeyDown(key(0x41))).is_none());
     assert!(kbd(&mut e, InputEvent::KeyDown(key(0x41))).is_none());
 }
@@ -919,7 +919,7 @@ fn report_map_key_array_covers_arrows_and_modifiers() {
     }
 }
 
-// ---- Windows shortcuts as iOS expects them (hid::shortcuts) ----
+// Windows shortcuts as iOS expects them (hid::shortcuts)
 
 const LCTRL_VK: u16 = 0xA2;
 const RCTRL_VK: u16 = 0xA3;
@@ -1068,7 +1068,7 @@ fn auto_repeat_and_two_keys_on_one_usage_stay_balanced() {
     assert_eq!(e.release_all()[0].payload, report(0, &[]));
 }
 
-// ---- modifiers (issue 46): the modifier byte is byte 0 of report 1, bits E0..E7 ----
+// modifiers: the modifier byte is byte 0 of report 1, bits E0..E7
 
 /// Reports for (vk, scan, extended, down) as the capture layer passes them: generic VKs
 /// (Shift, Ctrl, Alt from raw input or the window) carry the scan code that names the side.
@@ -1183,7 +1183,7 @@ fn keyboard_only_map_has_no_pointer() {
     }
 }
 
-/// The key reports of the 2026-12-18 hid-diag log, replayed through raw input's generic VKs:
+/// Key reports from a hid-diag log, replayed through raw input's generic VKs:
 /// Ctrl (0x11, scan 0x1D) and Shift (0x10, scan 0x2A) with Left. Both settings keep both bits.
 #[test]
 fn raw_input_ctrl_shift_left_matches_the_logged_reports() {
@@ -1234,7 +1234,7 @@ fn shift_letter_by_scan_code_is_a_capital_with_and_without_shortcuts() {
 }
 
 /// The keyboard + mouse map iOS reads is the one from before the keyboard-only option (216 bytes
-/// with consumer and hires, as every hid-diag session since 2026-12-15 logged).
+/// with consumer and hires, as hid-diag logs it).
 #[test]
 fn keyboard_and_mouse_map_size_is_unchanged() {
     assert_eq!(report_map::build_with(true, true).len(), 216);

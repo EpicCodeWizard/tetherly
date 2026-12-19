@@ -1,4 +1,4 @@
-//! The A2DP sink engine (was bluesink): a portable core (pure logic) and a Windows-only WinRT
+//! The A2DP sink engine: a portable core (pure logic) and a Windows-only WinRT
 //! layer. The radio and apartments are the shared [`crate::adapter`] and [`crate::com`].
 
 pub mod backoff;

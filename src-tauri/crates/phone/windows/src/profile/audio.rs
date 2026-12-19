@@ -3,7 +3,7 @@
 //! To iOS, a Hands-Free unit with a service level connection is a call-audio device. With the
 //! phone's call audio routing on Automatic, iOS opens SCO to it whenever a call goes active: an
 //! answer on the phone, an `ATA` from here, an outgoing call, a swap, a resume or an accepted
-//! waiting call. Its audio route then reads "DESKTOP". Nothing on this PC can carry that audio:
+//! waiting call. Its audio route then names this PC. Nothing on this PC can carry that audio:
 //! Tetherly has no SCO code, Windows' in-box Hands-Free driver (the only SCO acceptor) is
 //! disabled by Set up, and SCO cannot be refused or closed from user mode, so the request just
 //! hangs until the controller's accept timeout while the call is silent on the phone.
@@ -12,7 +12,7 @@
 //! with no SLC there is no audio connection (HFP 1.9 section 4.3), and iOS keeps the call on the
 //! iPhone. [`Guard`] decides when: on every edge where iOS routes call audio to a Hands-Free
 //! unit, and once per call when the link comes up with a call already active (a reconnect must
-//! not leave the call on "DESKTOP"). The link comes back after [`RECONNECT_AFTER`]; the second
+//! not leave the call on the PC). The link comes back after [`RECONNECT_AFTER`]; the second
 //! link-up in the same call does not release again, so the release cannot loop.
 //! Nothing here is persisted, and there is no "PC" route to pick.
 
@@ -149,11 +149,11 @@ mod tests {
         assert_eq!(routes_audio(ind(1, 1, 0), ind(1, 1, 1)), Some(Why::ActiveCallChanged));
         // resume
         assert_eq!(routes_audio(ind(1, 0, 1), ind(1, 0, 0)), Some(Why::ActiveCallChanged));
-        // the session's own +CIEV burst: call 0 then 1 within 250 ms (17 Dec, accept waiting)
+        // an observed +CIEV burst: call 0 then 1 within 250 ms (accept waiting)
         assert_eq!(routes_audio(ind(0, 1, 0), ind(1, 1, 0)), Some(Why::CallActive));
     }
 
-    /// The owner's case (17 Dec): on a call, a second call rings, "Hold & Accept" sends
+    /// On a call, a second call rings, "Hold & Accept" sends
     /// AT+CHLD=2, and iOS used to move the audio to the PC. Both orders iOS reports it in release.
     #[test]
     fn hold_and_accept_a_waiting_call_releases() {

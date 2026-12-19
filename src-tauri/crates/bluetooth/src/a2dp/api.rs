@@ -36,7 +36,7 @@ pub struct Options {
     /// Fail with exit code 8 before `ready` when the radio is off or missing.
     pub require_radio: bool,
     /// The PC opens the stream at start and whenever the phone's link comes up. Without it the
-    /// sink only waits, and an iPhone never opens it (the old `listen`).
+    /// sink only waits, and an iPhone never opens it.
     pub pc_opens: bool,
     /// With no selectors: stream from one phone ([`pick_phone`]) instead of every paired
     /// device, and wait for one to be paired when there is none.

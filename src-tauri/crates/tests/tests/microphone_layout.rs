@@ -123,8 +123,7 @@ fn rust_layout() -> HashMap<String, usize> {
     m
 }
 
-/// The `static_assert`s of native/ds_filter/src/layout/ipc_layout.cpp, as "name value" (the same
-/// names ipc_layout.exe printed). The DLL target compiles that file for x64 and x86, so MSVC
+/// The `static_assert`s of native/ds_filter/src/layout/ipc_layout.cpp, as "name value". The DLL target compiles that file for x64 and x86, so MSVC
 /// checks them for both bitnesses at build time.
 fn cpp_asserts() -> HashMap<String, usize> {
     let src = include_str!("../../microphone/windows/native/ds_filter/src/layout/ipc_layout.cpp");

@@ -1,9 +1,8 @@
 //! DirectShow capture checks, in this process: list the audio inputs as apps see them, and pull
-//! audio from one through a real graph into a checking sink. These were the native ds_probe.exe
-//! and ds_loopback.exe (native/ds_filter/src/common/ds_graph.h and ds_sink.h); each function
-//! returns the line the exe printed and its exit code, so callers read the same text.
+//! audio from one through a real graph into a checking sink. Each check returns a result line
+//! and an exit code.
 //!
-//! In process means 64-bit only: the 32-bit registration view is no longer checked this way.
+//! In process means 64-bit only: the 32-bit registration view is not checked this way.
 
 use std::ffi::c_void;
 use std::path::Path;
@@ -36,7 +35,7 @@ use windows::core::{BOOL, GUID, HRESULT, IUnknown, Interface, PCWSTR, PWSTR, Ref
 
 const WAVE_FORMAT_IEEE_FLOAT: u16 = 3;
 
-/// {D1C3A6B2-5E4F-4C8A-9B7D-2E6F1A0C3B58}, the C++ test sinks' class id.
+/// {D1C3A6B2-5E4F-4C8A-9B7D-2E6F1A0C3B58}, the test sink's class id.
 const TEST_SINK_CLSID: GUID = GUID::from_u128(0xd1c3a6b2_5e4f_4c8a_9b7d_2e6f1a0c3b58);
 
 struct Com(bool);
@@ -77,9 +76,9 @@ fn co_string(s: &str) -> PWSTR {
 /// How the sink judges what it renders.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    /// ds_sink.h's TestAudioSink: any PCM or float audio; samples, bytes and non-silent samples.
+    /// Any PCM or float audio; counts samples, bytes and non-silent samples.
     Probe,
-    /// ds_loopback's RampSink: 16-bit PCM (mono unless `any_channels`), the test ramp checked.
+    /// 16-bit PCM (mono unless `any_channels`), the test ramp checked.
     Ramp { any_channels: bool },
 }
 
@@ -399,7 +398,7 @@ impl IMemInputPin_Impl for SinkPin_Impl {
         Err(E_NOTIMPL.into())
     }
 
-    /// Renders on arrival (the graph has no clock), as the C++ sinks' ShouldDrawSampleNow did.
+    /// Renders on arrival (the graph has no clock).
     fn Receive(&self, psample: Ref<IMediaSample>) -> windows::core::Result<()> {
         let s = psample.ok()?;
         if self.st.state.load(Ordering::Acquire) == State_Stopped.0 as i64 {
@@ -703,8 +702,8 @@ fn run_graph(
     }
 }
 
-/// ds_probe with no arguments: the audio inputs, as "<n> DirectShow audio input device(s)" and
-/// each name with its moniker below.
+/// The audio inputs, as "<n> DirectShow audio input device(s)" and each name with its moniker
+/// below.
 pub fn probe_list() -> String {
     let _com = Com::init();
     let (names, _) = audio_inputs(None);
@@ -719,7 +718,7 @@ pub fn probe_list() -> String {
     s
 }
 
-/// ds_probe "<name>" <seconds>: captures from `name`; (exit code, the line it printed).
+/// Captures from `name` for `seconds`; (exit code, result line).
 pub fn probe(name: &str, seconds: f64) -> (i32, String) {
     let _com = Com::init();
     let Some(src) = audio_inputs(Some(name)).1 else {
@@ -762,7 +761,7 @@ pub fn probe(name: &str, seconds: f64) -> (i32, String) {
     )
 }
 
-/// ds_loopback --name "<input>" <seconds>: frames, longest gap and RMS dBFS of `name`.
+/// Frames, longest gap and RMS dBFS of input `name` over `seconds`.
 pub fn loopback_name(name: &str, seconds: f64) -> (i32, String) {
     let _com = Com::init();
     let Some(src) = audio_inputs(Some(name)).1 else {
@@ -801,7 +800,7 @@ pub fn loopback_name(name: &str, seconds: f64) -> (i32, String) {
     )
 }
 
-/// ds_loopback <dll> <seconds>: the filter straight from `dll` (no registration) into a sink
+/// The filter straight from `dll` (no registration) into a sink
 /// that checks the test ramp (n+1 == n + 1 mod 30000). Exit code 0 when continuous.
 pub fn loopback_dll(dll: &Path, seconds: f64) -> (i32, String) {
     let _com = Com::init();

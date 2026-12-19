@@ -509,7 +509,7 @@ mod tests {
         let acts = s.on_remote_state(ConnState::Closed);
         assert_eq!(has_schedule(&acts), Some(Duration::from_millis(1000)));
 
-        // 10 failed ticks total; the 10th gives up (Backoff::default max=10).
+        // 10 failed ticks total; the 10th gives up (Backoff::default max=10)
         let expected = [
             2000u64, 4000, 8000, 16000, 30000, 30000, 30000, 30000, 30000,
         ];

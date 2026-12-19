@@ -162,7 +162,7 @@ impl State {
 const SAFETY_TICK: Duration = Duration::from_millis(50);
 
 /// How long a lock waits for the phone to subscribe before it gives up with `lock-timeout`. iOS
-/// subscribed within 3 to 20 s of the service going up in the owner's runs.
+/// subscribes within 3 to 20 s of the service going up.
 pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(25);
 
 /// A lock asked for while no input report is subscribed: when it gives up.

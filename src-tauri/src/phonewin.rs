@@ -5,7 +5,7 @@
 //! A call coming up (ringing, dialing or in call) opens the window, main window or not.
 //!
 //! PBAP pulls (favorites and recents) run only when the main or Phone window opens or closes and
-//! when the Phone window's contacts page opens or closes (owner's rule): never on a timer, a
+//! when the Phone window's contacts page opens or closes: never on a timer, a
 //! focus, a reconnect or a call's end. Each runs in the background; a trigger while one runs
 //! joins it, and one during a call waits for the call to end (a PBAP connect mid-call is one more
 //! RFCOMM channel on the phone's link). A failed pull is tried again only on the next trigger.
@@ -96,7 +96,7 @@ const AFTER_CALL_PULLS: [Duration; 2] = [Duration::from_millis(1500), Duration::
 
 /// Windows' in-box Hands-Free (BthHFEnum) enabled for the phone is a second Hands-Free client on
 /// the phone's one HFP channel: it fights Tetherly's RFCOMM session for it and can offer this PC
-/// as the call's audio, and the phone answers by closing the calls link (17 Dec: every "up" said
+/// as the call's audio, and the phone answers by closing the calls link (seen: every "up" said
 /// "held by iPhone Hands-Free HF", then "the phone closed the Hands-Free channel" mid-call). A new
 /// classic pairing (Repair, Windows Settings) brings it back enabled. Checked when the link is
 /// idle (never mid-call: turning a device off moves the phone's link), freed once per run with

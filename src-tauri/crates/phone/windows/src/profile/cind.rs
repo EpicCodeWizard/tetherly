@@ -103,7 +103,7 @@ pub fn parse_ciev(args: &str) -> Option<(usize, u32)> {
 mod tests {
     use super::*;
 
-    // iOS-typical ordering (but the parser must not assume it).
+    // iOS-typical ordering (the parser must not assume it)
     const IOS_TEST: &str = "(\"call\",(0,1)),(\"callsetup\",(0,3)),(\"service\",(0,1)),(\"signal\",(0,5)),(\"roam\",(0,1)),(\"battchg\",(0,5)),(\"callheld\",(0,2))";
 
     #[test]

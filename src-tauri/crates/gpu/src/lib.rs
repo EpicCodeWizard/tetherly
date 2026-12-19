@@ -1,8 +1,8 @@
 //! The one GPU interface features use. Backends are adapters registered in [`REGISTRY`]
 //! (gpu-nvidia, gpu-amd, gpu-intel, gpu-general for any Direct3D 11 GPU, gpu-cpu); [`choose`]
-//! picks one per job from the user's [`Pref`] and the GPUs on this PC, [`open`] falls back to the next candidate when one cannot start. Feature crates
-//! depend on this crate only, never on a backend crate (`tests/gpu_boundary.rs` checks).
-//! The contract is `crates/gpu/docs/API.md`.
+//! picks one per job from the user's [`Pref`] and the GPUs on this PC, [`open`] falls back to
+//! the next candidate when one cannot start. Feature crates depend on this crate only, never on
+//! a backend crate (`tests/gpu_boundary.rs` checks).
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;

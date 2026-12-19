@@ -822,7 +822,7 @@ impl Tester {
         let cam = format!("{name}{DS_SUFFIX}");
         let mut nums = Vec::new();
         let mut fail = String::new();
-        // x64 in this process; the 32-bit graph check needed a separate x86 exe and is gone
+        // x64 only: a 32-bit graph check would need a separate x86 exe
         {
             let arch = "x64";
             let args: Vec<String> = ["--capture", cam.as_str(), "--seconds", "5"]

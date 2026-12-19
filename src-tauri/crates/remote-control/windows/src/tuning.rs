@@ -43,7 +43,7 @@ pub fn hot_thread(on: bool) -> Option<thread::HotGuard> {
 
 /// The hook and signal relay threads: TIME_CRITICAL (they only wake for input), EcoQoS off, no
 /// MMCSS, any CPU. At HIGHEST the hook still went uncalled in a live run with the mirror open
-/// (2026-12-14: keys passed it and it was reinstalled every second). Under MMCSS
+/// (keys passed it and it was reinstalled every second). Under MMCSS
 /// "Games" on the General CPU set (shared with the mirror's presenter and audio and the camera
 /// decoder) the hook thread went unscheduled past `LowLevelHooksTimeout` while the mirror ran,
 /// and Windows passed keys on and then dropped the hooks.

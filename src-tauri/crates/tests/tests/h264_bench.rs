@@ -1,4 +1,4 @@
-//! The parser bench (was the h264-params `bench` example); ignored unless asked for.
+//! The parser bench; ignored unless asked for.
 
 #[test]
 #[ignore = "bench: run with --release -- --ignored --nocapture"]

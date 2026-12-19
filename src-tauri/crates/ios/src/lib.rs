@@ -1,4 +1,4 @@
-//! General info about the phone, one source per transport (the owner's chart): on the cable
+//! General info about the phone, one source per transport: on the cable
 //! lockdown through Apple Mobile Device Service (exact battery, name, model, iOS version, clock,
 //! storage), on Bluetooth the phone's own GATT services (battery, device information, current
 //! time), on Wi-Fi the Tetherly app's "status" service on the data link. The app is never used on
@@ -223,7 +223,7 @@ impl State {
         let Some(s) = &self.status else { return };
         snap.connected = true;
         let mut f = Fields::new(snap, FROM_APP);
-        // the owner's chart: no battery percent on Wi-Fi, so the app's value is never used
+        // no battery percent on Wi-Fi: the app's value is never used
         f.set(|x| &mut x.plugged_in, "pluggedIn", Some(s.plugged_in));
         f.set(|x| &mut x.charging, "charging", Some(s.charging));
         f.set(|x| &mut x.full, "full", Some(s.full));

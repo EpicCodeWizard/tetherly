@@ -40,8 +40,8 @@ impl ConnectError {
 
 type Connected = (LinkStream, DeviceHello, Vec<watch::Receiver<ChannelStatus>>);
 
-/// Sideband first (its Hello names the format), then video, as over the old ports. `hello_wait`
-/// bounds the wait for Hello (a reconnect); None waits until the phone's camera is on.
+/// Sideband first (its Hello names the format), then video. `hello_wait` bounds the wait for
+/// Hello (a reconnect); None waits until the phone's camera is on.
 fn connect_phone(sb: &Sideband, waiting_logged: &mut bool, hello_wait: Option<Duration>) -> Result<Connected, ConnectError> {
     let side = link::open(Priority::Interactive).map_err(ConnectError::Open)?;
     // the phone holds the channel until its camera is on, then sends Hello; the wait only

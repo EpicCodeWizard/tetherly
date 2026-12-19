@@ -1,4 +1,4 @@
-//! Host-only latency benches for the screen cells (latency pass 2026-12). Every bench is
+//! Host-only latency benches for the screen cells. Every bench is
 //! ignored; run them one at a time on a quiet machine:
 //!
 //! cargo test -p tetherly-tests --release --features mirror,airplay --test latency_screen -- --ignored --nocapture --test-threads 1
@@ -102,7 +102,6 @@ fn with_receiver(video: VideoFactory, audio: Option<airplay_windows::audio::Audi
     });
 }
 
-// ---------------------------------------------------------------------------------------------
 // AirPlay video
 
 #[derive(Default)]
@@ -321,7 +320,6 @@ fn airplay_video_startup() {
     gpu::release_warm();
 }
 
-// ---------------------------------------------------------------------------------------------
 // Audio
 
 #[derive(Default)]

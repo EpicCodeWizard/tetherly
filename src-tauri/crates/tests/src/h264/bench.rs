@@ -1,11 +1,10 @@
-//! Nanoseconds per access unit for the parser on the test streams (was the h264-params `bench`
-//! example). Run: `cargo test -p tetherly-tests --features h264 --release --test h264_bench -- --ignored --nocapture`.
+//! Nanoseconds per access unit for the parser on the test streams. Run: `cargo test -p tetherly-tests --features h264 --release --test h264_bench -- --ignored --nocapture`.
 
 use super::common::{self, Unit};
 use h264_config::Parser;
 use std::time::Instant;
 
-/// Best of `rounds` runs per stream and input mode (the old default was 5), one line at a time to `out`.
+/// Best of `rounds` runs per stream and input mode (5 is typical), one line at a time to `out`.
 pub fn run(rounds: usize, out: &mut dyn FnMut(&str)) {
     for (name, units) in common::all_streams() {
         let annexb: Vec<Unit> = units

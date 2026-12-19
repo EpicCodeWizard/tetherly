@@ -539,7 +539,7 @@ impl Runner<'_> {
                     "  Records from \"{name}\" through a DirectShow graph, as ffmpeg or OBS do."
                 ));
                 self.audio_step(n, &name, &|secs| {
-                    // the DirectShow graph in this process (was ds_loopback.exe --name)
+                    // the DirectShow graph in this process
                     let (_, s) = microphone_windows::ds_check::loopback_name(&name, secs);
                     let field = |k: &str| {
                         s.split_whitespace()

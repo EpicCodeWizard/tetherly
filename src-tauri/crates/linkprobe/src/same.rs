@@ -21,8 +21,6 @@ const T: Duration = Duration::from_secs(5);
 /// A Bonjour service seen: instance name, addresses, port.
 type Found = (String, Vec<IpAddr>, u16);
 
-// ---------------------------------------------------------------- discovery text formats
-
 pub fn ssdp_msearch(from: &str) -> String {
     format!("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: {SSDP_ST}\r\nX-P2P-FROM: {from}\r\n\r\n")
 }
@@ -77,8 +75,6 @@ pub fn parse_wsd(t: &str, peer: &str) -> Option<(Ipv4Addr, u16)> {
     let i = t.find("XAddrs>")?;
     http_hostport(&t[i + 7..])
 }
-
-// ---------------------------------------------------------------- the set
 
 pub struct Same {
     eng: Arc<Engine>,
@@ -398,8 +394,6 @@ impl Same {
         *self.mdns.lock().unwrap() = Some(d);
     }
 
-    // ---------------------------------------------------------------- blobs
-
     /// This side's blob (`rtc` is the answer on the PC, the offer on the phone).
     pub fn blob(&self, rtc_sdp: Option<String>) -> Value {
         let mask = self.shared.netmask_v4().map(|m| m.to_string()).unwrap_or_default();
@@ -485,8 +479,6 @@ impl Same {
         v.dedup();
         v
     }
-
-    // ---------------------------------------------------------------- outbound
 
     async fn stream_ping(self: &Arc<Self>, m: &str, to: SocketAddr) -> Result<Option<String>, String> {
         let s = net::connect_bound(to, to.is_ipv4().then_some(self.shared.ip), self.pin(), T).await.map_err(|e| e.to_string())?;

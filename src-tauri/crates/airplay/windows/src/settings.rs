@@ -13,7 +13,7 @@ use crate::protocol::{info, keys};
 pub const NAME_MAX_BYTES: usize = 63;
 /// The bare name: the fallback when the PC's name is unknown, and the old default.
 pub const DEFAULT_NAME: &str = "Tetherly";
-/// The default name is the PC's name with this after it, e.g. "DESKTOP (Tetherly)".
+/// The default name is the PC's name with this after it, e.g. "DESKTOP-PC (Tetherly)".
 pub const NAME_SUFFIX: &str = " (Tetherly)";
 /// The RAOP instance is `<12 hex>@<name>`.
 pub const RAOP_NAME_MAX_BYTES: usize = NAME_MAX_BYTES - 13;

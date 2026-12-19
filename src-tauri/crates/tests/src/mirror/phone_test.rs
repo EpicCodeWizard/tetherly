@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
-/// Thresholds: tools/regress.ps1 gates and measured values.
+/// Thresholds: the receiver latency gates and measured values.
 pub const FIRST_FRAME_S: f64 = 10.0; // start to first frame (a normal start is ~1.5 s, a stale-config cycle ~7 s)
-pub const RX_P50_MAX_US: f64 = 3200.0; // regress.ps1 receiver p50 gate (native size)
-pub const RX_P99_MAX_US: f64 = 7000.0; // regress.ps1 receiver p99 gate
-pub const PRESENTED_MIN: f64 = 0.90; // regress.ps1: presented >= 90% of decoded
+pub const RX_P50_MAX_US: f64 = 3200.0; // receiver p50 gate (native size)
+pub const RX_P99_MAX_US: f64 = 7000.0; // receiver p99 gate
+pub const PRESENTED_MIN: f64 = 0.90; // presented >= 90% of decoded
 pub const MIN_FRAMES: u64 = 300; // enough frames for a percentile (10 s of motion)
 pub const AUDIO_BUFFER_MAX_MS: f64 = 40.0; // PC-side buffer measured 11-28 ms
 pub const AUDIO_LEVEL_MIN_DBFS: f64 = -50.0; // anything above this is sound, not silence

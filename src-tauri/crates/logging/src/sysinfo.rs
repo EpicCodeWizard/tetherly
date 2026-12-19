@@ -126,7 +126,8 @@ pub fn display_report() -> String {
     s
 }
 
-/// `power_plan`: the active power plan's name; `gpu_decode`: the GPU decoder report (both asked in order).
+/// `power_plan`: the active power plan's name; `gpu_decode`: the GPU decoder report (both asked
+/// in order).
 pub fn system_report(
     power_plan: impl FnOnce() -> Option<String>,
     gpu_decode: impl FnOnce() -> Result<String, String>,

@@ -133,7 +133,7 @@ pub fn unix_now() -> f64 {
 pub fn format_time(t: &NaiveDateTime, pattern: &str) -> Option<String> {
     let chars: Vec<char> = pattern.chars().collect();
     if chars.len() == 1 {
-        // A single character is a standard format, not a custom one.
+        // a single character is a standard format, not a custom one
         return match chars[0] {
             't' => format_time(t, "HH:mm"),
             'T' => format_time(t, "HH:mm:ss"),

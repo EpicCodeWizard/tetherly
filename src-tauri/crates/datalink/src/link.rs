@@ -75,8 +75,7 @@
 //! mid-run, the run resumes over the link in use next ([`ProbeProgress::Resumed`]) within the
 //! same bound, keeping the methods it already saw working.
 //!
-//! The background retry (an explicit request: the only timer besides the keepalive and the bounded
-//! waits): while the cable, Bluetooth or Wi-Fi is down, its cheap bring-up runs every 5 s
+//! The background retry (the only timer besides the keepalive and the bounded waits): while the cable, Bluetooth or Wi-Fi is down, its cheap bring-up runs every 5 s
 //! ([`RETRY_EVERY`]): the cable while usbmux lists an iPhone on USB (or its `Listen` session is
 //! down, so no attach would be seen), the BLE connect while the radio is on, the Wi-Fi targets
 //! that worked here before. It never runs beside a run of the same workflow, pauses while the
@@ -113,8 +112,8 @@ pub const REPAIR: [Duration; 3] = [Duration::ZERO, Duration::from_secs(1), Durat
 const CHECK: Duration = Duration::from_secs(3);
 /// The break between two solo tests of the speed queue's rematch.
 pub const TEST_GAP: Duration = Duration::from_millis(500);
-/// How many speed tests run at once (the owner's multiworker): more side by side would split
-/// the radio too thin for the figures to mean much.
+/// How many speed tests run at once: more side by side would split the radio too thin for the
+/// figures to mean much.
 pub const SPEED_SLOTS: usize = 3;
 /// A Wi-Fi link in use gives way to another Wi-Fi link only when that one's measured figure is
 /// this much above its own measured figure: not on a near tie, never on an unmeasured guess (each
@@ -887,8 +886,6 @@ impl Link {
         }
     }
 
-    // ------------------------------------------------------------------ the background retry
-
     /// Starts the background retry of the cable, Bluetooth and Wi-Fi (once).
     fn start_retry(&'static self) {
         if std::mem::replace(&mut self.st().retry_started, true) {
@@ -1483,8 +1480,6 @@ impl Link {
         }
     }
 
-    // ------------------------------------------------------------------ the workflows
-
     /// The cable and Bluetooth workflows: switch to the best link up, check the phone over
     /// `kind`; no answer: it leaves the list (its session is taken down); an answer: it is in the
     /// list. Either way the list rule then picks the active link.
@@ -1603,8 +1598,7 @@ impl Link {
                     st.probed_pair = Some(pair.clone());
                     st.probe_superseded = false;
                     st.probe_pair = Some(pair.clone());
-                    // the manual run tests every method it finds again, once
-                    // every method it finds is speed tested again, cached or not
+                    // every method the probe finds is speed tested again, cached or not
                     st.probe_force = true;
                     if force {
                         st.tested.clear();
@@ -1649,13 +1643,12 @@ impl Link {
                     let _ = tokio::task::spawn_blocking(move || store::set_resumed(&key)).await;
                 }
             }
-            // failed methods are saved too: for this pair they stay skipped. Only a probe that
-            // completed writes them; a connect that fails never does.
-            // Sanity: a run that finds nothing working where the pair's cache has methods that
-            // worked (or one whose methods did not authenticate) is suspect, not news: the cache
-            // is kept and the run is redone at once, once, with fresh credentials
-            // (only a run that would overwrite cached successes: one testing methods new to the
-            // pair may well find none working)
+            // failed methods are saved too, so they stay skipped for this pair; only a completed
+            // probe writes them, a failed connect never does.
+            // A run that finds nothing working where the pair's cache has successes (or whose
+            // methods did not authenticate) is suspect: the cache is kept and the run is redone
+            // once, at once, with fresh credentials. A run over methods new to the pair may well
+            // find none working, so that alone is not suspect
             let had_ok = { let st = self.st(); done.results.iter().any(|(m, _)| st.net_probed.get(m).is_some_and(|p| p.worked)) };
             let none_ok = done.ran() && !done.results.iter().any(|(_, ok)| *ok);
             let suspect = done.auth_mismatch || (had_ok && none_ok);
@@ -1867,9 +1860,9 @@ impl Link {
             let carrier = self.carrier_of(&via);
             let req = ProbeRequest { via: via.clone(), profile: net.profile.clone(), methods: methods.clone(), full: force || net.profile.is_none(), limit };
             // bounded by stalls, not by length: the probe's own cancel stops it once it makes no
-            // progress for the limit (lock released, report built); dropping it is the last resort
-            // a network change or the phone app leaving cancels it (`supersede_probe`): dropped
-            // here, it ends its session with the phone and lets the job lock go
+            // progress for the limit (lock released, report built); dropping it is the last resort.
+            // A network change or the phone app leaving cancels it (`supersede_probe`): it then
+            // ends its session with the phone and lets the job lock go
             let token = CancellationToken::new();
             self.st().probe_cancel = Some(token.clone());
             let run = probe::until_stalled(limit + Duration::from_secs(10), d.discover(self, req));

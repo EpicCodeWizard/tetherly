@@ -361,8 +361,8 @@ mod tests {
     #[test]
     fn only_a_public_identity_is_paged() {
         assert_eq!(pick_address(Some((0xA4C3F0112233, 0)), None), Some((0xA4C3F0112233, Source::LeIdentity)));
-        // a random (RPA or static) address is not the BR/EDR address: the owner's iPhone had
-        // LE 65:00:00:00:00:02 (type 1) and classic F8:00:00:00:00:01
+        // a random (RPA or static) address is not the BR/EDR address: the test phone had
+        // LE 00:11:22:33:44:55 (type 1) and a different classic address
         assert_eq!(pick_address(Some((0x650000000002, 1)), None), None);
         assert_eq!(pick_address(Some((0x5A0000000001, 1)), Some(7)), Some((7, Source::Cable)));
         // the cable's address (lockdown) wins over the LE identity
@@ -400,7 +400,7 @@ mod tests {
         assert_eq!(next(Some(&c), None, Some(7)), Next::Pair(0xF80000000001, Source::Bridging));
         assert_eq!(next(None, Some((0x650000000002, 1)), Some(7)), Next::Pair(7, Source::Cable));
         assert_eq!(next(None, Some((9, 0)), None), Next::Pair(9, Source::LeIdentity));
-        // the owner's failed run: random LE identity, no cable
+        // a failed run seen in practice: random LE identity, no cable
         assert_eq!(next(None, Some((0x650000000002, 1)), None), Next::Settings);
     }
 

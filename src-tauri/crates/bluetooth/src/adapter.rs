@@ -1,5 +1,4 @@
-//! The local Bluetooth adapter and radio (was `remote::ble::adapter`, `speaker::engine::radio`
-//! and the adapter half of `notifications::preflight`). The owner's rule: when this PC has a
+//! The local Bluetooth adapter and radio. When this PC has a
 //! Bluetooth radio and it is off, Tetherly switches it on, at start, whenever it goes off while
 //! Tetherly runs ([`start_keeper`], on the radio's StateChanged event) and whenever a step needs
 //! it ([`request_on`]). Rate limited by [`Backoff`] so a user who keeps turning it off is not

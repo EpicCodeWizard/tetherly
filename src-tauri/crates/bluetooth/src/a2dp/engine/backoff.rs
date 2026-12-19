@@ -29,7 +29,7 @@ impl Backoff {
         if attempt >= self.max_attempts {
             return None;
         }
-        // base * factor^attempt, saturating, then capped.
+        // base * factor^attempt, saturating, then capped
         let mut ms = self.base_ms;
         for _ in 0..attempt {
             ms = ms.saturating_mul(self.factor);

@@ -1,5 +1,5 @@
 //! bt-survey: a Windows 11 developer diagnostic that tests how many of ten iPhone Bluetooth
-//! profiles this PC can reach, sends every request from the research notes' test plans, and
+//! profiles this PC can reach, sends every request in each protocol's test plan, and
 //! dumps everything received. Not part of tetherly.exe and never bundled.
 //!
 //! Never turns a radio on. Every change to phone or PC state is behind a y/N prompt (default

@@ -1,5 +1,5 @@
-//! A data link channel as the blocking reader and writer the sideband and the receive thread
-//! were written against (they used a TcpStream and its clones). The protocol bytes are unchanged.
+//! A data link channel as a blocking reader and writer, the socket-like shape the sideband and
+//! the receive thread use.
 
 use std::future::Future;
 use std::io::{self, Read, Write};
@@ -10,8 +10,8 @@ use datalink::{Channel, ChannelStatus};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, ReadHalf, WriteHalf};
 use tokio::sync::watch;
 
-/// Ends blocked reads (they return 0) and writes (BrokenPipe) on both halves, as a socket
-/// shutdown did. Permanent.
+/// Ends blocked reads (they return 0) and writes (BrokenPipe) on both halves, like a socket
+/// shutdown. Permanent.
 #[derive(Clone)]
 pub struct Closer(Arc<watch::Sender<bool>>);
 

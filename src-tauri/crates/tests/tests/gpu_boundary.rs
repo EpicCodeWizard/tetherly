@@ -2,7 +2,7 @@
 //! plus the host app in `src/`) reach GPUs only through the `gpu` crate. Fails when one depends
 //! on a backend crate or names a vendor API in code: CUDA / CUVID / NVDEC / NVJPEG / NVENC,
 //! AMF, QSV (MFX, oneVPL), their DLLs, or a PCI vendor id. Comments are not checked; string
-//! literals only for DLL names. See crates/gpu/docs/API.md.
+//! literals only for DLL names.
 
 use std::path::{Path, PathBuf};
 

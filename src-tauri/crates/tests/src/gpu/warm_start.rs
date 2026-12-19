@@ -1,5 +1,5 @@
 //! Mirror replay start-to-ready, alternating cold rounds and rounds after `warm_process()`.
-//! Direction only. (Was the gpu-shared `warm_start` example.)
+//! Direction only.
 
 use super::Sink;
 use std::path::PathBuf;
@@ -51,7 +51,7 @@ fn one(rec: &str) -> f64 {
     ms
 }
 
-/// `rec`: the recording (default: live18.vrec of the test captures); `rounds` (the old default was 4).
+/// `rec`: the recording (default: live18.vrec of the test captures); `rounds` (4 is typical).
 pub fn run(rec: Option<String>, rounds: usize, out: Sink) {
     let rec = rec.unwrap_or_else(|| {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))

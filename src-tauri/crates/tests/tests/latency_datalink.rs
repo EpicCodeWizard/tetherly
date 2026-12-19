@@ -1,10 +1,9 @@
-//! Host-only latency benches for the datalink cells (latency pass 2026-12).
+//! Host-only latency benches for the datalink cells.
 //!
 //! Everything runs through the data link's fake phone (`datalink::testing::FakePhone`): the PC
 //! side is the real `Link::global()`, the phone end is in-process duplex pipes, so these numbers
 //! are the PC software path (mux, scheduler, credits, pacing, the Channel hop, thread wakeups),
-//! not a cable. Only public APIs that existed before this pass are used, so the file also builds
-//! against the pre-pass tree for A/B runs.
+//! not a cable.
 //!
 //! Run: `cargo test -p tetherly-tests --features link --test latency_datalink -- --ignored --nocapture --test-threads=1`
 

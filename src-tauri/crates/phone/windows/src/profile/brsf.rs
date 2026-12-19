@@ -32,7 +32,7 @@ pub mod hf {
     /// phone is below these bits: iOS sets up SCO to the HF on a call, and Windows never takes
     /// it because the in-box Hands-Free driver that would accept SCO is disabled by Set up
     /// (`setup::free_hands_free_channel`). The request hangs until the controller's 5 s
-    /// connection-accept timeout while the phone's route reads "DESKTOP" and the call is silent (an
+    /// connection-accept timeout while the phone's route names the PC and the call is silent (an
     /// unhold waiting on it failed after 5033 ms). There is no AT command that tells an AG to keep
     /// audio, so the HF releases its link on each such edge instead ([`super::audio`]), and never
     /// sends `AT+BCC`/`AT+BCS`/`AT+BVRA` ([`blocked_at`]).

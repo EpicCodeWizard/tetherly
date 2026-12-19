@@ -2,7 +2,7 @@
 //! [`crate::Job::Scale`], [`crate::Job::ImageCodec`], [`crate::Job::Audio`]). Every method has
 //! a default that says "not supported", so a backend implements only what it does; callers go
 //! through `gpu::image`, which picks the backend and falls back to the CPU.
-//! New jobs are added here as default methods (owned by the image/audio work, see API.md).
+//! New jobs are added here as default methods.
 
 /// Pixel layouts the jobs exchange.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

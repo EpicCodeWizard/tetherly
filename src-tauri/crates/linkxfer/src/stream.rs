@@ -3,7 +3,7 @@
 //! control here: the transport does that. What remains is end-to-end verification (a bit flip the
 //! TCP checksum missed, a proxy bug), refetch of single chunks, and resume after a reconnect.
 //!
-//! Frame: `u8 type, u32 len, body` (big endian), see the spec in setup-architecture.md.
+//! Frame: `u8 type, u32 len, body` (big endian).
 
 use crate::bulk::{chunk_hash, n_chunks, root_of, HASH_LEN};
 use std::collections::VecDeque;

@@ -230,10 +230,10 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug, Clone)]
 pub enum Command {
-    /// Install for this PC (register.cmd): usbip-win2, the files, the DirectShow
+    /// Install for this PC: usbip-win2, the files, the DirectShow
     /// filter (x64 and x86), the scheduled tasks. Elevated.
     Install(InstallArgs),
-    /// Undo install (unregister.cmd). Elevated.
+    /// Undo install. Elevated.
     Uninstall(UninstallArgs),
     /// Guided test with the real iPhone: preflight checks, then each microphone end to end
     PhoneTest(PhoneTestArgs),
@@ -292,7 +292,7 @@ pub struct PhoneTestArgs {
 
 #[derive(Args, Debug, Clone, Default)]
 pub struct InstallArgs {
-    /// Folder with microphone.exe and the x64 continuitymicrophone_ds.dll
+    /// Folder with tetherly.exe and the x64 continuitymicrophone_ds.dll
     #[arg(long)]
     pub source: Option<String>,
     /// Folder with the x86 continuitymicrophone_ds.dll
@@ -304,7 +304,7 @@ pub struct InstallArgs {
     /// Keep Windows' capture effects (Voice Clarity) on the USB microphone
     #[arg(long)]
     pub keep_windows_effects: bool,
-    /// Only the DirectShow filter (register.cmd): copy and register both DLLs, nothing else
+    /// Only the DirectShow filter: copy and register both DLLs, nothing else
     #[arg(long)]
     pub ds_only: bool,
     /// Never download usbip-win2: stop with where to get it when it is missing (Set up)
@@ -317,7 +317,7 @@ pub struct UninstallArgs {
     /// Also uninstall usbip-win2 (restart needed)
     #[arg(long)]
     pub remove_usbip: bool,
-    /// Only the DirectShow filter (unregister.cmd)
+    /// Only the DirectShow filter
     #[arg(long)]
     pub ds_only: bool,
 }

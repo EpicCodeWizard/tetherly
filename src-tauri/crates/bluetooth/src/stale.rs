@@ -2,14 +2,14 @@
 //! settings) while Windows kept its own. Windows then keeps connecting with the old keys, and
 //! every encrypted connect makes the iPhone show a pairing prompt.
 //!
-//! What the PC sees (pairing.log, ancs-timing.log, connectivity.log of 18 Dec, and the code):
+//! What the PC sees (the pairing, ANCS timing and connectivity logs, and the code):
 //!
 //! - ANCS reaches the characteristics from Windows' GATT cache even with the phone's Bluetooth
 //!   off, and its CCCD write ends Unreachable then. Once the phone is near and connects, the
 //!   write ends 0x800704C7 (cancelled). Neither is definite alone: Unreachable is plain out of
 //!   range, and 0x800704C7 also comes with this PC's radio going off and on a first attempt.
 //! - The PC's link service is `EncryptionRequired` (`link_gatt`): a carrier opens only on an
-//!   encrypted LE link, so a carrier that opens proves the LE bond works on both sides. On 18 Dec
+//!   encrypted LE link, so a carrier that opens proves the LE bond works on both sides. In one run
 //!   it opened 0.7 s after the phone connected: no prompt can be answered that fast, so the LE half
 //!   still worked there and the prompt the user saw was the classic half's.
 //! - ATT Insufficient Authentication or Encryption (`nobond`) would be definite, but never showed
@@ -20,7 +20,7 @@
 //!   on its own; it counts only with the LE half failing too.
 //!
 //! So the iPhone's own prompt is a working re-pair whenever the LE link still encrypts, and
-//! nothing must be cleared then (clearing it made the second prompt on 18 Dec). [`Detector`]
+//! nothing must be cleared then (clearing it caused a second prompt). [`Detector`]
 //! fires only when the encrypted LE link cannot come up although the phone is demonstrably near
 //! and trying, and only after [`SETTLE`], by which time the iPhone's own pairing prompt has
 //! timed out (SMP's 30 s) or worked:
@@ -182,8 +182,8 @@ impl Detector {
     }
 }
 
-// ---- runtime: one detector, fed by the ANCS driver, the link service, the auth guard and the
-// app; the app acts on a verdict ----
+// runtime: one detector, fed by the ANCS driver, the link service, the auth guard and the
+// app; the app acts on a verdict
 
 type OnVerdict = Box<dyn Fn(Verdict) -> bool + Send + Sync>;
 

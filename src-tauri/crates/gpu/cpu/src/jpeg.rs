@@ -1,6 +1,6 @@
 //! JPEG on the CPU: static libjpeg-turbo 3.2 (TurboJPEG API, NASM AVX2 kernels) through
 //! `jpegshim.c`. Beat zune-jpeg / jpeg-encoder here: 2.3 vs 3.3 ms decode, 3.2 vs 11 ms encode
-//! (1080p, see docs/API.md).
+//! (1080p).
 
 use crate::color::Rgb;
 use std::cell::RefCell;

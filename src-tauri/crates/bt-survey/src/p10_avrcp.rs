@@ -16,7 +16,6 @@ use windows::Media::Control::{
     MediaPropertiesChangedEventArgs, PlaybackInfoChangedEventArgs, TimelinePropertiesChangedEventArgs,
 };
 
-// ---------- pure catalogue ----------
 
 pub const PASS_THROUGH: &[(u8, &str)] = &[
     (0x00, "SELECT"),
@@ -130,7 +129,7 @@ pub fn event_name(e: u8) -> &'static str {
     }
 }
 
-/// Every vendor-dependent and browsing request the note lists: (channel, name, frame).
+/// Every vendor-dependent and browsing request in the AVRCP 1.6 catalogue: (channel, name, frame).
 pub fn catalogue(cover_psm: Option<u16>) -> Vec<(String, String, Vec<u8>)> {
     let mut v: Vec<(String, String, Vec<u8>)> = Vec::new();
     let c = |s: &str| s.to_string();

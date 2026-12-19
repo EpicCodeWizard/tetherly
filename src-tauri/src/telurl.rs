@@ -130,7 +130,6 @@ pub fn phone_take_prefill() -> Option<String> {
     PENDING.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
-// ---- registration ----
 
 struct Key(HKEY);
 

@@ -3,7 +3,7 @@
 //! COM interfaces, a real D3D11 device and its decoder profiles), never inferred from the
 //! build number; the build only names what is missing. Rows carry the reason they are
 //! unavailable, and the full report goes to `%LOCALAPPDATA%\Tetherly\logs\compatibility.log`
-//! once per start. COMPATIBILITY.md is the table behind it.
+//! once per start.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;

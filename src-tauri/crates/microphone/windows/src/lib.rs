@@ -3,10 +3,10 @@
 //! Class 1 device emulated over USB/IP for usbip-win2 and Windows' usbaudio.sys. `api::run` is
 //! the feature's entry point.
 
-// index loops and check!(!(a < b)) follow the C++ reference (native/cpp_ref)
+// index loops and check!(!(a < b)) mirror the C++ filter code
 #![allow(clippy::needless_range_loop, clippy::neg_cmp_op_on_partial_ord)]
 
-// the phone side and the shared support code, under the paths the Windows side has always used
+// the phone side and the shared support code, re-exported at the crate root
 pub use microphone_ios::{
     clock_sync, console, frame_types, hot, log_error, log_info, log_verbose, log_warn, options,
     pcm, qpc, rng, sideband, spsc, wire,

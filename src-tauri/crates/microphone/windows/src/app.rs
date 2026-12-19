@@ -85,7 +85,7 @@ pub(crate) fn connect_phone(sb: &mut Sideband) -> Result<(Channel, Hello), Conne
 }
 
 /// Wakes the receiver's main loop at once: the receive thread or the sideband ended, or the link
-/// changed. Without it a reconnect waited for the next 100 ms tick.
+/// changed. Without it a reconnect waits for the next 100 ms tick.
 struct Wake(HANDLE);
 
 // an event handle; SetEvent from any thread

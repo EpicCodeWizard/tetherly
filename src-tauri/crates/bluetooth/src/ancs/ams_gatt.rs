@@ -84,7 +84,7 @@ fn map_hresult(e: windows::core::Error) -> GattError {
             GattError::Security(format!("{e} (0x{code:08X})"))
         }
         c if c & 0xFFFF_FF00 == 0x8065_0000 => GattError::Att((c & 0xFF) as u8),
-        // ERROR_DEVICE_NOT_CONNECTED, ERROR_CANCELLED (link dropped mid-op).
+        // ERROR_DEVICE_NOT_CONNECTED, ERROR_CANCELLED (link dropped mid-op)
         0x8007_048F | 0x8007_04C7 => GattError::NotConnected,
         _ => GattError::Other(format!("{e} (0x{code:08X})")),
     }

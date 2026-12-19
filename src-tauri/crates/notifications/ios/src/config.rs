@@ -240,8 +240,8 @@ impl Settings {
 
     pub fn log_level(&self) -> &'static str {
         match self.verbose {
-            // libraries (HTTP, TLS) stay at info so -v is readable; the old ancs_bridge target is
-            // now these crates (`bluetooth` for the link, its shared COM, device and link code)
+            // libraries (HTTP, TLS) stay at info so -v is readable; `bluetooth` covers the link,
+            // its shared COM, device and link code
             0 => "info",
             1 => "info,bluetooth=debug,notifications_ios=debug,notifications_windows=debug,media_ios=debug,media_windows=debug",
             _ => "info,bluetooth=trace,notifications_ios=trace,notifications_windows=trace,media_ios=trace,media_windows=trace",

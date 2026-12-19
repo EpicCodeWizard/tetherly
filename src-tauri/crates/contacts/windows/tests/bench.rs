@@ -1,6 +1,6 @@
-//! Latency pass 2026-12: contacts' first page against the data link's fake phone. The phone sends
-//! 2000 cards in batches of 200 (as the app does); measured from the sync's start to the first
-//! batch in the store, to the whole list, and the window's first page query after it.
+//! Contacts' first page against the data link's fake phone. The phone sends 2000 cards in
+//! batches of 200 (as the app does); measured from the sync's start to the first batch in the
+//! store, to the whole list, and the window's first page query after it.
 //! `cargo test -p contacts-windows --release --test bench -- --ignored --nocapture`
 
 use std::sync::Arc;

@@ -79,7 +79,7 @@ struct Paths {
     mirror: PathBuf,
 }
 
-/// The same flags the old `--run-many` gate passed to each feature.
+/// The flags each feature runs with under the gate.
 fn feature(id: &'static str, p: &Paths) -> (&'static str, Start) {
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     let start: Start = match id {

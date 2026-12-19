@@ -1,6 +1,6 @@
 //! Windows' in-box A2DP sink for the iPhone (`BthA2dp`, the "iPhone A2DP SNK" device). While it
-//! is enabled, the phone's audio can end up on this PC whether Tetherly runs or not. The owner's
-//! rule: the PC plays the phone's audio only in the Screen window's audio-only case
+//! is enabled, the phone's audio can end up on this PC whether Tetherly runs or not. The PC
+//! plays the phone's audio only in the Screen window's audio-only case
 //! (`speakerpolicy`), so the device stays disabled (Device Manager's disable, kept across
 //! restarts and across a killed Tetherly) and is enabled only while the `bluetooth-speaker` row
 //! runs ([`SinkHold`]).
@@ -142,7 +142,7 @@ pub fn tool_off(o: &Opts, log: &Log) -> Result<(), String> {
     if r.failed() { Err(r.message().into()) } else { Ok(()) }
 }
 
-// ---- unelevated, at run time ----
+// unelevated, at run time
 
 /// True when a present iPhone sink is disabled (`enable`) or enabled (`!enable`).
 fn wrong_state(enable: bool) -> Result<bool, String> {

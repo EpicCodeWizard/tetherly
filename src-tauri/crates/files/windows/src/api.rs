@@ -1,5 +1,4 @@
-//! In-process API: what the old standalone exe's subcommands did, as typed calls a host
-//! makes on its own threads. The phone tester, preflight and the wireless speed test
+//! In-process API: the drive's commands as typed calls a host makes on its own threads. The phone tester, preflight and the wireless speed test
 //! are in `tetherly_tests::files`; the tester's child mount is `child::mount_main`.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
