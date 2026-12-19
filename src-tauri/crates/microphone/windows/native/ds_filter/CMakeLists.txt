@@ -28,6 +28,9 @@ add_link_options(/DEBUG /OPT:REF /OPT:ICF)
 
 set(CM_COMMON ${CMAKE_SOURCE_DIR}/src/common)
 
+if(NOT EXISTS ${CMAKE_SOURCE_DIR}/third_party/baseclasses/streams.h)
+  message(FATAL_ERROR "DirectShow base classes are missing: run scripts/fetch-deps.sh")
+endif()
 file(GLOB STRMBASE_SRC ${CMAKE_SOURCE_DIR}/third_party/baseclasses/*.cpp)
 add_library(strmbase STATIC ${STRMBASE_SRC})
 target_include_directories(strmbase PUBLIC ${CMAKE_SOURCE_DIR}/third_party/baseclasses)

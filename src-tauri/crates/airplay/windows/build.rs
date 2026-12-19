@@ -1,6 +1,9 @@
 // playfair (FairPlay SAP key unwrap), C from UxPlay lib/playfair (GPL-3.0), built into tetherly.exe.
 fn main() {
     let dir = "third_party/playfair";
+    if !std::path::Path::new(dir).join("playfair.c").exists() {
+        panic!("{dir} is missing: run scripts/fetch-deps.sh");
+    }
     println!("cargo:rerun-if-changed={dir}");
     println!("cargo:rerun-if-changed=third_party/quiet");
     cc::Build::new()

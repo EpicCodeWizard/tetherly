@@ -3,7 +3,8 @@
 // Tetherly.ipa.json. Two sources:
 //
 // - a tetherly-ios checkout (TETHERLY_IOS_DIR, or ../tetherly-ios next to this repo): built with
-//   xtool in WSL (distro archlinux), incremental on the stamp's source hash;
+//   xtool (https://github.com/xtool-org/xtool) in WSL (distro archlinux), incremental on the
+//   stamp's source hash;
 // - otherwise, or with --pinned, the release pinned in ios-pin.json: downloaded and checked
 //   against its SHA-256.
 //
@@ -234,6 +235,12 @@ async function main() {
   if (process.argv.includes("--pinned") || !fs.existsSync(iosDir)) {
     if (!process.argv.includes("--pinned")) console.log(`build-ios: no tetherly-ios checkout at ${iosDir}: using the release pinned in ios-pin.json`);
     return fetchPinned();
+  }
+  // libopus is fetched into the checkout, not stored in it; the source hash covers it
+  if (!fs.existsSync(path.join(iosDir, "Sources", "COpus", "include", "opus.h"))) {
+    console.log("build-ios: fetching libopus into the tetherly-ios checkout");
+    const f = wsl(["bash", "-l", toWsl(path.join(iosDir, "scripts", "fetch-opus.sh"))], { stdio: "inherit" });
+    if (f.status !== 0) fail("scripts/fetch-opus.sh failed in the tetherly-ios checkout");
   }
   const current = hashSources(iosDir);
   const v = verdict(fs.existsSync(ipa), readStamp(sidecar), current);

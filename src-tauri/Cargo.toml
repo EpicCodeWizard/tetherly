@@ -152,8 +152,8 @@ members = [
 ]
 # crates/sideload/vendor/plume_core is Impactor's plume_core with small Tetherly changes, and
 # crates/sideload/vendor/srp is srp 0.7.0-rc.3 with a constant-time compare that builds when
-# another crate turns on hybrid-array's subtle feature. Both are used through the [patch] below;
-# neither is a member (nothing in them is linted or tested here).
+# another crate turns on hybrid-array's subtle feature. scripts/fetch-deps.sh fetches both and
+# applies scripts/patches; they are used through the [patch] below and are not members.
 exclude = ["crates/_old", "crates/sideload/vendor/plume_core", "crates/sideload/vendor/srp"]
 
 [workspace.dependencies]
@@ -192,7 +192,7 @@ panic = "unwind"
 # Impactor v2.7.2 (https://github.com/claration/Impactor, MIT; plume_core, omnisette and
 # apple-codesign are MPL-2.0). Its workspace patches apple-codesign with the copy in 3rdparty/;
 # a [patch] in a dependency's workspace is ignored, so it is repeated here. plume_core is the
-# vendored copy with the anisette source and header overrides (search "TETHERLY").
+# fetched copy with the anisette source and header overrides (scripts/patches/plume_core.patch).
 [patch.crates-io]
 apple-codesign = { git = "https://github.com/claration/Impactor", rev = "b13d99559febd63e3710dfdd0ef8cdd78d10ae13" }
 srp = { path = "crates/sideload/vendor/srp" }
