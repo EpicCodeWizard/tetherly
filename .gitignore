@@ -29,6 +29,10 @@ dist/
 /src-tauri/crates/*/windows/native/ds_filter/third_party/baseclasses/
 /src-tauri/crates/airplay/windows/third_party/playfair/
 /src-tauri/crates/sideload/vendor/
+/src-tauri/crates/tests/data/mirror/qvh_fixtures/
+
+# shader blobs: screen-mirror's build.rs compiles them with fxc
+*.cso
 
 # native build trees and fetched upstream sources
 **/native/**/build/

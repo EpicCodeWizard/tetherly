@@ -61,5 +61,8 @@ features = [
     "Win32_UI_WindowsAndMessaging",
 ]
 
+[build-dependencies]
+windows-registry = "0.6"
+
 [features]
 

@@ -26,10 +26,10 @@ use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::System::Threading::*;
 use windows::core::{Interface, PCWSTR};
 
-static VS_MAIN: &[u8] = include_bytes!("../shaders/present_vs.cso");
-static PS_MAIN: &[u8] = include_bytes!("../shaders/present_ps.cso");
-static PS_PROBE: &[u8] = include_bytes!("../shaders/present_probe_ps.cso");
-static PS_ARRAY: &[u8] = include_bytes!("../shaders/present_array_ps.cso");
+static VS_MAIN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/present_vs.cso"));
+static PS_MAIN: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/present_ps.cso"));
+static PS_PROBE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/present_probe_ps.cso"));
+static PS_ARRAY: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/present_array_ps.cso"));
 
 const SETS: usize = 3;
 

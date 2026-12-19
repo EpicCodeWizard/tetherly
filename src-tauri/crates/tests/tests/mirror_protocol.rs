@@ -1,5 +1,6 @@
 //! Protocol codec and session checks against quicktime_video_hack's MIT fixtures
-//! (testdata/qvh_fixtures).
+//! (data/mirror/qvh_fixtures, fetched by scripts/fetch-deps.sh). Every test skips when they are
+//! missing.
 
 use screen_mirror_windows::frame::{FR_IDR, FrameRecord};
 use screen_mirror_windows::ingest::FrameSink;
@@ -8,10 +9,21 @@ use screen_mirror_windows::options::Options;
 use screen_mirror_windows::valeria::packets::*;
 use screen_mirror_windows::valeria::session::{Io, ReplySink, State, ValeriaSession};
 
+fn fixtures_dir() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("data/mirror/qvh_fixtures")
+}
+
+fn have_fixtures() -> bool {
+    let dir = fixtures_dir();
+    let ok = dir.join("asyn-feed").is_file();
+    if !ok {
+        eprintln!("skipped: no quicktime_video_hack fixtures at {} (run bash scripts/fetch-deps.sh)", dir.display());
+    }
+    ok
+}
+
 fn load(name: &str) -> Vec<u8> {
-    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("data/mirror/qvh_fixtures")
-        .join(name);
+    let p = fixtures_dir().join(name);
     std::fs::read(&p).unwrap_or_else(|_| panic!("missing fixture {}", p.display()))
 }
 
@@ -30,6 +42,9 @@ fn packet(name: &str) -> Vec<u8> {
 
 #[test]
 fn serializers() {
+    if !have_fixtures() {
+        return;
+    }
     let mut b = [0u8; 512];
     let hpd1 = packet("asyn-hpd1");
     let n = write_hpd1(&mut b, 1920.0, 1200.0, true);
@@ -93,6 +108,9 @@ fn serializers() {
 
 #[test]
 fn feed() {
+    if !have_fixtures() {
+        return;
+    }
     let feed = packet("asyn-feed");
     let pk = parse_packet(&feed).unwrap();
     assert!(pk.kind == Kind::Asyn && pk.subtype == FEED);
@@ -294,6 +312,9 @@ fn session(chunk: u32, audio: bool, pieces: &[u32]) {
 
 #[test]
 fn session_full_transfers() {
+    if !have_fixtures() {
+        return;
+    }
     for c in [512u32, 4096, 65536, 1 << 20] {
         session(c, true, &[]);
     }
@@ -301,16 +322,25 @@ fn session_full_transfers() {
 
 #[test]
 fn session_video_only() {
+    if !have_fixtures() {
+        return;
+    }
     session(65536, false, &[]);
 }
 
 #[test]
 fn session_split_packets() {
+    if !have_fixtures() {
+        return;
+    }
     session(0, true, &[1, 2, 3, 5, 700, 3, 9000, 1, 2, 40000, 7]);
 }
 
 #[test]
 fn session_three_byte_transfers() {
+    if !have_fixtures() {
+        return;
+    }
     session(0, true, &[3]);
 }
 
@@ -341,6 +371,9 @@ fn audio_only_session() -> ValeriaSession {
 /// dropped unparsed; EAT! PCM and the AFMT format reach the sink.
 #[test]
 fn session_audio_only() {
+    if !have_fixtures() {
+        return;
+    }
     let mut s = audio_only_session();
     let mut sink = CountSink::default();
     let mut rep = CaptureReplies::default();
@@ -376,6 +409,9 @@ fn session_audio_only() {
 /// A phone that waits for HPD1 gets it once, 1.5 s after PING, and still no NEED.
 #[test]
 fn session_audio_only_hpd1_fallback() {
+    if !have_fixtures() {
+        return;
+    }
     use screen_mirror_windows::qpc::{freq, qpc};
     let mut s = audio_only_session();
     let mut sink = CountSink::default();
@@ -398,6 +434,9 @@ fn session_audio_only_hpd1_fallback() {
 
 #[test]
 fn asbd_parse() {
+    if !have_fixtures() {
+        return;
+    }
     let p = packet("afmt-request");
     let pk = parse_packet(&p).unwrap();
     let f = parse_asbd(pk.payload).unwrap();

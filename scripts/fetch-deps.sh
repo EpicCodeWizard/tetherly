@@ -114,4 +114,17 @@ if ! skip "$srp" "$srp_pin"; then
   echo "fetch-deps: srp"
 fi
 
+# quicktime_video_hack's packet fixtures (MIT) with its LICENSE, for the tests crate's
+# mirror_protocol test.
+qvh_commit=d81396e2e7758d98c2a594853b64f98b54a8a871
+qvh="$crates/tests/data/mirror/qvh_fixtures"
+if ! skip "$qvh" "qvh $qvh_commit"; then
+  sparse https://github.com/danielpaulus/quicktime_video_hack "$qvh_commit" screencapture/packet/fixtures "$tmp/qvh"
+  rm -rf "$qvh" && mkdir -p "$qvh"
+  cp "$tmp/qvh/screencapture/packet/fixtures/"* "$qvh/"
+  git -C "$tmp/qvh" show "$qvh_commit:LICENSE" > "$qvh/LICENSE-quicktime_video_hack"
+  mark "$qvh" "qvh $qvh_commit"
+  echo "fetch-deps: quicktime_video_hack fixtures"
+fi
+
 echo "fetch-deps: done"

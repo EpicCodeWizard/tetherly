@@ -1,4 +1,4 @@
-// Fullscreen triangle + NV12 -> RGB. Compiled offline (fxc) and embedded.
+// Fullscreen triangle + NV12 -> RGB. Compiled with fxc by build.rs and embedded.
 
 Texture2D<float> texY : register(t0);
 Texture2D<float2> texUV : register(t1);

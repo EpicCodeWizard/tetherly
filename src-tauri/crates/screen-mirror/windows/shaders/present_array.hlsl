@@ -1,7 +1,7 @@
 // NV12 -> RGB from one slice of the Direct3D 11 video decoder's texture array (--decoder d3d11).
 // The decoder writes coded-size surfaces; the crop window selects the displayed picture.
-// Same footprint filter as psMain in present.hlsl. Compiled offline:
-//   fxc /T ps_5_0 /E psArray /O3 /Fo present_array_ps.cso present_array.hlsl
+// Same footprint filter as psMain in present.hlsl. build.rs compiles it with:
+//   fxc /O3 /T ps_5_0 /E psArray /Fo present_array_ps.cso present_array.hlsl
 
 Texture2DArray<float> texY : register(t0);
 Texture2DArray<float2> texUV : register(t1);

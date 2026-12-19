@@ -7192,6 +7192,7 @@ dependencies = [
  "usb",
  "windows",
  "windows-core",
+ "windows-registry",
 ]
 
 [[package]]
