@@ -50,10 +50,15 @@ pub fn reg_dword(root: HKEY, path: PCWSTR, name: PCWSTR, def: u32) -> u32 {
     v
 }
 
+#[cfg(target_arch = "x86")]
+use std::arch::x86::__cpuid;
+#[cfg(target_arch = "x86_64")]
+use std::arch::x86_64::__cpuid;
+
 fn cpu_name() -> String {
     let mut b = [0u8; 48];
     for i in 0..3u32 {
-        let r = std::arch::x86_64::__cpuid(0x8000_0002 + i);
+        let r = __cpuid(0x8000_0002 + i);
         for (k, v) in [r.eax, r.ebx, r.ecx, r.edx].iter().enumerate() {
             b[i as usize * 16 + k * 4..i as usize * 16 + k * 4 + 4]
                 .copy_from_slice(&v.to_le_bytes());

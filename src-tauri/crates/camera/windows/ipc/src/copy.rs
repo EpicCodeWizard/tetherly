@@ -87,6 +87,9 @@ pub unsafe fn copy_nv12(
 
 #[target_feature(enable = "avx2")]
 unsafe fn yuy2_row_avx2(yr: *const u8, uvr: *const u8, d: *mut u8, w: usize) -> usize {
+    #[cfg(target_arch = "x86")]
+    use std::arch::x86::*;
+    #[cfg(target_arch = "x86_64")]
     use std::arch::x86_64::*;
     let mut x = 0usize;
     unsafe {

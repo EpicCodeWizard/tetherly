@@ -33,6 +33,9 @@ fn us_since(t0: u64) -> f64 {
 
 #[target_feature(enable = "avx2")]
 unsafe fn nt_copy(d: *mut u8, s: *const u8, n: usize) {
+    #[cfg(target_arch = "x86")]
+    use std::arch::x86::*;
+    #[cfg(target_arch = "x86_64")]
     use std::arch::x86_64::*;
     let mut i = 0;
     unsafe {
@@ -186,6 +189,9 @@ fn micro_benchmarks(file: Option<&std::path::Path>) {
                             evict[i] = evict[i].wrapping_add(1);
                         }
                         unsafe {
+                            #[cfg(target_arch = "x86")]
+                            use std::arch::x86::*;
+                            #[cfg(target_arch = "x86_64")]
                             use std::arch::x86_64::*;
                             for i in (0..sz).step_by(64) {
                                 _mm_clflush(s.0.add(i));

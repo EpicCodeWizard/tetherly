@@ -44,6 +44,9 @@ pub fn find_start_code(buf: &[u8], from: usize, end: usize) -> usize {
 /// `buf[from..end]` must be readable and the CPU must have AVX2.
 #[target_feature(enable = "avx2,bmi1")]
 pub unsafe fn find_start_code_avx2(buf: *const u8, from: usize, end: usize) -> usize {
+    #[cfg(target_arch = "x86")]
+    use std::arch::x86::*;
+    #[cfg(target_arch = "x86_64")]
     use std::arch::x86_64::*;
     let mut i = from;
     unsafe {
@@ -60,7 +63,7 @@ pub unsafe fn find_start_code_avx2(buf: *const u8, from: usize, end: usize) -> u
                     | ((_mm256_movemask_epi8(_mm256_cmpeq_epi8(b, one)) as u32 as u64) << 32);
                 let cand = zz & (o >> 2) & 0x3FFF_FFFF_FFFF_FFFF;
                 if cand != 0 {
-                    return i + _tzcnt_u64(cand) as usize;
+                    return i + cand.trailing_zeros() as usize;
                 }
             }
             i += 62;
@@ -75,6 +78,9 @@ pub unsafe fn find_start_code_avx2(buf: *const u8, from: usize, end: usize) -> u
 /// `buf[from..end]` must be readable and the CPU must have AVX2.
 #[target_feature(enable = "avx2,bmi1")]
 pub unsafe fn find_start_code_avx2_step30(buf: *const u8, from: usize, end: usize) -> usize {
+    #[cfg(target_arch = "x86")]
+    use std::arch::x86::*;
+    #[cfg(target_arch = "x86_64")]
     use std::arch::x86_64::*;
     let mut i = from;
     unsafe {
