@@ -174,7 +174,7 @@ jobs:
           test "$(git -C "$src" rev-parse HEAD)" = "$LIBJPEG_COMMIT" || { echo "::error::libjpeg-turbo tag moved"; exit 1; }
           A=x64; [ "${{ matrix.arch }}" = x86 ] && A=Win32
           dest="$RUNNER_TEMP/deps/jpeg-${{ matrix.arch }}"
-          cmake -S "$src" -B "$RUNNER_TEMP/obj/jpeg-${{ matrix.arch }}" -G "Visual Studio 17 2022" -A "$A" \
+          cmake -S "$src" -B "$RUNNER_TEMP/obj/jpeg-${{ matrix.arch }}" -A "$A" \
             -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DWITH_TURBOJPEG=ON -DWITH_CRT_DLL=ON -DREQUIRE_SIMD=ON \
             -DWITH_TOOLS=OFF -DWITH_TESTS=OFF \
             -DCMAKE_ASM_NASM_COMPILER="$(cygpath -m "$RUNNER_TEMP/nasm-2.16.03/nasm.exe")" \

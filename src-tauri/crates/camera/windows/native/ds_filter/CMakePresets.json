@@ -2,8 +2,8 @@
   "version": 6,
   "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
   "configurePresets": [
-    { "name": "x64", "generator": "Visual Studio 17 2022", "architecture": "x64", "binaryDir": "${sourceDir}/build/x64" },
-    { "name": "x86", "generator": "Visual Studio 17 2022", "architecture": "Win32", "binaryDir": "${sourceDir}/build/x86" }
+    { "name": "x64", "architecture": "x64", "binaryDir": "${sourceDir}/build/x64" },
+    { "name": "x86", "architecture": "Win32", "binaryDir": "${sourceDir}/build/x86" }
   ],
   "buildPresets": [
     { "name": "x64", "configurePreset": "x64", "configuration": "Release" },
