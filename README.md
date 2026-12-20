@@ -138,7 +138,7 @@ Releases come from `.github/workflows/build-release.yml`. It runs when you push 
 
 It builds the x64 installers with the dist profile and includes the iPhone app pinned in `ios-pin.json`. The GitHub release gets the NSIS installer, the MSI and a portable zip.
 
-To ship a new iPhone app, tag tetherly-ios first: its CI publishes `Tetherly.ipa` and `SHA256SUMS.txt` on that release. Then put the tag and the IPA's SHA-256 in `ios-pin.json`. The build stops while the SHA-256 is missing. The release has updater files (`latest.json` and signatures) only when the `TAURI_SIGNING_PRIVATE_KEY` secret is set.
+To ship a new iPhone app, tag tetherly-ios first: its CI publishes `Tetherly.ipa` and `SHA256SUMS.txt` on that release. Then put the tag and the IPA's SHA-256 in `ios-pin.json`. The build stops while the SHA-256 is missing. `scripts/check-ios-sync.mjs` runs on every push and in the release build: it fails when the copied clipboard test vectors, the URL scheme, the clipboard type prefix or the bundle IDs differ from the pinned tetherly-ios tag, and warns when a newer tetherly-ios release isn't pinned yet. Run it locally with a tetherly-ios checkout next to this repo. The release has updater files (`latest.json` and signatures) only when the `TAURI_SIGNING_PRIVATE_KEY` secret is set.
 
 ## Third-party code
 

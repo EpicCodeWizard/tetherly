@@ -97,6 +97,11 @@ jobs:
           ref: ${{ needs.version.outputs.ios_tag }}
           path: tetherly-ios
 
+      # the vectors, URL scheme, clipboard types and bundle IDs must match the pinned iOS tag
+      - name: check this repo against the pinned iOS sources
+        shell: bash
+        run: node scripts/check-ios-sync.mjs
+
       # third-party sources are not in the repos: fetched at pinned versions and checksums
       - name: fetch third-party sources
         shell: bash

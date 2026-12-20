@@ -1,0 +1,44 @@
+name: 'ios sync'
+
+# Checks this repo against tetherly-ios at the tag in ios-pin.json: the copied clipboard test
+# vectors byte for byte, the URL scheme, the clipboard type prefix and the bundle IDs
+# (scripts/check-ios-sync.mjs). A newer tetherly-ios release than the pin is a warning.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: read the pin
+        id: pin
+        run: |
+          echo "repo=$(node -p "require('./ios-pin.json').repo")" >> "$GITHUB_OUTPUT"
+          echo "tag=$(node -p "require('./ios-pin.json').tag")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.pin.outputs.repo }}
+          ref: ${{ steps.pin.outputs.tag }}
+          path: tetherly-ios
+
+      - name: newest tetherly-ios release
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "tag=$(gh release view --repo '${{ steps.pin.outputs.repo }}' --json tagName -q .tagName || true)" >> "$GITHUB_OUTPUT"
+
+      - name: compare
+        env:
+          TETHERLY_IOS_DIR: ${{ github.workspace }}/tetherly-ios
+        run: node scripts/check-ios-sync.mjs ${{ steps.latest.outputs.tag && format('--latest-tag {0}', steps.latest.outputs.tag) || '' }}
