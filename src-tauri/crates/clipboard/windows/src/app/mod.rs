@@ -21,7 +21,7 @@ use settings::AppPaths;
 use crate::core::BridgeMode;
 
 pub fn paths_for(data_dir: Option<&Path>) -> AppPaths {
-    let d = data_dir.map(Path::to_path_buf).or_else(|| std::env::var_os("CLIPBRIDGE_DATA_DIR").map(PathBuf::from));
+    let d = data_dir.map(Path::to_path_buf).or_else(|| std::env::var_os("TETHERLY_CLIPBOARD_DATA_DIR").map(PathBuf::from));
     match d {
         Some(d) => AppPaths { roaming_dir: d.join("roaming"), local_dir: d.join("local") },
         None => AppPaths::default_paths(),
@@ -34,7 +34,7 @@ pub fn paths() -> AppPaths {
 
 pub fn open_core(sink: Option<LogSink>, imaging_dir: Option<PathBuf>, data_dir: Option<&Path>) -> Arc<AppCore> {
     let p = paths_for(data_dir);
-    let log = Arc::new(AppEventLog::new(Some(RollingFileLog::new(p.log_dir(), "clipbridge", 2 * 1024 * 1024, 14)), sink));
+    let log = Arc::new(AppEventLog::new(Some(RollingFileLog::new(p.log_dir(), "clipboard", 2 * 1024 * 1024, 14)), sink));
     AppCore::new(p, log, imaging_dir)
 }
 

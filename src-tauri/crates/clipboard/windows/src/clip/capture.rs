@@ -61,7 +61,7 @@ const MAX_ATTEMPTS: u32 = 3;
 const READ_HANG_LIMIT: Duration = Duration::from_secs(30);
 
 pub fn default_spill_root() -> PathBuf {
-    std::env::temp_dir().join("ClipBridge").join("spill")
+    std::env::temp_dir().join("Tetherly").join("clipboard").join("spill")
 }
 
 #[derive(Clone)]
@@ -216,7 +216,7 @@ pub fn capture(options: &CaptureOptions, cancel: &AtomicBool) -> CbResult<Captur
         let run = run.clone();
         let failure = failure.clone();
         std::thread::Builder::new()
-            .name("ClipBridge capture".into())
+            .name("clipboard capture".into())
             .spawn(move || {
                 let _placed = super::placement::enter("capture", &run.options.cpus);
                 if let Err(e) = work(&run) {

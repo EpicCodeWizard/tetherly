@@ -1,4 +1,4 @@
-//! settings.json, the DPAPI pairing token, app paths and the Run value, compatible with the ClipBridge tray.
+//! settings.json, the DPAPI pairing token, app paths and the Run value, of the clipboard feature.
 
 use std::path::{Path, PathBuf};
 
@@ -252,8 +252,8 @@ impl AppPaths {
     pub fn default_paths() -> Self {
         use windows::Win32::UI::Shell::{FOLDERID_LocalAppData, FOLDERID_RoamingAppData};
         Self {
-            roaming_dir: known_folder(&FOLDERID_RoamingAppData, "APPDATA").join("ClipBridge"),
-            local_dir: known_folder(&FOLDERID_LocalAppData, "LOCALAPPDATA").join("ClipBridge"),
+            roaming_dir: known_folder(&FOLDERID_RoamingAppData, "APPDATA").join("Tetherly").join("clipboard"),
+            local_dir: known_folder(&FOLDERID_LocalAppData, "LOCALAPPDATA").join("Tetherly").join("clipboard"),
         }
     }
     pub fn settings_file(&self) -> PathBuf {
@@ -279,7 +279,7 @@ pub mod token {
     use windows::Win32::Security::Cryptography::*;
 
     pub const LENGTH: usize = 43;
-    const ENTROPY: &[u8] = b"ClipBridge.PairingToken.v2";
+    const ENTROPY: &[u8] = b"Tetherly.Clipboard.PairingToken.v2";
     const ALPHABET: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
     pub fn generate() -> String {
@@ -333,7 +333,7 @@ pub mod launch_at_login {
     use windows::core::HSTRING;
 
     pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-    pub const VALUE_NAME: &str = "ClipBridge";
+    pub const VALUE_NAME: &str = "Tetherly clipboard";
     pub const HOST_EXE: &str = "tetherly.exe";
 
     /// `"<tetherly.exe>" --background --start clipboard`, or None when `exe` is not tetherly.exe.

@@ -1,4 +1,4 @@
-//! ClipBridge, phone side: wire codec and model, the clipboard service on the data link, settings
+//! Clipboard, phone side: wire codec and model, the clipboard service on the data link, settings
 //! and pairing.
 
 pub mod app;

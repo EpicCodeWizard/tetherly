@@ -27,7 +27,7 @@ pub mod limits {
     pub const MAX_STATUS_REPLY: usize = 4096;
 }
 
-pub const WIN_UTI_PREFIX: &str = "com.clipbridge.win.";
+pub const WIN_UTI_PREFIX: &str = "com.tetherly.win.";
 
 #[derive(Clone)]
 enum Source {

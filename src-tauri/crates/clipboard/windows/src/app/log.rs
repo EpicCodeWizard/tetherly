@@ -1,4 +1,4 @@
-//! App event log: level filter, ring, host sink; the daily file under %LOCALAPPDATA%\ClipBridge\logs is logging's.
+//! App event log: level filter, ring, host sink; the daily file under %LOCALAPPDATA%\Tetherly\clipboard\logs is logging's.
 
 use std::collections::VecDeque;
 use std::sync::Mutex;

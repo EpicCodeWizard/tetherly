@@ -151,7 +151,7 @@ impl FakeApp {
                     return json_resp(json!({"status": "error", "error": "no_pc", "message": "PC not reachable (wired)"}));
                 };
                 if BundleManifest::from_content(&c).unwrap().needs_foreground() {
-                    return json_resp(json!({"status": "needs_foreground", "url": "clipbridge://receive?apply=1", "since": 0}));
+                    return json_resp(json!({"status": "needs_foreground", "url": "tetherly://receive?apply=1", "since": 0}));
                 }
                 let items = mapping::simple_items(&c);
                 let best: Vec<ClipRepresentation> = items.iter().map(|i| mapping::ranked_native(i)[0].clone()).collect();
@@ -228,7 +228,7 @@ async fn phone_test_against_fake_phone() {
     // single test in this binary, so changing the environment races nothing
     #[allow(unused_unsafe)]
     unsafe {
-        std::env::set_var("CLIPBRIDGE_DATA_DIR", data.path())
+        std::env::set_var("TETHERLY_CLIPBOARD_DATA_DIR", data.path())
     };
     std::fs::create_dir_all(data.path().join("roaming")).unwrap();
     std::fs::create_dir_all(data.path().join("local").join("logs")).unwrap();
@@ -245,7 +245,7 @@ async fn phone_test_against_fake_phone() {
         usbmux: Some(mux),
         report_dir: Some(reports.path().to_path_buf()),
         imaging_dir: None,
-        instance_name: format!("ClipBridge.phonetest.{}", std::process::id()),
+        instance_name: format!("Tetherly.Clipboard.phonetest.{}", std::process::id()),
         sink: None,
     };
     let files = data.path().join("local").join("files");

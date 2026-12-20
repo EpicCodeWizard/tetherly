@@ -1,5 +1,5 @@
 @echo off
-rem Builds the native image converter bundled with ClipBridge for Windows. Run fetch.ps1 first.
+rem Builds the native image converter bundled with Tetherly. Run fetch.ps1 first.
 rem Output in out\: cbpng.dll, fpnge_avx2.dll, fpnge_sse4.dll (static CRT, no VC++ redistributable needed).
 setlocal
 set VSCMD_SKIP_SENDTELEMETRY=1

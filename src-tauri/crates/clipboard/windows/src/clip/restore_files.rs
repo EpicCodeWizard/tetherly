@@ -16,7 +16,7 @@ const RESERVED: [&str; 30] = [
 const MAX_NAME_CHARS: usize = 200;
 
 pub fn default_root() -> PathBuf {
-    std::env::temp_dir().join("ClipBridge").join("received")
+    std::env::temp_dir().join("Tetherly").join("clipboard").join("received")
 }
 
 fn utf16_len(s: &str) -> usize {

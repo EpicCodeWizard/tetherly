@@ -1,7 +1,7 @@
 //! Clipboard setup: the imaging bundle next to the
-//! exe, the ClipBridge data folders and, only when asked, the firewall rule for wireless mode.
+//! exe, the clipboard data folders and, only when asked, the firewall rule for wireless mode.
 //! Nothing starts at sign-in from here; that happens only when the user turns it on. What
-//! install did is recorded in `%LOCALAPPDATA%\ClipBridge\postinstall-state.json` (file and keys fixed
+//! install did is recorded in `%LOCALAPPDATA%\Tetherly\clipboard\postinstall-state.json` (file and keys fixed
 //! so older records still load) and undone by [`uninstall`]. Apple device support is checked, never
 //! installed or touched.
 
@@ -12,12 +12,10 @@ use tetherly_windows::setup::firewall::{self, Profiles, Protocol, Rule};
 use tetherly_windows::setup::sys;
 use tetherly_windows::setup::{Log, Opts, Outcome, SetupReport, Step, run_steps};
 
-pub const FIREWALL_RULE: &str = "ClipBridge";
-/// The older rule name; counts as present, never removed here.
-pub const FIREWALL_RULE_OLD: &str = "ClipBridge wireless";
+pub const FIREWALL_RULE: &str = "Tetherly clipboard";
 pub const DEFAULT_PORT: u16 = 47433;
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-const RUN_VALUE: &str = "ClipBridge";
+const RUN_VALUE: &str = "Tetherly clipboard";
 const VIPS_MODULES: &str = "vips-modules-8.18";
 
 pub const COPY_IMAGING: Step = Step {
@@ -32,17 +30,17 @@ pub const DATA_FOLDERS: Step = Step {
 };
 pub const FIREWALL: Step = Step {
     id: "firewall",
-    title: "Firewall rule ClipBridge for wireless mode (private networks)",
+    title: "Firewall rule for the clipboard's wireless mode (private networks)",
     admin: true,
 };
 pub const REMOVE_FIREWALL: Step = Step {
     id: "remove-firewall",
-    title: "Remove the firewall rule ClipBridge",
+    title: "Remove the clipboard firewall rule",
     admin: true,
 };
 pub const REMOVE_AUTOSTART: Step = Step {
     id: "remove-autostart",
-    title: "Stop starting ClipBridge at sign-in",
+    title: "Stop starting the clipboard at sign-in",
     admin: false,
 };
 pub const REMOVE_IMAGING: Step = Step {
@@ -71,7 +69,7 @@ pub struct State {
 }
 
 fn state_path() -> Option<PathBuf> {
-    sys::local_app_data().map(|d| d.join("ClipBridge").join("postinstall-state.json"))
+    sys::local_app_data().map(|d| d.join("Tetherly").join("clipboard").join("postinstall-state.json"))
 }
 
 pub fn load_state() -> Option<State> {
@@ -169,7 +167,7 @@ pub fn apple_support_present() -> bool {
 }
 
 pub fn check_firewall() -> bool {
-    firewall::rule_exists(FIREWALL_RULE) || firewall::rule_exists(FIREWALL_RULE_OLD)
+    firewall::rule_exists(FIREWALL_RULE)
 }
 
 pub fn autostart_on() -> bool {
@@ -209,7 +207,7 @@ pub fn check() -> SetupReport {
         "Firewall rule",
         fw,
         false,
-        if fw { "a ClipBridge rule is present" } else { "no rule ClipBridge (only for wireless mode)" },
+        if fw { "the clipboard rule is present" } else { "no clipboard rule (only for wireless mode)" },
     );
     r
 }
@@ -265,7 +263,7 @@ pub fn create_data_folders(_o: &Opts, _log: &Log) -> Outcome {
 /// Only with `opts.firewall` (default off). Admin.
 pub fn add_wireless_firewall_rule(o: &Opts, _log: &Log) -> Outcome {
     if check_firewall() {
-        return Outcome::AlreadyDone("a ClipBridge rule is present".into());
+        return Outcome::AlreadyDone("the clipboard rule is present".into());
     }
     if !o.firewall {
         return Outcome::Skipped("only needed for wireless mode; not asked for".into());
@@ -304,7 +302,7 @@ pub fn remove_firewall_rule(_o: &Opts, _log: &Log) -> Outcome {
         return Outcome::Skipped("setup did not add a firewall rule".into());
     }
     match firewall::remove_rules(FIREWALL_RULE) {
-        Ok(0) => Outcome::AlreadyDone("no rule ClipBridge".into()),
+        Ok(0) => Outcome::AlreadyDone("no clipboard rule".into()),
         Ok(n) => {
             update_state(|s| s.firewall = false);
             Outcome::Done(format!("removed {n} rule(s)"))
@@ -411,7 +409,7 @@ mod tests {
     #[test]
     fn rule_is_private_tcp() {
         let r = wireless_firewall_rule();
-        assert_eq!((r.protocol, r.profiles, r.name.as_str()), (Protocol::Tcp, Profiles::Private, "ClipBridge"));
+        assert_eq!((r.protocol, r.profiles, r.name.as_str()), (Protocol::Tcp, Profiles::Private, "Tetherly clipboard"));
         assert!(r.local_ports.parse::<u16>().unwrap() >= 1024);
     }
 

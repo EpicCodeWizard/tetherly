@@ -268,7 +268,7 @@ impl SessionTrace {
             fin = self.dir.clone();
         }
         let mut sb = String::new();
-        let _ = writeln!(sb, "ClipBridge wired session trace, {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"));
+        let _ = writeln!(sb, "Clipboard wired session trace, {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S%.3f"));
         let _ = writeln!(sb, "kind: {kind}, outcome: {outcome}");
         decode(&fin.join("received.bin"), "received (phone to PC)", &fin.join("received"), &mut sb).await;
         decode(&fin.join("sent.bin"), "sent (PC to phone)", &fin.join("sent"), &mut sb).await;

@@ -2,7 +2,7 @@
 name = "clipboard-ios"
 version = "0.1.0"
 edition = "2024"
-description = "clipboard (phone side): ClipBridge wire codec, the clipboard service on the data link, settings and pairing"
+description = "clipboard (phone side): clipboard wire codec, the clipboard service on the data link, settings and pairing"
 
 [lib]
 path = "src/lib.rs"

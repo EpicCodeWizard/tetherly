@@ -19,7 +19,7 @@ gpu-nvidia = { path = "../gpu/nvidia", optional = true }
 gpu = { path = "../gpu", optional = true }
 libloading = { version = "0.8", optional = true }
 
-# clipboard: ClipBridge's phone test and integration tests.
+# clipboard: the clipboard phone test and integration tests.
 clipboard-windows = { path = "../clipboard/windows", optional = true }
 clipboard-ios = { path = "../clipboard/ios", optional = true }
 image-utils = { path = "../image-utils", optional = true }

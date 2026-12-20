@@ -180,7 +180,7 @@ fn run(queue: Arc<Mutex<VecDeque<Job>>>, ready: mpsc::Sender<Result<usize, Strin
     unsafe {
         let ole_ok = OleInitialize(None).is_ok();
         let hinst: HINSTANCE = GetModuleHandleW(None).map(|m| m.into()).unwrap_or_default();
-        let class = HSTRING::from(format!("ClipBridgeRestoreOwner.{}", crate::core::new_guid_hex()));
+        let class = HSTRING::from(format!("TetherlyClipboardRestoreOwner.{}", crate::core::new_guid_hex()));
         let wc = WNDCLASSEXW {
             cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(wndproc),
@@ -199,7 +199,7 @@ fn run(queue: Arc<Mutex<VecDeque<Job>>>, ready: mpsc::Sender<Result<usize, Strin
         let hwnd = match CreateWindowExW(
             WINDOW_EX_STYLE(0),
             PCWSTR(atom as usize as *const u16),
-            &HSTRING::from("ClipBridge"),
+            &HSTRING::from("Tetherly clipboard"),
             WINDOW_STYLE(0),
             0,
             0,

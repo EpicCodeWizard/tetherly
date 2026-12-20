@@ -63,7 +63,7 @@ impl WindowsClipboardAdapter {
         {
             l.write(ClipEvent::new("clipboard", format!("removed {removed} stale received dirs")));
         }
-        let thread = StaThread::start("ClipBridge clipboard STA")?;
+        let thread = StaThread::start("Tetherly clipboard STA")?;
         let restore = Arc::new(ClipboardRestore::new(thread.clone(), log, None));
         Ok(Self {
             thread,

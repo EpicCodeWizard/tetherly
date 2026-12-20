@@ -1,5 +1,5 @@
-//! Capture parity with ClipBridge.ClipDump.exe on the same real clipboard, entry by entry.
-//! Ignored by default; needs CB_CSHARP_CLIPDUMP (path to ClipBridge.ClipDump.exe). Our dump runs in process.
+//! Capture parity with the C# ClipDump.exe on the same real clipboard, entry by entry.
+//! Ignored by default; needs CB_CSHARP_CLIPDUMP (path to ClipDump.exe). Our dump runs in process.
 
 use std::process::Command;
 

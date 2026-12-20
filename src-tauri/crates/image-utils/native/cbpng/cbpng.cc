@@ -1,4 +1,4 @@
-// cbpng: any image file to a PNG file, for ClipBridge for Windows. Decodes with the bundled libvips (plus
+// cbpng: any image file to a PNG file, for Tetherly. Decodes with the bundled libvips (plus
 // libde265 compiled in, since the bundled libheif has no HEVC decoder), encodes with fpnge or libvips.
 // Still images only: animated or multi-page sources return CBPNG_SKIP so the caller keeps the original.
 #include <windows.h>

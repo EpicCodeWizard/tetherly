@@ -314,7 +314,7 @@ fn bundle_reader_rebuilds_descriptors_and_derived() {
         let fc = &content.items[0].reps[1];
         assert_eq!(fc.descriptor.as_ref().unwrap().source, WinFormatSource::Ole);
         assert_eq!(fc.descriptor.as_ref().unwrap().lindex, 0);
-        assert_eq!(fc.uti, "com.clipbridge.win.r.46696c65436f6e74656e7473.ole.a1.l0.t4");
+        assert_eq!(fc.uti, "com.tetherly.win.r.46696c65436f6e74656e7473.ole.a1.l0.t4");
         let file = &content.items[1].reps[0];
         assert!(file.derived);
         assert_eq!(file.file_name.as_deref(), Some("report.txt"));

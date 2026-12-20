@@ -1,4 +1,4 @@
-//! ClipBridge: the guided phone test and its preflight.
+//! Clipboard: the guided phone test and its preflight.
 
 pub mod fake;
 pub mod phone_test;
@@ -64,7 +64,7 @@ pub fn phone_test(args: &[String], sink: Option<LineSink>) -> i32 {
             return 2;
         }
     };
-    let instance_name = std::env::var("CLIPBRIDGE_INSTANCE_NAME").unwrap_or_else(|_| DEFAULT_INSTANCE.into());
+    let instance_name = std::env::var("TETHERLY_CLIPBOARD_INSTANCE_NAME").unwrap_or_else(|_| DEFAULT_INSTANCE.into());
     let o = phone_test::PhoneTestOptions {
         step: a.step,
         from: a.from,

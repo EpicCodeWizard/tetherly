@@ -1,4 +1,4 @@
-//! ClipBridge, Windows side: clipboard capture and restore, the controller and `api::run`.
+//! Clipboard, Windows side: clipboard capture and restore, the controller and `api::run`.
 //! The phone-facing code (codec, transports, settings, pairing) is `clipboard_ios`.
 
 pub mod api;

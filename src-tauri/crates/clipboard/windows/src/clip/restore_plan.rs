@@ -30,7 +30,7 @@ pub const PNG_FORMAT: &str = "PNG";
 pub const URL_W: &str = "UniformResourceLocatorW";
 pub const PREFERRED_DROP_EFFECT: &str = "Preferred DropEffect";
 /// In process only, never on the wire: the CF_DIB the image conversion built next to its PNG.
-pub const DIB_REP: &str = "com.clipbridge.local.cf-dib";
+pub const DIB_REP: &str = "com.tetherly.local.cf-dib";
 
 pub fn standard_name(id: u32) -> Option<&'static str> {
     Some(match id {

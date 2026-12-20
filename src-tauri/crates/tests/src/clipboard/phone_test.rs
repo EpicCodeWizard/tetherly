@@ -193,9 +193,9 @@ pub async fn preflight(usbmux: Option<SocketAddr>, imaging_dir: Option<PathBuf>,
         install: false,
         ok: single.is_first,
         detail: if single.is_first {
-            "no other ClipBridge instance is running".into()
+            "no other clipboard instance is running".into()
         } else {
-            "another ClipBridge is running. Stop it first (Stop-Process -Name ClipBridge.App, or stop clipboard run)".into()
+            "another clipboard instance is running. Stop it first (stop the other clipboard run)".into()
         },
     });
     out

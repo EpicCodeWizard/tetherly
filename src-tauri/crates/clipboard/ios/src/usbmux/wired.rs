@@ -1,5 +1,5 @@
 //! The clipboard service on the data link: opens the phone's "clipboard" channel through
-//! `datalink::Link` and runs ClipBridge sessions on it, one after another, as on a held link.
+//! `datalink::Link` and runs clipboard sessions on it, one after another, as on a held link.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -77,7 +77,7 @@ pub struct WiredService {
 
 impl WiredService {
     pub fn new(clipboard: Arc<dyn ClipboardAdapter>, context: Arc<dyn BridgeContext>, log: Option<Arc<dyn EventLog>>, opt: WiredOptions) -> Self {
-        let spill_dir = opt.spill_directory.clone().unwrap_or_else(|| std::env::temp_dir().join("ClipBridge").join("wired"));
+        let spill_dir = opt.spill_directory.clone().unwrap_or_else(|| std::env::temp_dir().join("Tetherly").join("clipboard").join("wired"));
         Self {
             inner: Arc::new(Inner {
                 clipboard,

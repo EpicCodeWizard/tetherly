@@ -2,7 +2,7 @@
 name = "clipboard-windows"
 version = "0.1.0"
 edition = "2024"
-description = "clipboard (Windows side): ClipBridge clipboard capture and restore, controller and api::run"
+description = "clipboard (Windows side): clipboard capture and restore, controller and api::run"
 
 [lib]
 path = "src/lib.rs"

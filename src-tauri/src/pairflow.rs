@@ -109,10 +109,10 @@ fn unpct(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// `clipbridge://pair?v=3&t=<token>&n=<pc name>&a=<pc address>`. `v=3` keeps it apart from the
+/// `tetherly://pair?v=3&t=<token>&n=<pc name>&a=<pc address>`. `v=3` keeps it apart from the
 /// clipboard's own `v=2` pairing link on the same scheme.
 pub fn pair_url(p: &Payload) -> String {
-    let mut s = format!("clipbridge://pair?v={URL_VERSION}&t={}&n={}", p.token, pct(&p.pc_name));
+    let mut s = format!("tetherly://pair?v={URL_VERSION}&t={}&n={}", p.token, pct(&p.pc_name));
     if let Some(a) = &p.pc_addr {
         s.push_str(&format!("&a={a}"));
     }
@@ -120,7 +120,7 @@ pub fn pair_url(p: &Payload) -> String {
 }
 
 pub fn parse_url(url: &str) -> Option<Payload> {
-    let rest = url.strip_prefix("clipbridge://pair?")?;
+    let rest = url.strip_prefix("tetherly://pair?")?;
     let mut q = std::collections::HashMap::new();
     for kv in rest.split('&') {
         let (k, v) = kv.split_once('=')?;
@@ -4281,17 +4281,17 @@ mod tests {
         assert_ne!(t, new_token());
         let p = Payload { token: t.clone(), pc_name: "Sam's PC & co".into(), pc_addr: Some("a4c3f0112233".into()) };
         let u = pair_url(&p);
-        assert!(u.starts_with("clipbridge://pair?v=3&t="));
+        assert!(u.starts_with("tetherly://pair?v=3&t="));
         assert!(!u.contains(' ') && !u.contains('\''));
         assert_eq!(parse_url(&u), Some(p.clone()));
         // the clipboard's own v=2 link, a bad token, no token
-        assert_eq!(parse_url("clipbridge://pair?v=2&name=x&host=h&port=1&token=y"), None);
+        assert_eq!(parse_url("tetherly://pair?v=2&name=x&host=h&port=1&token=y"), None);
         assert_eq!(parse_url(&u.replace(&t, "zz")), None);
-        assert_eq!(parse_url("clipbridge://pair?v=3&n=x"), None);
+        assert_eq!(parse_url("tetherly://pair?v=3&n=x"), None);
         // address optional, a malformed one dropped
         let no_addr = Payload { pc_addr: None, ..p.clone() };
         assert_eq!(parse_url(&pair_url(&no_addr)), Some(no_addr));
-        assert_eq!(parse_url(&format!("clipbridge://pair?v=3&t={t}&n=PC&a=xyz")).unwrap().pc_addr, None);
+        assert_eq!(parse_url(&format!("tetherly://pair?v=3&t={t}&n=PC&a=xyz")).unwrap().pc_addr, None);
     }
 
     #[test]

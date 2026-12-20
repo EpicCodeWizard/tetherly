@@ -702,7 +702,7 @@
                 "flags": 0,
                 "status": 0,
                 "uti": "public.plain-text",
-                "name": "notes café.txt",
+                "name": "notes caf\u00e9.txt",
                 "payload_len": 6
               }
             ]
@@ -738,7 +738,7 @@
           "index": 2,
           "count": 3,
           "uti": "public.plain-text",
-          "name": "notes café.txt",
+          "name": "notes caf\u00e9.txt",
           "desc_hex": "",
           "payload_len": 6,
           "payload_sha256": "444e0fffbd825e9610ff5b199485707a0c895339ae80c15cc8a8aee41b106fda",
@@ -1079,8 +1079,8 @@
       "name": "manifest_only",
       "file": "manifest_only.bin",
       "description": "a manifest frame alone (GET /bundle/manifest body)",
-      "size": 121,
-      "sha256": "18eda553db2dd7c58e3c3e7a00b9dd36a942c0703984fd8315bf317dac7c42cf",
+      "size": 119,
+      "sha256": "61b99602a8a776a8fc1b15a55c5ab69c0637acb6ac713b5b113b41af1e4d8859",
       "expect": {
         "decode": "ok",
         "session": "ok"
@@ -1095,9 +1095,9 @@
           "uti": "",
           "name": "",
           "desc_hex": "",
-          "payload_len": 93,
-          "payload_sha256": "5f3cc4824090f29080ba407ec57554bcc4ab7b065a87bec6001569fa684dce82",
-          "payload_b64": "AAEAAgACAAAAAAAAAAAACAAAAAAAFgAAAAAAAAAAAAJwdWJsaWMudXRmOC1wbGFpbi10ZXh0AAAAAAAXAAAAAAAAAAAABmNvbS5jbGlwYnJpZGdlLndpbi5zLjEz",
+          "payload_len": 91,
+          "payload_sha256": "9609f487305b71a30088c0454ce23713fb4de214a84aaaa96b6c0d3ed6142afd",
+          "payload_b64": "AAEAAgACAAAAAAAAAAAACAAAAAAAFgAAAAAAAAAAAAJwdWJsaWMudXRmOC1wbGFpbi10ZXh0AAAAAAAVAAAAAAAAAAAABmNvbS50ZXRoZXJseS53aW4ucy4xMw==",
           "manifest": {
             "item_count": 1,
             "rep_count": 2,
@@ -1116,7 +1116,7 @@
                 "index": 0,
                 "flags": 0,
                 "status": 0,
-                "uti": "com.clipbridge.win.s.13",
+                "uti": "com.tetherly.win.s.13",
                 "name": "",
                 "payload_len": 6
               }
@@ -1129,8 +1129,8 @@
       "name": "win_bundle_three_formats",
       "file": "win_bundle_three_formats.bin",
       "description": "PC RECEIVE reply: derived html+text, then HTML Format, CF_UNICODETEXT, CF_LOCALE",
-      "size": 1157,
-      "sha256": "41fdb3c59b45b75ed4acc4fc826282bfe57935b05465000f04c717a1fc6ee8f3",
+      "size": 1141,
+      "sha256": "e4f2d0f14fc66ef0210a816e8aee718e6063f510c3a38db5f8ec860ee5b1cac4",
       "expect": {
         "decode": "ok",
         "session": "ok"
@@ -1163,9 +1163,9 @@
           "uti": "",
           "name": "",
           "desc_hex": "",
-          "payload_len": 256,
-          "payload_sha256": "0c312b52b00ef28df60e1f4f855b30aeb739c9c5a42dbd810e3540a27c20883c",
-          "payload_b64": "AAEABgADAAAAAAAAAAABXAAAAgAACwAAAAAAAAAAACpwdWJsaWMuaHRtbAAAAgAAFgAAAAAAAAAAABVwdWJsaWMudXRmOC1wbGFpbi10ZXh0AAAAAAArAAAAAAAAAAAA12NvbS5jbGlwYnJpZGdlLndpbi5yLjQ4NTQ0ZDRjMjA0NjZmNzI2ZDYxNzQAAAAAABcAAAAAAAAAAAAsY29tLmNsaXBicmlkZ2Uud2luLnMuMTMAAAAAABcAAAAAAAAAAAAEY29tLmNsaXBicmlkZ2Uud2luLnMuMTYAAAAAABYAAAAAAAAAAAAWY29tLmNsaXBicmlkZ2Uud2luLnMuMQ==",
+          "payload_len": 248,
+          "payload_sha256": "3707f6167d96d565d0a72912a68e531ace6f22200c640894c02f87732ec3ac02",
+          "payload_b64": "AAEABgADAAAAAAAAAAABXAAAAgAACwAAAAAAAAAAACpwdWJsaWMuaHRtbAAAAgAAFgAAAAAAAAAAABVwdWJsaWMudXRmOC1wbGFpbi10ZXh0AAAAAAApAAAAAAAAAAAA12NvbS50ZXRoZXJseS53aW4uci40ODU0NGQ0YzIwNDY2ZjcyNmQ2MTc0AAAAAAAVAAAAAAAAAAAALGNvbS50ZXRoZXJseS53aW4ucy4xMwAAAAAAFQAAAAAAAAAAAARjb20udGV0aGVybHkud2luLnMuMTYAAAAAABQAAAAAAAAAAAAWY29tLnRldGhlcmx5Lndpbi5zLjE=",
           "manifest": {
             "item_count": 1,
             "rep_count": 6,
@@ -1192,7 +1192,7 @@
                 "index": 0,
                 "flags": 0,
                 "status": 0,
-                "uti": "com.clipbridge.win.r.48544d4c20466f726d6174",
+                "uti": "com.tetherly.win.r.48544d4c20466f726d6174",
                 "name": "",
                 "payload_len": 215
               },
@@ -1200,7 +1200,7 @@
                 "index": 0,
                 "flags": 0,
                 "status": 0,
-                "uti": "com.clipbridge.win.s.13",
+                "uti": "com.tetherly.win.s.13",
                 "name": "",
                 "payload_len": 44
               },
@@ -1208,7 +1208,7 @@
                 "index": 0,
                 "flags": 0,
                 "status": 0,
-                "uti": "com.clipbridge.win.s.16",
+                "uti": "com.tetherly.win.s.16",
                 "name": "",
                 "payload_len": 4
               },
@@ -1216,7 +1216,7 @@
                 "index": 0,
                 "flags": 0,
                 "status": 0,
-                "uti": "com.clipbridge.win.s.1",
+                "uti": "com.tetherly.win.s.1",
                 "name": "",
                 "payload_len": 22
               }
@@ -1252,7 +1252,7 @@
           "flags": 0,
           "index": 0,
           "count": 1,
-          "uti": "com.clipbridge.win.r.48544d4c20466f726d6174",
+          "uti": "com.tetherly.win.r.48544d4c20466f726d6174",
           "name": "",
           "desc_hex": "020100000000c0a10000000100000001ffffffff48544d4c20466f726d6174",
           "payload_len": 215,
@@ -1275,7 +1275,7 @@
           "flags": 0,
           "index": 0,
           "count": 1,
-          "uti": "com.clipbridge.win.s.13",
+          "uti": "com.tetherly.win.s.13",
           "name": "",
           "desc_hex": "010100000000000d0000000100000001ffffffff43465f554e49434f444554455854",
           "payload_len": 44,
@@ -1298,7 +1298,7 @@
           "flags": 0,
           "index": 0,
           "count": 1,
-          "uti": "com.clipbridge.win.s.16",
+          "uti": "com.tetherly.win.s.16",
           "name": "",
           "desc_hex": "01010000000000100000000100000001ffffffff43465f4c4f43414c45",
           "payload_len": 4,
@@ -1321,7 +1321,7 @@
           "flags": 1,
           "index": 0,
           "count": 1,
-          "uti": "com.clipbridge.win.s.1",
+          "uti": "com.tetherly.win.s.1",
           "name": "",
           "desc_hex": "01010001000000010000000100000001ffffffff43465f54455854",
           "payload_len": 22,
@@ -1357,8 +1357,8 @@
       "name": "win_bundle_virtual_file",
       "file": "win_bundle_virtual_file.bin",
       "description": "Outlook-style virtual file: FileGroupDescriptorW + FileContents(ISTREAM, lindex 0)",
-      "size": 1260,
-      "sha256": "9ccc831b8f4345217fefc916a05bbad8d338608ed538cd47952019e71a048cab",
+      "size": 1252,
+      "sha256": "c3262bfc64470e9ba96aae5aa744c2b63a4e1b0146bcf300627bda71864cfa4f",
       "expect": {
         "decode": "ok",
         "session": "ok"
@@ -1391,9 +1391,9 @@
           "uti": "",
           "name": "",
           "desc_hex": "",
-          "payload_len": 210,
-          "payload_sha256": "6f565ea804efaba11acb25b72262ae15c5c53b7e8ea94842e7d85a158a590ab0",
-          "payload_b64": "AAIAAwACAAAAAAAAAAACdAAAAAAAPQAAAAAAAAAAAlRjb20uY2xpcGJyaWRnZS53aW4uci40NjY5NmM2NTQ3NzI2Zjc1NzA0NDY1NzM2MzcyNjk3MDc0NmY3MjU3AAAAAAA6AAAAAAAAAAAAEGNvbS5jbGlwYnJpZGdlLndpbi5yLjQ2Njk2YzY1NDM2ZjZlNzQ2NTZlNzQ3My5vbGUuYTEubDAudDQAAQIAABEACgAAAAAAAAAQcHVibGljLnBsYWluLXRleHRyZXBvcnQudHh0",
+          "payload_len": 206,
+          "payload_sha256": "bdef3bf2f2d4b9f105a765a174e57c5d64f534693b8e5b71e9482eb1697b1f9b",
+          "payload_b64": "AAIAAwACAAAAAAAAAAACdAAAAAAAOwAAAAAAAAAAAlRjb20udGV0aGVybHkud2luLnIuNDY2OTZjNjU0NzcyNmY3NTcwNDQ2NTczNjM3MjY5NzA3NDZmNzI1NwAAAAAAOAAAAAAAAAAAABBjb20udGV0aGVybHkud2luLnIuNDY2OTZjNjU0MzZmNmU3NDY1NmU3NDczLm9sZS5hMS5sMC50NAABAgAAEQAKAAAAAAAAABBwdWJsaWMucGxhaW4tdGV4dHJlcG9ydC50eHQ=",
           "manifest": {
             "item_count": 2,
             "rep_count": 3,
@@ -1404,7 +1404,7 @@
                 "index": 0,
                 "flags": 0,
                 "status": 0,
-                "uti": "com.clipbridge.win.r.46696c6547726f757044657363726970746f7257",
+                "uti": "com.tetherly.win.r.46696c6547726f757044657363726970746f7257",
                 "name": "",
                 "payload_len": 596
               },
@@ -1412,7 +1412,7 @@
                 "index": 0,
                 "flags": 0,
                 "status": 0,
-                "uti": "com.clipbridge.win.r.46696c65436f6e74656e7473.ole.a1.l0.t4",
+                "uti": "com.tetherly.win.r.46696c65436f6e74656e7473.ole.a1.l0.t4",
                 "name": "",
                 "payload_len": 16
               },
@@ -1432,7 +1432,7 @@
           "flags": 0,
           "index": 0,
           "count": 2,
-          "uti": "com.clipbridge.win.r.46696c6547726f757044657363726970746f7257",
+          "uti": "com.tetherly.win.r.46696c6547726f757044657363726970746f7257",
           "name": "",
           "desc_hex": "020100000000c0b20000000100000001ffffffff46696c6547726f757044657363726970746f7257",
           "payload_len": 596,
@@ -1454,7 +1454,7 @@
           "flags": 0,
           "index": 0,
           "count": 2,
-          "uti": "com.clipbridge.win.r.46696c65436f6e74656e7473.ole.a1.l0.t4",
+          "uti": "com.tetherly.win.r.46696c65436f6e74656e7473.ole.a1.l0.t4",
           "name": "",
           "desc_hex": "020200000000c0b300000004000000010000000046696c65436f6e74656e7473",
           "payload_len": 16,
@@ -1502,8 +1502,8 @@
       "name": "win_entry_unavailable",
       "file": "win_entry_unavailable.bin",
       "description": "an entry whose delayed render failed: status 1, empty payload",
-      "size": 649,
-      "sha256": "2219e4c4ffe608920fff596e642c2831e848787a9d2c0aef5b04e08dd84b7f22",
+      "size": 637,
+      "sha256": "aaf0dfa0a7cfdacf67d7ba87452b419bc5d8ee4868b556cb566e569b88e14345",
       "expect": {
         "decode": "ok",
         "session": "ok"
@@ -1536,9 +1536,9 @@
           "uti": "",
           "name": "",
           "desc_hex": "",
-          "payload_len": 196,
-          "payload_sha256": "e6791d51feb87c6c28e53ead1519de5f266b459108b13f20263a105a76f1c2c4",
-          "payload_b64": "AAEABAACAAAAAAAAAAAACAAAAgAAFgAAAAAAAAAAAAJwdWJsaWMudXRmOC1wbGFpbi10ZXh0AAAAAAAXAAAAAAAAAAAABmNvbS5jbGlwYnJpZGdlLndpbi5zLjEzAAAAAQAxAAAAAAAAAAAAAGNvbS5jbGlwYnJpZGdlLndpbi5yLjU2NjU2ZTY0NmY3MjIwNTA3MjY5NzY2MTc0NjUAAAACABYAAAAAAAAAAAAAY29tLmNsaXBicmlkZ2Uud2luLnMuMg==",
+          "payload_len": 190,
+          "payload_sha256": "c3a6632a4cd22ccbe413c8468f91cae75fcd278b218ec61d093d452efecd4619",
+          "payload_b64": "AAEABAACAAAAAAAAAAAACAAAAgAAFgAAAAAAAAAAAAJwdWJsaWMudXRmOC1wbGFpbi10ZXh0AAAAAAAVAAAAAAAAAAAABmNvbS50ZXRoZXJseS53aW4ucy4xMwAAAAEALwAAAAAAAAAAAABjb20udGV0aGVybHkud2luLnIuNTY2NTZlNjQ2ZjcyMjA1MDcyNjk3NjYxNzQ2NQAAAAIAFAAAAAAAAAAAAABjb20udGV0aGVybHkud2luLnMuMg==",
           "manifest": {
             "item_count": 1,
             "rep_count": 4,
@@ -1557,7 +1557,7 @@
                 "index": 0,
                 "flags": 0,
                 "status": 0,
-                "uti": "com.clipbridge.win.s.13",
+                "uti": "com.tetherly.win.s.13",
                 "name": "",
                 "payload_len": 6
               },
@@ -1565,7 +1565,7 @@
                 "index": 0,
                 "flags": 0,
                 "status": 1,
-                "uti": "com.clipbridge.win.r.56656e646f722050726976617465",
+                "uti": "com.tetherly.win.r.56656e646f722050726976617465",
                 "name": "",
                 "payload_len": 0
               },
@@ -1573,7 +1573,7 @@
                 "index": 0,
                 "flags": 0,
                 "status": 2,
-                "uti": "com.clipbridge.win.s.2",
+                "uti": "com.tetherly.win.s.2",
                 "name": "",
                 "payload_len": 0
               }
@@ -1597,7 +1597,7 @@
           "flags": 0,
           "index": 0,
           "count": 1,
-          "uti": "com.clipbridge.win.s.13",
+          "uti": "com.tetherly.win.s.13",
           "name": "",
           "desc_hex": "010100000000000d0000000100000001ffffffff43465f554e49434f444554455854",
           "payload_len": 6,
@@ -1620,7 +1620,7 @@
           "flags": 0,
           "index": 0,
           "count": 1,
-          "uti": "com.clipbridge.win.r.56656e646f722050726976617465",
+          "uti": "com.tetherly.win.r.56656e646f722050726976617465",
           "name": "",
           "desc_hex": "020101000000c0c40000000100000001ffffffff56656e646f722050726976617465",
           "payload_len": 0,
@@ -1643,7 +1643,7 @@
           "flags": 1,
           "index": 0,
           "count": 1,
-          "uti": "com.clipbridge.win.s.2",
+          "uti": "com.tetherly.win.s.2",
           "name": "",
           "desc_hex": "01010200000000020000001000000001ffffffff43465f4249544d4150",
           "payload_len": 0,
@@ -1679,8 +1679,8 @@
       "name": "win_behavior_formats",
       "file": "win_behavior_formats.bin",
       "description": "Explorer copy: HDROP + Preferred DropEffect + history flag",
-      "size": 754,
-      "sha256": "8270e23044885f37f8926d96ae0609ac1b2d38c8f5f0307256e8bf5b4b837f1e",
+      "size": 742,
+      "sha256": "9181ca5e4de8487a3c98dd9a476d0654a21204f1e896be75fd8206f1c214b441",
       "expect": {
         "decode": "ok",
         "session": "ok"
@@ -1713,9 +1713,9 @@
           "uti": "",
           "name": "",
           "desc_hex": "",
-          "payload_len": 225,
-          "payload_sha256": "6f8329bd25e36a1a1f2c0b1617041e84a1acc12f301e14d0942b522064fef80c",
-          "payload_b64": "AAEAAwACAAAAAAAAAAAAMAAAAAAAFwAAAAAAAAAAAChjb20uY2xpcGJyaWRnZS53aW4ucy4xNQAAAAAAPQAAAAAAAAAAAARjb20uY2xpcGJyaWRnZS53aW4uci41MDcyNjU2NjY1NzI3MjY1NjQyMDQ0NzI2ZjcwNDU2NjY2NjU2Mzc0AAAAAABNAAAAAAAAAAAABGNvbS5jbGlwYnJpZGdlLndpbi5yLjQzNjE2ZTQ5NmU2MzZjNzU2NDY1NDk2ZTQzNmM2OTcwNjI2ZjYxNzI2NDQ4Njk3Mzc0NmY3Mjc5",
+          "payload_len": 219,
+          "payload_sha256": "4caa348b43e79a140c7ab0a1262fc4af5e8e272082f1b7793f0b5439a4354a94",
+          "payload_b64": "AAEAAwACAAAAAAAAAAAAMAAAAAAAFQAAAAAAAAAAAChjb20udGV0aGVybHkud2luLnMuMTUAAAAAADsAAAAAAAAAAAAEY29tLnRldGhlcmx5Lndpbi5yLjUwNzI2NTY2NjU3MjcyNjU2NDIwNDQ3MjZmNzA0NTY2NjY2NTYzNzQAAAAAAEsAAAAAAAAAAAAEY29tLnRldGhlcmx5Lndpbi5yLjQzNjE2ZTQ5NmU2MzZjNzU2NDY1NDk2ZTQzNmM2OTcwNjI2ZjYxNzI2NDQ4Njk3Mzc0NmY3Mjc5",
           "manifest": {
             "item_count": 1,
             "rep_count": 3,
@@ -1726,7 +1726,7 @@
                 "index": 0,
                 "flags": 0,
                 "status": 0,
-                "uti": "com.clipbridge.win.s.15",
+                "uti": "com.tetherly.win.s.15",
                 "name": "",
                 "payload_len": 40
               },
@@ -1734,7 +1734,7 @@
                 "index": 0,
                 "flags": 0,
                 "status": 0,
-                "uti": "com.clipbridge.win.r.5072656665727265642044726f70456666656374",
+                "uti": "com.tetherly.win.r.5072656665727265642044726f70456666656374",
                 "name": "",
                 "payload_len": 4
               },
@@ -1742,7 +1742,7 @@
                 "index": 0,
                 "flags": 0,
                 "status": 0,
-                "uti": "com.clipbridge.win.r.43616e496e636c756465496e436c6970626f617264486973746f7279",
+                "uti": "com.tetherly.win.r.43616e496e636c756465496e436c6970626f617264486973746f7279",
                 "name": "",
                 "payload_len": 4
               }
@@ -1754,7 +1754,7 @@
           "flags": 0,
           "index": 0,
           "count": 1,
-          "uti": "com.clipbridge.win.s.15",
+          "uti": "com.tetherly.win.s.15",
           "name": "",
           "desc_hex": "010100000000000f0000000100000001ffffffff43465f4844524f50",
           "payload_len": 40,
@@ -1777,7 +1777,7 @@
           "flags": 0,
           "index": 0,
           "count": 1,
-          "uti": "com.clipbridge.win.r.5072656665727265642044726f70456666656374",
+          "uti": "com.tetherly.win.r.5072656665727265642044726f70456666656374",
           "name": "",
           "desc_hex": "020100020000c0d10000000100000001ffffffff5072656665727265642044726f70456666656374",
           "payload_len": 4,
@@ -1800,7 +1800,7 @@
           "flags": 1,
           "index": 0,
           "count": 1,
-          "uti": "com.clipbridge.win.r.43616e496e636c756465496e436c6970626f617264486973746f7279",
+          "uti": "com.tetherly.win.r.43616e496e636c756465496e436c6970626f617264486973746f7279",
           "name": "",
           "desc_hex": "020100040000c0d20000000100000001ffffffff43616e496e636c756465496e436c6970626f617264486973746f7279",
           "payload_len": 4,
@@ -2784,8 +2784,8 @@
     "b64": "VmVyc2lvbjowLjkNClN0YXJ0SFRNTDowMDAwMDAwMTA1DQpFbmRIVE1MOjAwMDAwMDAyMTUNClN0YXJ0RnJhZ21lbnQ6MDAwMDAwMDEzOQ0KRW5kRnJhZ21lbnQ6MDAwMDAwMDE4MQ0KPGh0bWw+PGJvZHk+DQo8IS0tU3RhcnRGcmFnbWVudC0tPjxwPkhlbGxvIDxiPmJvbGQ8L2I+IGFuZCA8aT5pdGFsaWM8L2k+PC9wPjwhLS1FbmRGcmFnbWVudC0tPg0KPC9ib2R5PjwvaHRtbD4="
   },
   "win_uti_examples": {
-    "HTML Format": "com.clipbridge.win.r.48544d4c20466f726d6174",
-    "CF_UNICODETEXT": "com.clipbridge.win.s.13",
-    "FileContents ole lindex 0 istream": "com.clipbridge.win.r.46696c65436f6e74656e7473.ole.a1.l0.t4"
+    "HTML Format": "com.tetherly.win.r.48544d4c20466f726d6174",
+    "CF_UNICODETEXT": "com.tetherly.win.s.13",
+    "FileContents ole lindex 0 istream": "com.tetherly.win.r.46696c65436f6e74656e7473.ole.a1.l0.t4"
   }
 }

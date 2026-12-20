@@ -38,7 +38,7 @@ fn run_wireless_until_stopped() {
     let opts = Options {
         mode: Mode::Wireless,
         data_dir: Some(data.path().to_path_buf()),
-        instance_name: Some(format!("ClipBridge.test.{}", std::process::id())),
+        instance_name: Some(format!("Tetherly.Clipboard.test.{}", std::process::id())),
         ..Default::default()
     };
     let h = std::thread::spawn(move || api::run(opts, ctx));

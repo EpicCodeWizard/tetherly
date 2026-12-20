@@ -13,8 +13,8 @@ use crate::core::BridgeMode;
 /// `run` result when another process holds the single-instance mutex.
 pub const ALREADY_RUNNING: i32 = 3;
 
-/// Default single-instance mutex name, shared with the ClipBridge tray.
-pub const DEFAULT_INSTANCE: &str = "ClipBridge.v2";
+/// Default single-instance mutex name of the clipboard feature.
+pub const DEFAULT_INSTANCE: &str = "Tetherly.Clipboard.v2";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -34,9 +34,9 @@ pub struct Options {
     pub exit_after: Option<Duration>,
     /// Folder holding cbpng.dll and the libvips bundle; default imaging\ next to the exe.
     pub imaging_dir: Option<PathBuf>,
-    /// Settings and data folder; default CLIPBRIDGE_DATA_DIR, else the ClipBridge app data folders.
+    /// Settings and data folder; default TETHERLY_CLIPBOARD_DATA_DIR, else the clipboard app data folders.
     pub data_dir: Option<PathBuf>,
-    /// Single-instance mutex name; default "ClipBridge.v2" (CLIPBRIDGE_INSTANCE_NAME in the exe).
+    /// Single-instance mutex name; default "Tetherly.Clipboard.v2" (TETHERLY_CLIPBOARD_INSTANCE_NAME in the tests).
     pub instance_name: Option<String>,
     /// Drive roots whose clipboard files are skipped instead of read; the host may change it while running.
     pub excluded_roots: ExcludedRoots,

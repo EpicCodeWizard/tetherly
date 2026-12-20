@@ -274,7 +274,7 @@ async fn oversized_jpeg_header_is_not_decoded() {
 }
 
 fn heic_fixture() -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os("CLIPBRIDGE_TEST_HEIC") {
+    if let Some(p) = std::env::var_os("TETHERLY_TEST_HEIC") {
         return Some(PathBuf::from(p));
     }
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../clipboard/windows/native/libheif/examples/example.heic");
@@ -288,7 +288,7 @@ async fn heic_is_decoded_when_a_decoder_is_available() {
         return;
     }
     let Some(path) = heic_fixture() else {
-        eprintln!("SKIPPED heic: no sample file. Set CLIPBRIDGE_TEST_HEIC to a .heic picture to run it");
+        eprintln!("SKIPPED heic: no sample file. Set TETHERLY_TEST_HEIC to a .heic picture to run it");
         return;
     };
     let b = std::fs::read(&path).unwrap();

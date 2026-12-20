@@ -140,7 +140,7 @@ fn exe_dir() -> Option<PathBuf> {
 
 /// Same lookup as `image_utils::clipboard::cbpng::default_directory`.
 fn imaging_dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("CLIPBRIDGE_IMAGING_DIR") {
+    if let Some(d) = std::env::var_os("TETHERLY_IMAGING_DIR") {
         return PathBuf::from(d);
     }
     if let Some(d) = exe_dir()

@@ -71,7 +71,7 @@ fn cstr(p: &Path) -> Vec<u8> {
 }
 
 pub fn default_directory() -> PathBuf {
-    if let Some(d) = std::env::var_os("CLIPBRIDGE_IMAGING_DIR") {
+    if let Some(d) = std::env::var_os("TETHERLY_IMAGING_DIR") {
         return PathBuf::from(d);
     }
     let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_path_buf));

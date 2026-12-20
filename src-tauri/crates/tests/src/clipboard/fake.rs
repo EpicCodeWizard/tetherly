@@ -1,6 +1,6 @@
 //! The phone app's side of the "clipboard" channel for the host-only tests: the data link's fake
 //! phone (datalink::testing) serves the service, and each channel the PC opens arrives here as
-//! ClipBridge frame reader and writer.
+//! Clipboard frame reader and writer.
 
 use std::sync::MutexGuard;
 use std::time::Duration;

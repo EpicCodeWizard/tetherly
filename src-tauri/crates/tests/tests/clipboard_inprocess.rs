@@ -34,7 +34,7 @@ fn start(opts: Options) -> (std::thread::JoinHandle<i32>, tetherly_windows::Cont
 fn run_stop_run_again_already_running_and_stop_while_waiting() {
     let data = tempfile::tempdir().unwrap();
     let dd = Some(data.path().to_path_buf());
-    let instance = format!("ClipBridge.inproc.{}", std::process::id());
+    let instance = format!("Tetherly.Clipboard.inproc.{}", std::process::id());
     let opts = |mode| Options { mode, data_dir: dd.clone(), instance_name: Some(instance.clone()), ..Default::default() };
 
     // wireless twice: runtime, STA thread and mutex must all be released in between

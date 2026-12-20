@@ -438,7 +438,7 @@ impl DeviceWatcher {
     }
 }
 
-/// Requests in the order of the old ClipBridge/statusmirror clients.
+/// Requests in the order of the old clipboard and statusmirror clients.
 pub const fn ident(name: &'static str, order: KeyOrder, layout: Layout) -> Ident {
     Ident {
         prog_name: name,
@@ -453,7 +453,7 @@ pub const fn ident(name: &'static str, order: KeyOrder, layout: Layout) -> Ident
 mod tests {
     use super::*;
 
-    const CLIP: Ident = ident("ClipBridge", KeyOrder::TypeFirst, Layout::Lines);
+    const CLIP: Ident = ident("Tetherly", KeyOrder::TypeFirst, Layout::Lines);
 
     #[test]
     fn list_devices_request_layout() {
@@ -463,7 +463,7 @@ mod tests {
         let body = std::str::from_utf8(&b[16..]).unwrap();
         assert!(body.contains("<key>MessageType</key>\n<string>ListDevices</string>\n"));
         let d = parse_reply(&b[16..]).unwrap();
-        assert_eq!(get_string(&d, "ProgName"), Some("ClipBridge"));
+        assert_eq!(get_string(&d, "ProgName"), Some("Tetherly"));
         assert_eq!(swap_port(47431), 0x47B9);
     }
 
