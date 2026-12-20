@@ -1,8 +1,9 @@
 name: 'build'
 
-# The Windows x64 build of Tetherly, published as a GitHub release. The iPhone app is not
-# bundled: it comes from TestFlight. Nothing prebuilt comes from the repo: native parts are built here from source
-# or fetched from a pinned upstream release (.github/scripts/fetch-verified.sh).
+# The Windows x64 build of Tetherly with the iPhone app pinned in ios-pin.json, published as a
+# GitHub release. Nothing prebuilt comes from the repo: native parts are built here from source
+# or fetched from a pinned upstream release (.github/scripts/fetch-verified.sh), and the IPA is
+# the tetherly-ios release asset pinned by tag and SHA-256.
 
 on:
   push:
@@ -45,7 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: read the version and the pinned iOS sources
+      - name: read the version and the pinned iPhone app
         id: v
         run: |
           pkg=$(node -p "require('./package.json').version")
@@ -113,6 +114,10 @@ jobs:
 
       - name: install frontend dependencies
         run: pnpm install --frozen-lockfile
+
+      # fails while ios-pin.json has no real SHA-256
+      - name: download the pinned iPhone app (SHA-256 checked)
+        run: node scripts/build-ios.mjs --pinned
 
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -366,7 +371,7 @@ jobs:
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Tetherly v${VERSION}" \
-              --notes "Download the installer below. The iPhone app is on TestFlight: see the README."
+              --notes "Download the installer below. It installs the iPhone app (tetherly-ios $(jq -r .tag ios-pin.json)) from the PC during setup. TestFlight coming soon."
           fi
           gh release upload "$TAG" bundles/* --clobber
 

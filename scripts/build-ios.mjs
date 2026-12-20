@@ -5,8 +5,9 @@
 // - a tetherly-ios checkout (TETHERLY_IOS_DIR, or ../tetherly-ios next to this repo): built with
 //   xtool (https://github.com/xtool-org/xtool) in WSL (distro archlinux), incremental on the
 //   stamp's source hash;
-// - otherwise, or with --pinned, the release pinned in ios-pin.json: downloaded and checked
-//   against its SHA-256.
+// - otherwise, or with --pinned (CI), the Tetherly.ipa asset of the tetherly-ios release pinned in
+//   ios-pin.json by tag and SHA-256: downloaded and refused unless the hash matches. The IPA is
+//   never committed.
 //
 // The app signs the IPA itself at install time, with the user's Apple ID and anisette (crate
 // sideload), so nothing here signs anything.
@@ -197,31 +198,46 @@ async function download(url, sha256, dest) {
   if (!r.ok) fail(`${url}: HTTP ${r.status}`);
   const data = Buffer.from(await r.arrayBuffer());
   const got = createHash("sha256").update(data).digest("hex");
-  if (got !== sha256.toLowerCase()) fail(`${url}: SHA-256 is ${got}, ios-pin.json expects ${sha256}`);
+  if (got !== sha256) fail(`${url}: SHA-256 is ${got}, ios-pin.json expects ${sha256}`);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(`${dest}.part`, data);
   fs.renameSync(`${dest}.part`, dest);
 }
 
+/// ios-pin.json: {"repo", "tag", "asset", "sha256"}. The IPA is the release asset
+/// https://github.com/<repo>/releases/download/<tag>/<asset>, refused unless its SHA-256 matches.
+export function readPin(text) {
+  const pin = JSON.parse(text.replace(/^\uFEFF/, ""));
+  for (const k of ["repo", "tag", "asset", "sha256"]) {
+    if (typeof pin[k] !== "string" || pin[k].trim() === "") throw new Error(`ios-pin.json has no "${k}"`);
+  }
+  const sha256 = pin.sha256.trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(sha256)) {
+    throw new Error(
+      `ios-pin.json has no SHA-256 for ${pin.asset} of ${pin.repo} ${pin.tag} yet (it says "${pin.sha256}"). ` +
+        `Put the hash from that release's SHA256SUMS.txt in "sha256"; the build never bundles an unverified IPA.`,
+    );
+  }
+  return { ...pin, sha256, url: `https://github.com/${pin.repo}/releases/download/${pin.tag}/${pin.asset}` };
+}
+
 async function fetchPinned() {
   let pin;
   try {
-    pin = JSON.parse(fs.readFileSync(pinFile, "utf8"));
+    pin = readPin(fs.readFileSync(pinFile, "utf8"));
   } catch (e) {
-    fail(`${pinFile} could not be read: ${e.message}`);
+    fail(e.message);
   }
-  for (const k of ["ipa", "stamp"]) {
-    if (!pin[k]?.url || !/^[0-9a-f]{64}$/i.test(pin[k]?.sha256 || "")) fail(`ios-pin.json has no URL and SHA-256 for "${k}" yet; check out tetherly-ios next to this repo to build it instead`);
-  }
-  const have = fs.existsSync(ipa) && createHash("sha256").update(fs.readFileSync(ipa)).digest("hex") === pin.ipa.sha256.toLowerCase();
+  const have = fs.existsSync(ipa) && createHash("sha256").update(fs.readFileSync(ipa)).digest("hex") === pin.sha256;
   if (have) {
-    console.log(`build-ios: Tetherly.ipa already matches the pinned release ${pin.tag || pin.version}`);
+    console.log(`build-ios: Tetherly.ipa already matches the pinned release ${pin.tag}`);
     return;
   }
-  console.log(`build-ios: downloading Tetherly.ipa ${pin.tag || pin.version}`);
-  await download(pin.ipa.url, pin.ipa.sha256, ipa);
-  await download(pin.stamp.url, pin.stamp.sha256, sidecar);
-  console.log(`build-ios: wrote ${ipa} (${(fs.statSync(ipa).size / 1048576).toFixed(1)} MB, pinned ${pin.tag || pin.version})`);
+  console.log(`build-ios: downloading ${pin.url}`);
+  await download(pin.url, pin.sha256, ipa);
+  // a stamp from a local build describes some other IPA
+  fs.rmSync(sidecar, { force: true });
+  console.log(`build-ios: wrote ${ipa} (${(fs.statSync(ipa).size / 1048576).toFixed(1)} MB, ${pin.repo} ${pin.tag}, SHA-256 checked)`);
 }
 
 async function main() {

@@ -34,6 +34,8 @@ Copy-To (Join-Path $Release 'tetherfs_volume.dll') (Join-Path $bin 'tetherfs_vol
 Copy-To (Join-Path $Release 'resources') (Join-Path $bin 'resources')
 Copy-To (Join-Path $Release 'third_party') (Join-Path $bin 'third_party')
 Copy-To (Join-Path $Release 'imaging') (Join-Path $bin 'imaging')
+# the iPhone app the install step signs and installs (pnpm build:ios puts it there)
+Copy-To (Join-Path $app 'src-tauri\resources\ios\Tetherly.ipa') (Join-Path $bin 'ios\Tetherly.ipa')
 # libusb-win32 1.4.0.2 (Microsoft-signed catalog)
 Copy-To (Join-Path $crates 'screen-mirror\windows\third_party\libusb-win32-1.4.0.2\bin\amd64\libusb0.dll') (Join-Path $bin 'libusb0.dll')
 # x86 filter in x86\, where the camera looks for it
