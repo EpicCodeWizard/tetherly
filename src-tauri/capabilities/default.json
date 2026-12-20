@@ -134,7 +134,6 @@
     "allow-phone-take-prefill",
     "allow-phonelink-status",
     "allow-phonelink-open-settings",
-    "allow-open-apple-id-page",
-    "allow-open-testflight-page"
+    "allow-open-apple-id-page"
   ]
 }

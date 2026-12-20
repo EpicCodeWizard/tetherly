@@ -4,8 +4,6 @@
 .pair-head h1 { margin: 0 0 4px; font-size: 26px; line-height: 1.1; font-weight: 650; letter-spacing: -0.015em; }
 .pair-head p { margin: 0; color: var(--muted); max-width: 72ch; text-wrap: pretty; }
 .pair-head .pair-getapp { margin-top: 6px; font-size: 13px; }
-.pair-link { padding: 0; border: 0; background: none; color: var(--tether); font: inherit; text-decoration: underline; cursor: pointer; }
-.pair-link:focus-visible { outline: 2px solid var(--tether); outline-offset: 2px; }
 /* the iPhone must forget this PC's old pairing first: the same look as the main window's warnings */
 /* full width of the content, like the checklist (not the 72ch of the intro line) */
 .pair-head .pair-notice {

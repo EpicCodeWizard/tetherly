@@ -198,11 +198,7 @@
       "skipped": "Off, enable later",
       "needsYou": "Needs you"
     },
-    "getApp": {
-      "text": "No Tetherly app on the iPhone yet?",
-      "link": "Get it on TestFlight",
-      "cannotOpen": "Couldn't open the browser."
-    },
+    "testflight": "TestFlight coming soon",
     "continueWithout": "Continue without it",
     "liveText": "{title}: {state}",
     "steps": {
@@ -1359,7 +1355,7 @@
       },
       "clipboard": {
         "label": "Clipboard sync",
-        "exitAlreadyRunning": "Already running elsewhere (the ClipBridge tray or another clipboard run)."
+        "exitAlreadyRunning": "Already running elsewhere (another clipboard run)."
       },
       "contacts": {
         "label": "Contacts",

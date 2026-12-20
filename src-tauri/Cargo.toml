@@ -39,8 +39,7 @@ linkprobe = { path = "crates/linkprobe" }
 datalink = { path = "crates/datalink" }
 usb = { path = "crates/usb" }
 # Installs the iPhone app with Impactor's libraries (account, anisette, signing, usbmux install).
-# Off in release builds: the iPhone app comes from TestFlight. `--features sideload` brings it back.
-sideload = { path = "crates/sideload", optional = true }
+sideload = { path = "crates/sideload" }
 tokio = { version = "1", default-features = false, features = ["sync", "rt-multi-thread", "time", "io-util"] }
 tokio-util = "0.7"
 logging = { path = "crates/logging" }
@@ -67,8 +66,6 @@ default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 # mimalloc as the allocator of the whole process.
 mimalloc = ["tetherly-windows/mimalloc"]
-# The setup step that installs the iPhone app from this PC (crate sideload). Off by default.
-sideload = ["dep:sideload"]
 
 [target.'cfg(windows)'.dependencies.windows]
 version = "0.62"

@@ -339,12 +339,6 @@
           "markdownDescription": "Enables the open_apple_id_page command without any pre-configured scope."
         },
         {
-          "description": "Enables the open_testflight_page command without any pre-configured scope.",
-          "type": "string",
-          "const": "allow-open-testflight-page",
-          "markdownDescription": "Enables the open_testflight_page command without any pre-configured scope."
-        },
-        {
           "description": "Enables the pair_app_done command without any pre-configured scope.",
           "type": "string",
           "const": "allow-pair-app-done",
@@ -1015,12 +1009,6 @@
           "type": "string",
           "const": "deny-open-apple-id-page",
           "markdownDescription": "Denies the open_apple_id_page command without any pre-configured scope."
-        },
-        {
-          "description": "Denies the open_testflight_page command without any pre-configured scope.",
-          "type": "string",
-          "const": "deny-open-testflight-page",
-          "markdownDescription": "Denies the open_testflight_page command without any pre-configured scope."
         },
         {
           "description": "Denies the pair_app_done command without any pre-configured scope.",

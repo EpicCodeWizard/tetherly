@@ -18,7 +18,6 @@ pub mod elevhelper;
 pub mod featuregate;
 pub mod linkprobe_tool;
 pub mod linkprofiles;
-#[cfg(feature = "sideload")]
 pub mod sideloadcmds;
 pub mod setup_batch;
 pub mod pipe;
@@ -103,7 +102,6 @@ pub fn tool_mode() -> Option<i32> {
         return Some(2);
     };
     // developer and CI verbs of the sideload crate (make-ipa, stamp, hash, check)
-    #[cfg(feature = "sideload")]
     if id == "sideload" {
         return Some(sideload::tool::run(rest));
     }
@@ -621,9 +619,7 @@ pub fn run() {
             telurl::phone_take_prefill,
             phonelink::phonelink_status,
             phonelink::phonelink_open_settings,
-            #[cfg(feature = "sideload")]
             win::open_apple_id_page,
-            win::open_testflight_page,
             uiwin::window_close,
             uiwin::windows_open,
             uiwin::cards_get,
@@ -695,33 +691,19 @@ pub fn run() {
             linkprofiles::transport_default,
             linkprofiles::transport_set_default,
             linkprofiles::profile_set_transport,
-            #[cfg(feature = "sideload")]
             sideloadcmds::sideload_account_sign_in,
-            #[cfg(feature = "sideload")]
             sideloadcmds::sideload_two_factor_answer,
-            #[cfg(feature = "sideload")]
             sideloadcmds::sideload_account_list,
-            #[cfg(feature = "sideload")]
             sideloadcmds::sideload_account_sign_out,
-            #[cfg(feature = "sideload")]
             sideloadcmds::sideload_anisette_check,
-            #[cfg(feature = "sideload")]
             sideloadcmds::sideload_devices_list,
-            #[cfg(feature = "sideload")]
             sideloadcmds::sideload_devices_watch,
-            #[cfg(feature = "sideload")]
             sideloadcmds::sideload_developer_mode_status,
-            #[cfg(feature = "sideload")]
             sideloadcmds::sideload_install_app,
-            #[cfg(feature = "sideload")]
             sideloadcmds::sideload_refresh_app,
-            #[cfg(feature = "sideload")]
             sideloadcmds::sideload_refresh_status,
-            #[cfg(feature = "sideload")]
             sideloadcmds::sideload_refresh_due,
-            #[cfg(feature = "sideload")]
             sideloadcmds::sideload_uninstall_app,
-            #[cfg(feature = "sideload")]
             sideloadcmds::sideload_cancel,
             wired::usb_driver_status,
             wired::usb_driver_launch_app,
