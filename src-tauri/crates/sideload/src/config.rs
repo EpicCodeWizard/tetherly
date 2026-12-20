@@ -144,7 +144,7 @@ impl SideloadConfig {
 pub struct Paths {
     /// `%APPDATA%\Tetherly\sideload.json`
     pub config: PathBuf,
-    /// `%LOCALAPPDATA%\Tetherly\sideload`: signing keys, anisette state, accounts, install records.
+    /// `%LOCALAPPDATA%\Tetherly\sideload`: the signing key, anisette state, install records.
     pub data: PathBuf,
 }
 
@@ -157,10 +157,6 @@ impl Paths {
 
     pub fn under(dir: &Path) -> Paths {
         Paths { config: dir.join("sideload.json"), data: dir.join("data") }
-    }
-
-    pub fn accounts(&self) -> PathBuf {
-        self.data.join("accounts.json")
     }
 
     pub fn installs(&self) -> PathBuf {

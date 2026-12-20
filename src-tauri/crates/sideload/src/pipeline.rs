@@ -480,7 +480,7 @@ mod tests {
     use crate::progress::{collect, Event, Op, Progress};
     use std::sync::{Arc, Mutex};
 
-    const IDS: [&str; 2] = ["com.epiccodewizard.clipbridge.dev", "com.epiccodewizard.clipbridge.dev.share"];
+    const IDS: [&str; 2] = ["com.tetherly.dev", "com.tetherly.dev.share"];
 
     fn tokens() -> SessionTokens {
         SessionTokens {

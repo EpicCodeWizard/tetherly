@@ -16,7 +16,8 @@ pub struct InstallRecord {
     pub bundle_id: String,
     /// The app and its extensions.
     pub bundle_ids: Vec<String>,
-    /// Apple ID that signed it.
+    /// Apple ID that signed it, for this run only: never written to the file.
+    #[serde(default, skip_serializing)]
     pub account: String,
     pub team_id: String,
     pub installed_at: DateTime<Utc>,
@@ -48,7 +49,10 @@ pub struct RefreshStatus {
     pub udid: String,
     pub device_name: String,
     pub bundle_id: String,
+    /// The Apple ID that signed it when that happened in this run; empty after a restart.
     pub account: String,
+    /// The team that signed it.
+    pub team_id: String,
     pub installed_at: DateTime<Utc>,
     pub refreshed_at: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
@@ -110,6 +114,7 @@ pub fn status_of(r: &InstallRecord, now: DateTime<Utc>, cfg: &RefreshConfig) -> 
         device_name: r.device_name.clone(),
         bundle_id: r.bundle_id.clone(),
         account: r.account.clone(),
+        team_id: r.team_id.clone(),
         installed_at: r.installed_at,
         refreshed_at: r.refreshed_at,
         expires_at: r.expires_at,
@@ -210,11 +215,14 @@ mod tests {
         upsert(&p, rec("u1", t0())).unwrap();
         upsert(&p, rec("u2", t0())).unwrap();
         let mut again = rec("u1", t0() + Duration::days(3));
-        again.account = "z@z.z".into();
+        again.team_id = "ZZZZZ99999".into();
         upsert(&p, again).unwrap();
         let all = load(&p);
         assert_eq!(all.len(), 2);
-        assert_eq!(all.iter().find(|r| r.udid == "u1").unwrap().account, "z@z.z");
+        assert_eq!(all.iter().find(|r| r.udid == "u1").unwrap().team_id, "ZZZZZ99999");
+        // the Apple ID stays out of the file
+        assert!(!std::fs::read_to_string(&p).unwrap().contains("a@b.c"));
+        assert!(all.iter().all(|r| r.account.is_empty()));
         assert_eq!(statuses(&all, Some("u2"), t0(), &RefreshConfig::default()).len(), 1);
         assert!(remove(&p, "u1", "com.x.app").unwrap());
         assert!(!remove(&p, "u1", "com.x.app").unwrap());

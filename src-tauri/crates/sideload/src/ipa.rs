@@ -209,10 +209,10 @@ mod tests {
     #[test]
     fn reads_the_app_and_extension_ids() {
         let d = temp("read");
-        make_ipa(&d.join("t.ipa"), "com.epiccodewizard.clipbridge.dev", &["com.epiccodewizard.clipbridge.dev.share"]);
+        make_ipa(&d.join("t.ipa"), "com.tetherly.dev", &["com.tetherly.dev.share"]);
         let i = read_info(&d.join("t.ipa")).unwrap();
         assert_eq!(i.app_dir, "Tetherly.app");
-        assert_eq!(i.bundle_ids(), vec!["com.epiccodewizard.clipbridge.dev", "com.epiccodewizard.clipbridge.dev.share"]);
+        assert_eq!(i.bundle_ids(), vec!["com.tetherly.dev", "com.tetherly.dev.share"]);
         assert_eq!(i.app_id_count(), 2);
         assert_eq!(i.version.as_deref(), Some("1.2"));
         std::fs::remove_dir_all(d).unwrap();
@@ -298,6 +298,6 @@ mod tests {
             return;
         };
         let ids: Vec<&str> = text.lines().filter_map(|l| l.trim().trim_start_matches("- ").strip_prefix("bundleID:")).map(str::trim).collect();
-        assert_eq!(ids, vec!["com.epiccodewizard.clipbridge.dev", "com.epiccodewizard.clipbridge.dev.share"]);
+        assert_eq!(ids, vec!["com.tetherly.dev", "com.tetherly.dev.share"]);
     }
 }

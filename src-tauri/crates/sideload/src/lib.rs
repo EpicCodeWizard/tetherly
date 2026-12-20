@@ -42,7 +42,7 @@ pub use outcome::Outcome;
 pub use pipeline::{DeviceRef, InstallReport};
 pub use progress::{Event, Op, Phone, Progress, ProgressFn, StepId, StepStatus};
 pub use records::{InstallRecord, RefreshState, RefreshStatus};
-pub use store::{AccountSummary, SecretStore, SessionTokens};
+pub use store::{AccountSummary, SessionStore, SessionTokens};
 pub use tokio_util::sync::CancellationToken;
 
 use chrono::Utc;
@@ -70,7 +70,8 @@ pub struct InstallOptions {
 #[derive(Clone)]
 pub struct Sideload {
     pub paths: Paths,
-    pub store: Arc<dyn SecretStore>,
+    /// The signed-in Apple IDs, in memory only.
+    pub store: Arc<SessionStore>,
     pub logger: Arc<log::Logger>,
     pub auth: Arc<dyn Authenticator>,
     /// The folder of tetherly.exe: the bundled IPA is in `ios\` below it.
@@ -85,11 +86,13 @@ pub fn system() -> Sideload {
     CTX.get_or_init(|| {
         let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default();
         let dev_dir = if cfg!(debug_assertions) { Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("resources").join("ios")) } else { None };
+        let paths = Paths::system();
+        // what earlier builds kept of the Apple ID goes, before anything else reads that folder
         #[cfg(windows)]
-        let store: Arc<dyn SecretStore> = Arc::new(store::CredentialStore);
+        store::purge_legacy(&paths, &store::delete_credential);
         #[cfg(not(windows))]
-        let store: Arc<dyn SecretStore> = Arc::new(store::MemoryStore::default());
-        Sideload { paths: Paths::system(), store, logger: Arc::new(log::Logger::system()), auth: Arc::new(auth::AppleAuth), exe_dir, dev_dir }
+        store::purge_legacy(&paths, &|_| {});
+        Sideload { paths, store: Arc::new(SessionStore::default()), logger: Arc::new(log::Logger::system()), auth: Arc::new(auth::AppleAuth), exe_dir, dev_dir }
     })
     .clone()
 }
@@ -117,23 +120,21 @@ impl Sideload {
     }
 
     /// Signs in with an Apple ID. `two_factor` is asked for the code (and may answer "send an SMS" or
-    /// "call me" first). The password is used for this call only; the session tokens go to Credential
-    /// Manager keyed by the Apple ID.
+    /// "call me" first). The password is used for this call only; the session tokens stay in memory
+    /// until tetherly.exe exits or the Apple ID signs out. The Apple ID is kept out of the log.
     pub async fn account_sign_in(&self, apple_id: &str, password: &str, two_factor: TwoFactorFn, progress: ProgressFn, cancel: CancellationToken) -> SignInReport {
         let rep = self.reporter(Op::SignIn, progress);
         rep.add_secret(password);
+        rep.add_secret(apple_id.trim());
         let _cfg = self.prepare(&rep);
-        rep.step(StepId::Session, StepStatus::Started, format!("signing in {apple_id}"));
+        rep.step(StepId::Session, StepStatus::Started, "signing in");
         let r = account::run_login(self.auth.clone(), apple_id.trim().to_string(), password.to_string(), two_factor, &rep, &cancel).await;
         let report = match r {
-            Ok(tokens) => match store::save_session(self.store.as_ref(), &self.paths.accounts(), &tokens) {
-                Ok(()) => {
-                    rep.step(StepId::Session, StepStatus::Ok, format!("team {}", tokens.team_id));
-                    let acct = store::list_accounts(self.store.as_ref(), &self.paths.accounts()).into_iter().find(|a| a.apple_id == store::key_of(&tokens.apple_id));
-                    SignInReport { outcome: Outcome::Ok, message: "Signed in".into(), account: acct }
-                }
-                Err(e) => SignInReport { outcome: Outcome::Failed, message: format!("signed in, but the session could not be stored: {e}"), account: None },
-            },
+            Ok(tokens) => {
+                let acct = self.store.save(&tokens);
+                rep.step(StepId::Session, StepStatus::Ok, format!("team {}", tokens.team_id));
+                SignInReport { outcome: Outcome::Ok, message: "Signed in".into(), account: Some(acct) }
+            }
             Err((o, m)) => {
                 rep.step(StepId::Session, StepStatus::Failed, &m);
                 SignInReport { outcome: o, message: m, account: None }
@@ -144,16 +145,17 @@ impl Sideload {
     }
 
     pub fn account_list(&self) -> Vec<AccountSummary> {
-        store::list_accounts(self.store.as_ref(), &self.paths.accounts())
+        self.store.list()
     }
 
-    /// Forgets the stored session. The signing key stays: it is only valid with that Apple ID.
+    /// Forgets the session. The signing key stays: it is only valid with that Apple ID's team.
     pub fn account_sign_out(&self, apple_id: &str, progress: ProgressFn) -> OpReport {
         let rep = self.reporter(Op::SignOut, progress);
-        let r = match store::remove_session(self.store.as_ref(), &self.paths.accounts(), apple_id) {
-            Ok(true) => OpReport { outcome: Outcome::Ok, message: "Signed out".into() },
-            Ok(false) => OpReport { outcome: Outcome::NeedsSignIn, message: "That Apple ID was not signed in".into() },
-            Err(e) => OpReport { outcome: Outcome::Failed, message: e },
+        rep.add_secret(apple_id.trim());
+        let r = if self.store.remove(apple_id) {
+            OpReport { outcome: Outcome::Ok, message: "Signed out".into() }
+        } else {
+            OpReport { outcome: Outcome::NeedsSignIn, message: "That Apple ID was not signed in".into() }
         };
         finish(&rep, r.outcome, &r.message);
         r
@@ -194,7 +196,8 @@ impl Sideload {
         M: FnOnce() -> B + Send + 'static,
     {
         let rep = self.reporter(op, progress);
-        let Some(tokens) = store::load_session(self.store.as_ref(), &req.account).ok().flatten() else {
+        rep.add_secret(req.account.trim());
+        let Some(tokens) = self.store.load(&req.account) else {
             let o = Outcome::NeedsSignIn;
             rep.finished(o, o.text());
             return InstallReport { outcome: o, message: o.text().into(), installed: false, account: req.account, device_udid: req.device.udid, bundle_ids: vec![], app_ids_used: 0, app_ids_created: 0, expires_at: None, failed_step: None };
@@ -241,7 +244,8 @@ impl Sideload {
     }
 
     /// Signs the app again with fresh profiles and installs it over the old one (the app's data
-    /// stays). Run it from day 5 on, see [`refresh_due`]. `account` None: the one that installed it.
+    /// stays). Run it from day 5 on, see [`refresh_due`]. `account` None: the Apple ID signed in for
+    /// the team that installed it (the record does not keep the Apple ID across restarts).
     pub async fn refresh_app(&self, account: Option<&str>, udid: &str, progress: ProgressFn, cancel: CancellationToken) -> InstallReport {
         let rec = records::load(&self.paths.installs()).into_iter().find(|r| r.udid == udid);
         let Some(rec) = rec else {
@@ -249,7 +253,10 @@ impl Sideload {
             let o = Outcome::NotInstalled;
             return self.failed_report(account.unwrap_or(""), udid, o, o.text().into(), &rep);
         };
-        let acct = account.map(str::to_string).unwrap_or(rec.account.clone());
+        let acct = match account {
+            Some(a) => a.to_string(),
+            None => self.store.for_team(&rec.team_id).map(|t| t.apple_id).unwrap_or(rec.account),
+        };
         self.push(Op::Refresh, &acct, udid, None, InstallOptions::default(), true, progress, cancel).await
     }
 
@@ -365,7 +372,6 @@ mod tests {
     use super::pipeline::mock::Mock;
     use super::*;
     use crate::progress::{collect, CodeMethod};
-    use store::MemoryStore;
 
     fn ctx(name: &str, auth: MockAuth) -> (Sideload, PathBuf) {
         let dir = std::env::temp_dir().join(format!("sideload-lib-{name}-{}", std::process::id()));
@@ -373,7 +379,7 @@ mod tests {
         let paths = Paths::under(&dir);
         // no network in tests: an empty server list with local on would still try; the mock auth never asks
         (
-            Sideload { paths, store: Arc::new(MemoryStore::default()), logger: Arc::new(log::Logger::at(dir.join("sideload.log"), 1 << 20)), auth: Arc::new(auth), exe_dir: dir.clone(), dev_dir: None },
+            Sideload { paths, store: Arc::new(SessionStore::default()), logger: Arc::new(log::Logger::at(dir.join("sideload.log"), 1 << 20)), auth: Arc::new(auth), exe_dir: dir.clone(), dev_dir: None },
             dir,
         )
     }
@@ -408,6 +414,7 @@ mod tests {
         assert_eq!(ev.iter().filter(|p| matches!(p.event, Event::TwoFactor { .. })).count(), 2);
         let all = serde_json::to_string(&*ev).unwrap() + &std::fs::read_to_string(dir.join("sideload.log")).unwrap();
         assert!(!all.contains("hunter2-password") && !all.contains("123456"), "secret leaked");
+        assert!(!all.to_lowercase().contains("sam@example.com"), "the Apple ID reached the log or the events");
         assert!(matches!(ev.last().unwrap().event, Event::Finished { outcome: Outcome::Ok, .. }));
         drop(ev);
         let _ = std::fs::remove_dir_all(dir);
@@ -477,7 +484,7 @@ mod tests {
         let (s, dir) = ctx("flow", mock_auth(vec![]));
         s.account_sign_in("a@b.c", "pw-secret-1", answers(vec![]), progress::silent(), CancellationToken::new()).await;
         let req = PushRequest { account: "a@b.c".into(), device: DeviceRef { udid: "u1".into(), device_id: 1, name: "iPhone".into() }, ipa: PathBuf::from("x.ipa"), bundle_id_mode: BundleIdMode::Plain, refresh: false };
-        let ids = ["com.epiccodewizard.clipbridge.dev", "com.epiccodewizard.clipbridge.dev.share"];
+        let ids = ["com.tetherly.dev", "com.tetherly.dev.share"];
         let r = s.push_with(Op::Install, req, move || Mock::new(&ids), progress::silent(), CancellationToken::new()).await;
         assert_eq!(r.outcome, Outcome::Ok, "{r:?}");
         // the mock's profiles run out on 2026-11-20: read the records the day after the install
@@ -491,6 +498,33 @@ mod tests {
         assert!(s.refresh_status(Some("other")).is_empty());
         let log = std::fs::read_to_string(dir.join("sideload.log")).unwrap();
         assert!(log.contains("[install] cert: started") && log.contains("finished: ok"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Every file the calls write: none of them holds the Apple ID, the tokens or the password.
+    #[tokio::test]
+    async fn nothing_on_disk_holds_the_apple_id_or_its_session() {
+        let (s, dir) = ctx("disk", mock_auth(vec![]));
+        s.account_sign_in("Sam@Example.com", "pw-secret-1", answers(vec![]), progress::silent(), CancellationToken::new()).await;
+        let req = PushRequest { account: "sam@example.com".into(), device: DeviceRef { udid: "u1".into(), device_id: 1, name: "iPhone".into() }, ipa: PathBuf::from("x.ipa"), bundle_id_mode: BundleIdMode::Plain, refresh: false };
+        let ids = ["com.tetherly.dev", "com.tetherly.dev.share"];
+        assert_eq!(s.push_with(Op::Install, req, move || Mock::new(&ids), progress::silent(), CancellationToken::new()).await.outcome, Outcome::Ok);
+        let mut files = vec![dir.clone()];
+        let mut seen = 0;
+        while let Some(p) = files.pop() {
+            if p.is_dir() {
+                files.extend(std::fs::read_dir(&p).unwrap().map(|e| e.unwrap().path()));
+                continue;
+            }
+            seen += 1;
+            let text = String::from_utf8_lossy(&std::fs::read(&p).unwrap()).to_lowercase();
+            for leak in ["sam@example.com", "pw-secret-1", "token-1", "adsid-1"] {
+                assert!(!text.contains(leak), "{leak} is in {}", p.display());
+            }
+        }
+        assert!(seen >= 2, "the log and installs.json were written");
+        // a refresh with no Apple ID named finds the session of the record's team
+        assert!(s.store.for_team("ABCDE12345").unwrap().apple_id.eq_ignore_ascii_case("sam@example.com"));
         let _ = std::fs::remove_dir_all(dir);
     }
 

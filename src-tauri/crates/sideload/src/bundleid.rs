@@ -65,7 +65,7 @@ pub fn rewrite_url_schemes(info_plist: &Path, old: &str, new: &str) -> Result<us
 mod tests {
     use super::*;
 
-    const PLAIN: &str = "com.epiccodewizard.clipbridge.dev";
+    const PLAIN: &str = "com.tetherly.dev";
 
     fn ids(list: &[&str]) -> HashSet<String> {
         list.iter().map(|s| s.to_string()).collect()
