@@ -50,6 +50,7 @@ function useWaveform(want: boolean, nudge: number, canvas: RefObject<HTMLCanvasE
     let ctx: AudioContext | null = null;
     let raf = 0;
     let gone = false;
+    let onVis: (() => void) | null = null;
     const wake = () => void ctx?.resume().then(() => !gone && setNeedClick(false));
     (async () => {
       setPhase("looking");
@@ -83,8 +84,15 @@ function useWaveform(want: boolean, nudge: number, canvas: RefObject<HTMLCanvasE
       const wave = cssColor("--green", "#34c759");
       const mid = cssColor("--line", "rgba(0,0,0,0.08)");
       let heard = false;
-      const draw = () => {
+      let last = -Infinity;
+      let lastSilent = false;
+      let lastW = 0;
+      let lastH = 0;
+      const draw = (now: number) => {
         raf = requestAnimationFrame(draw);
+        // cap at ~60 fps on high refresh displays
+        if (now - last < 16) return;
+        last = now;
         an.getFloatTimeDomainData(buf);
         let peak = 0;
         let sum = 0;
@@ -100,6 +108,7 @@ function useWaveform(want: boolean, nudge: number, canvas: RefObject<HTMLCanvasE
         }
         const c = canvas.current;
         const g = c?.getContext("2d");
+        const silent = peak === 0;
         if (c && g) {
           const dpr = window.devicePixelRatio || 1;
           const w = Math.round(c.clientWidth * dpr);
@@ -108,35 +117,65 @@ function useWaveform(want: boolean, nudge: number, canvas: RefObject<HTMLCanvasE
             c.width = w;
             c.height = h;
           }
-          g.clearRect(0, 0, w, h);
-          g.strokeStyle = mid;
-          g.lineWidth = dpr;
-          g.beginPath();
-          g.moveTo(0, h / 2);
-          g.lineTo(w, h / 2);
-          g.stroke();
-          g.strokeStyle = wave;
-          g.lineWidth = 1.6 * dpr;
-          g.lineJoin = "round";
-          g.beginPath();
-          for (let i = 0; i < buf.length; i++) {
-            const x = (i / (buf.length - 1)) * w;
-            const y = h / 2 - buf[i] * (h / 2) * 0.92;
-            if (i === 0) g.moveTo(x, y);
-            else g.lineTo(x, y);
+          // two silent buffers in a row draw the same flat line
+          if (!(silent && lastSilent && w === lastW && h === lastH)) {
+            lastW = w;
+            lastH = h;
+            g.clearRect(0, 0, w, h);
+            g.strokeStyle = mid;
+            g.lineWidth = dpr;
+            g.beginPath();
+            g.moveTo(0, h / 2);
+            g.lineTo(w, h / 2);
+            g.stroke();
+            g.strokeStyle = wave;
+            g.lineWidth = 1.6 * dpr;
+            g.lineJoin = "round";
+            g.beginPath();
+            // one min/max pair per device pixel column instead of every sample
+            const n = buf.length;
+            const cols = Math.max(1, Math.min(w, n));
+            const scale = (h / 2) * 0.92;
+            for (let x = 0; x < cols; x++) {
+              const lo = Math.floor((x * n) / cols);
+              const hi = Math.max(lo + 1, Math.floor(((x + 1) * n) / cols));
+              let min = buf[lo];
+              let max = buf[lo];
+              for (let i = lo + 1; i < hi; i++) {
+                const v = buf[i];
+                if (v < min) min = v;
+                else if (v > max) max = v;
+              }
+              const px = cols > 1 ? (x / (cols - 1)) * w : 0;
+              if (x === 0) g.moveTo(px, h / 2 - max * scale);
+              else g.lineTo(px, h / 2 - max * scale);
+              if (min !== max) g.lineTo(px, h / 2 - min * scale);
+            }
+            g.stroke();
           }
-          g.stroke();
         }
         const m = meter.current;
-        if (m) {
+        if (m && !(silent && lastSilent)) {
           const rms = Math.sqrt(sum / buf.length);
           // -60 dBFS to 0 across the bar
           const db = rms > 0 ? 20 * Math.log10(rms) : -100;
           m.style.transform = `scaleX(${Math.max(0, Math.min(1, (db + 60) / 60))})`;
           m.dataset.clip = peak >= 0.99 ? "1" : "0";
         }
+        lastSilent = silent;
       };
-      draw();
+      if (gone) return;
+      // nothing to draw while the window is hidden
+      onVis = () => {
+        cancelAnimationFrame(raf);
+        raf = 0;
+        if (!document.hidden) {
+          lastSilent = false;
+          raf = requestAnimationFrame(draw);
+        }
+      };
+      document.addEventListener("visibilitychange", onVis);
+      onVis();
     })().catch((e) => {
       if (gone) return;
       setPhase("error");
@@ -146,6 +185,7 @@ function useWaveform(want: boolean, nudge: number, canvas: RefObject<HTMLCanvasE
       gone = true;
       window.removeEventListener("pointerdown", wake);
       setNeedClick(false);
+      if (onVis) document.removeEventListener("visibilitychange", onVis);
       cancelAnimationFrame(raf);
       void ctx?.close().catch(() => {});
       // the phone may stop once nothing records

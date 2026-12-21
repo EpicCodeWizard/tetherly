@@ -13,7 +13,16 @@ use std::path::{Path, PathBuf};
 /// Mac-based anisette v3 servers, tried in order. These are community servers: any of them may
 /// change or vanish, which is why this list is a setting. Self-hosting
 /// (`anisette-v3-server`) is the safest choice; shared servers have been linked to locked Apple IDs.
+/// mac-ani.jkcoxson.com is last: it has answered 502 at times (xtool #525) and its client info
+/// needs the `<macOS;` rewrite in `anisette.rs`.
 pub const DEFAULT_SERVERS: &[&str] = &[
+    "https://ani.sidestore.io",
+    "https://ani.iloader.app",
+    "https://mac-ani.jkcoxson.com",
+];
+
+/// The default order before v0.4, saved into every sideload.json written by then.
+const OLD_DEFAULT_SERVERS: &[&str] = &[
     "https://mac-ani.jkcoxson.com",
     "https://ani.sidestore.io",
     "https://ani.iloader.app",
@@ -101,6 +110,10 @@ impl SideloadConfig {
         for s in &mut self.anisette.servers {
             *s = s.trim().trim_end_matches('/').to_string();
         }
+        // a file written with the old default order (jkcoxson first) moves to the current one
+        if self.anisette.servers.iter().map(String::as_str).eq(OLD_DEFAULT_SERVERS.iter().copied()) {
+            self.anisette.servers = AnisetteConfig::default().servers;
+        }
         if self.anisette.servers.is_empty() && !self.anisette.local {
             self.anisette.servers = AnisetteConfig::default().servers;
         }
@@ -144,7 +157,8 @@ impl SideloadConfig {
 pub struct Paths {
     /// `%APPDATA%\Tetherly\sideload.json`
     pub config: PathBuf,
-    /// `%LOCALAPPDATA%\Tetherly\sideload`: the signing key, anisette state, install records.
+    /// `%LOCALAPPDATA%\Tetherly\sideload`: the signing key, the Apple ID sign-in, anisette state,
+    /// install records.
     pub data: PathBuf,
 }
 
@@ -161,6 +175,11 @@ impl Paths {
 
     pub fn installs(&self) -> PathBuf {
         self.data.join("installs.json")
+    }
+
+    /// The saved Apple ID sign-in, DPAPI encrypted (`store.rs`).
+    pub fn account(&self) -> PathBuf {
+        self.data.join("account.dpapi")
     }
 
     /// Anisette state of one server (each server provisions its own device identity).
@@ -207,6 +226,11 @@ mod tests {
 
     #[test]
     fn blank_overrides_mean_not_set_and_an_empty_list_means_defaults() {
+        let c = SideloadConfig::parse(
+            r#"{"anisette":{"servers":["https://mac-ani.jkcoxson.com","https://ani.sidestore.io","https://ani.iloader.app/"]}}"#,
+        )
+        .unwrap();
+        assert_eq!(c.anisette.servers, AnisetteConfig::default().servers);
         let c = SideloadConfig::parse(r#"{"anisette":{"servers":["", "  "],"client_info":"  ","xcode_version":""}}"#).unwrap();
         assert_eq!(c.anisette.servers, AnisetteConfig::default().servers);
         assert!(c.anisette.client_info.is_none() && c.anisette.xcode_version.is_none());

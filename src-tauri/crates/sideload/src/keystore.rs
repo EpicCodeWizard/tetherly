@@ -14,10 +14,20 @@ pub trait Protect: Send + Sync {
     fn unprotect(&self, data: &[u8]) -> Result<Vec<u8>, String>;
 }
 
-const ENTROPY: &[u8] = b"Tetherly sideload signing key";
+/// DPAPI in the current user's scope, with a purpose string as the extra entropy so a blob made
+/// for one file cannot be decrypted as another.
+#[cfg(windows)]
+pub struct Dpapi {
+    entropy: &'static [u8],
+}
 
 #[cfg(windows)]
-pub struct Dpapi;
+impl Dpapi {
+    /// The signing key (`keys\<team>\key.dpapi`).
+    pub const SIGNING_KEY: Dpapi = Dpapi { entropy: b"Tetherly sideload signing key" };
+    /// The saved Apple ID session (`account.dpapi`).
+    pub const SESSION: Dpapi = Dpapi { entropy: b"Tetherly sideload Apple ID session" };
+}
 
 #[cfg(windows)]
 impl Protect for Dpapi {
@@ -25,7 +35,7 @@ impl Protect for Dpapi {
         use windows::Win32::Foundation::{LocalFree, HLOCAL};
         use windows::Win32::Security::Cryptography::{CryptProtectData, CRYPT_INTEGER_BLOB};
         let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
-        let entropy = CRYPT_INTEGER_BLOB { cbData: ENTROPY.len() as u32, pbData: ENTROPY.as_ptr() as *mut u8 };
+        let entropy = CRYPT_INTEGER_BLOB { cbData: self.entropy.len() as u32, pbData: self.entropy.as_ptr() as *mut u8 };
         let mut out = CRYPT_INTEGER_BLOB::default();
         // SAFETY: both blobs point at live buffers for the call; on success `out` is a LocalAlloc'd
         // buffer that is copied and freed below. Flags 0: current user scope.
@@ -41,7 +51,7 @@ impl Protect for Dpapi {
         use windows::Win32::Foundation::{LocalFree, HLOCAL};
         use windows::Win32::Security::Cryptography::{CryptUnprotectData, CRYPT_INTEGER_BLOB};
         let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
-        let entropy = CRYPT_INTEGER_BLOB { cbData: ENTROPY.len() as u32, pbData: ENTROPY.as_ptr() as *mut u8 };
+        let entropy = CRYPT_INTEGER_BLOB { cbData: self.entropy.len() as u32, pbData: self.entropy.as_ptr() as *mut u8 };
         let mut out = CRYPT_INTEGER_BLOB::default();
         // SAFETY: as in `protect`.
         unsafe {
@@ -66,7 +76,7 @@ impl DpapiKeyStore {
 
     #[cfg(windows)]
     pub fn system(data_dir: &Path) -> DpapiKeyStore {
-        DpapiKeyStore::new(data_dir, Box::new(Dpapi))
+        DpapiKeyStore::new(data_dir, Box::new(Dpapi::SIGNING_KEY))
     }
 
     fn files(&self, team: &str) -> (PathBuf, PathBuf) {
@@ -105,12 +115,13 @@ impl KeyStore for DpapiKeyStore {
     }
 }
 
+/// Stand-ins for DPAPI so the file handling is tested anywhere.
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub(crate) mod test_crypto {
+    use super::Protect;
 
-    /// A reversible stand-in so the file handling is tested anywhere.
-    struct Xor;
+    /// Reversible, and the clear text is not in its output.
+    pub struct Xor;
     impl Protect for Xor {
         fn protect(&self, d: &[u8]) -> Result<Vec<u8>, String> {
             Ok(d.iter().map(|b| b ^ 0x5a).collect())
@@ -119,6 +130,35 @@ mod tests {
             self.protect(d)
         }
     }
+
+    /// Writes the clear bytes, so a test can read exactly what would be encrypted.
+    pub struct Clear;
+    impl Protect for Clear {
+        fn protect(&self, d: &[u8]) -> Result<Vec<u8>, String> {
+            Ok(d.to_vec())
+        }
+        fn unprotect(&self, d: &[u8]) -> Result<Vec<u8>, String> {
+            Ok(d.to_vec())
+        }
+    }
+
+    /// Like DPAPI under another Windows user: nothing decrypts.
+    pub struct Broken;
+    impl Protect for Broken {
+        fn protect(&self, d: &[u8]) -> Result<Vec<u8>, String> {
+            Ok(d.to_vec())
+        }
+        fn unprotect(&self, _d: &[u8]) -> Result<Vec<u8>, String> {
+            Err("DPAPI decrypt failed".into())
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use super::test_crypto::Xor;
 
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("sideload-keystore-{name}-{}", std::process::id()));

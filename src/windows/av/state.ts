@@ -300,7 +300,12 @@ export function usePhoneSettings(feature: AvFeature, dev: boolean, ask: (title: 
     [feature, dev, ask],
   );
 
-  const refresh = useCallback(() => void call({ op: "get" }), [call]);
+  // when the last full read finished, so focusing the window again right after skips one
+  const refreshedAt = useRef(-Infinity);
+  const refresh = useCallback(() => {
+    const done = () => void (refreshedAt.current = performance.now());
+    void call({ op: "get" }).then(done, done);
+  }, [call]);
 
   // One step of a slider while dragging (flashlight, zoom): no busy state, and a light answer (rows
   // only) that keeps the rest of what the window shows
@@ -374,7 +379,9 @@ export function usePhoneSettings(feature: AvFeature, dev: boolean, ask: (title: 
 
   useEffect(() => {
     refresh();
-    const onFocus = () => refresh();
+    const onFocus = () => {
+      if (performance.now() - refreshedAt.current >= 5000) refresh();
+    };
     window.addEventListener("focus", onFocus);
     // the gates come on any feature's change: the phone is asked again only when this feature's
     // gate opened or moved to another transport

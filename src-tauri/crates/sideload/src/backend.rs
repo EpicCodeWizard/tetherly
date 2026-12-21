@@ -141,6 +141,7 @@ impl Backend for RealBackend {
             if let Ok(v) = lc.get_value(Some("DeviceName"), None).await {
                 if let Some(n) = v.as_string() {
                     name = n.to_string();
+                    crate::devices::heard_name(&d.udid, n);
                 }
             }
             if let Ok(v) = lc.get_value(Some("ProductVersion"), None).await {

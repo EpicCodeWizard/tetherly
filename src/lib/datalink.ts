@@ -228,6 +228,11 @@ export function useLiveProbe(): LiveProbe {
   return useSyncExternalStore(subscribe, () => store.live);
 }
 
+/** A value read from the live probe; the caller renders only when it changes (`Object.is`). */
+export function useLiveProbeSelect<T>(pick: (l: LiveProbe) => T): T {
+  return useSyncExternalStore(subscribe, () => pick(store.live));
+}
+
 /** Each of the link's events, in order, as its batch is applied. */
 export function onDataLinkEvent(f: (e: DataLinkEvent) => void): () => void {
   start();

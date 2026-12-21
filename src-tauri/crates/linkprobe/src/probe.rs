@@ -118,6 +118,26 @@ pub async fn phone_state(c: &usb::usbmux::aio::UsbmuxClient, device_id: i64) -> 
     tokio::time::timeout(Duration::from_secs(4), work).await.ok().flatten().unwrap_or(CableState::Unknown)
 }
 
+/// The phone's `DeviceName` (the user-assigned name) and `UniqueDeviceID`, from lockdownd's
+/// unpaired answers like [`phone_state`]: no pair record, no session. One short connection, for
+/// naming the phone before the cable is otherwise used. `None` when it did not answer.
+pub async fn phone_name(c: &usb::usbmux::aio::UsbmuxClient, device_id: i64) -> Option<(Option<String>, String)> {
+    use usb::plist::Writer;
+    let Ok((0, Some(mut s))) = c.connect(device_id, usb::lockdown::PORT).await else { return None };
+    let work = async {
+        let get = |key: &str| Writer::default().kv("Label", "Tetherly").kv("Key", key).kv("Request", "GetValue").finish();
+        let name = value_text(&lockdown_request(&mut s, &get("DeviceName")).await?)?;
+        let udid = lockdown_request(&mut s, &get("UniqueDeviceID")).await.as_ref().and_then(value_text);
+        Some((udid, name))
+    };
+    tokio::time::timeout(Duration::from_secs(4), work).await.ok().flatten()
+}
+
+/// A `GetValue` reply's string `Value`, trimmed; `None` when empty or not a string.
+fn value_text(reply: &usb::plist::Node) -> Option<String> {
+    reply.get_string("Value").map(str::trim).filter(|v| !v.is_empty()).map(str::to_string)
+}
+
 pub async fn connect_typed(t: &Transport) -> Result<tokio::net::TcpStream, ConnectError> {
     match t {
         Transport::Tcp { addr } => {
@@ -1260,5 +1280,24 @@ fn build_report(
         log: log.lock().unwrap().clone(),
         started_ms: started,
         finished_ms: unix_ms(),
+    }
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::value_text;
+
+    fn reply(value: &str) -> usb::plist::Node {
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Key</key><string>DeviceName</string><key>Request</key><string>GetValue</string><key>Value</key>{value}</dict></plist>"#
+        );
+        usb::plist::parse(xml.as_bytes()).expect("plist")
+    }
+
+    #[test]
+    fn a_get_value_reply_gives_its_string() {
+        assert_eq!(value_text(&reply("<string> iPhone-sim </string>")).as_deref(), Some("iPhone-sim"));
+        assert_eq!(value_text(&reply("<string></string>")), None);
+        assert_eq!(value_text(&reply("<true/>")), None);
     }
 }

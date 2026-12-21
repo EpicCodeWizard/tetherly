@@ -15,6 +15,8 @@ export default defineConfig({
     watch: { ignored: ["**/src-tauri/**"] },
   },
   envPrefix: ["VITE_", "TAURI_ENV_"],
+  // imported JSON (en.json) parses as one JSON.parse string, faster than an object literal
+  json: { stringify: true },
   build: {
     target: "chrome120",
     sourcemap: debug,

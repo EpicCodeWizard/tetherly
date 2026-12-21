@@ -70,7 +70,7 @@ pub struct InstallOptions {
 #[derive(Clone)]
 pub struct Sideload {
     pub paths: Paths,
-    /// The signed-in Apple IDs, in memory only.
+    /// The signed-in Apple IDs, saved DPAPI encrypted (`store.rs`).
     pub store: Arc<SessionStore>,
     pub logger: Arc<log::Logger>,
     pub auth: Arc<dyn Authenticator>,
@@ -87,12 +87,16 @@ pub fn system() -> Sideload {
         let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())).unwrap_or_default();
         let dev_dir = if cfg!(debug_assertions) { Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("resources").join("ios")) } else { None };
         let paths = Paths::system();
-        // what earlier builds kept of the Apple ID goes, before anything else reads that folder
+        // the plaintext copies earlier builds kept of the Apple ID go, before anything else reads that folder
         #[cfg(windows)]
         store::purge_legacy(&paths, &store::delete_credential);
         #[cfg(not(windows))]
         store::purge_legacy(&paths, &|_| {});
-        Sideload { paths, store: Arc::new(SessionStore::default()), logger: Arc::new(log::Logger::system()), auth: Arc::new(auth::AppleAuth), exe_dir, dev_dir }
+        #[cfg(windows)]
+        let store = SessionStore::system(&paths);
+        #[cfg(not(windows))]
+        let store = SessionStore::default();
+        Sideload { paths, store: Arc::new(store), logger: Arc::new(log::Logger::system()), auth: Arc::new(auth::AppleAuth), exe_dir, dev_dir }
     })
     .clone()
 }
@@ -120,8 +124,9 @@ impl Sideload {
     }
 
     /// Signs in with an Apple ID. `two_factor` is asked for the code (and may answer "send an SMS" or
-    /// "call me" first). The password is used for this call only; the session tokens stay in memory
-    /// until tetherly.exe exits or the Apple ID signs out. The Apple ID is kept out of the log.
+    /// "call me" first). The password and the codes are used for this call only; the Apple ID and
+    /// Apple's session are saved on this PC, DPAPI encrypted, until the Apple ID signs out or Apple
+    /// ends the session. The Apple ID is kept out of the log.
     pub async fn account_sign_in(&self, apple_id: &str, password: &str, two_factor: TwoFactorFn, progress: ProgressFn, cancel: CancellationToken) -> SignInReport {
         let rep = self.reporter(Op::SignIn, progress);
         rep.add_secret(password);
@@ -132,6 +137,9 @@ impl Sideload {
         let report = match r {
             Ok(tokens) => {
                 let acct = self.store.save(&tokens);
+                if let Some(e) = self.store.take_disk_error() {
+                    rep.log(e);
+                }
                 rep.step(StepId::Session, StepStatus::Ok, format!("team {}", tokens.team_id));
                 SignInReport { outcome: Outcome::Ok, message: "Signed in".into(), account: Some(acct) }
             }
@@ -148,11 +156,16 @@ impl Sideload {
         self.store.list()
     }
 
-    /// Forgets the session. The signing key stays: it is only valid with that Apple ID's team.
+    /// Deletes what is saved of the Apple ID: the email and the session. The signing key stays: it
+    /// is only valid with that Apple ID's team.
     pub fn account_sign_out(&self, apple_id: &str, progress: ProgressFn) -> OpReport {
         let rep = self.reporter(Op::SignOut, progress);
         rep.add_secret(apple_id.trim());
-        let r = if self.store.remove(apple_id) {
+        let removed = self.store.remove(apple_id);
+        if let Some(e) = self.store.take_disk_error() {
+            rep.log(e);
+        }
+        let r = if removed {
             OpReport { outcome: Outcome::Ok, message: "Signed out".into() }
         } else {
             OpReport { outcome: Outcome::NeedsSignIn, message: "That Apple ID was not signed in".into() }
@@ -190,34 +203,102 @@ impl Sideload {
     }
 
     /// The steps of the push with any backend (the real one, or a mock in the tests).
+    ///
+    /// The saved session is used as it is, after a renewal of the Xcode token when its expiry has
+    /// passed. When Apple refuses it, the token is renewed once from the saved GrandSlam session and
+    /// the push runs once more; when that is refused too, the session is deleted (the email stays
+    /// for the sign-in form) and the answer is `NeedsSignIn`. At most one renewal per call.
     pub async fn push_with<B, M>(&self, op: Op, req: PushRequest, make: M, progress: ProgressFn, cancel: CancellationToken) -> InstallReport
     where
         B: Backend,
-        M: FnOnce() -> B + Send + 'static,
+        M: Fn() -> B + Send + Sync + 'static,
     {
         let rep = self.reporter(op, progress);
         rep.add_secret(req.account.trim());
-        let Some(tokens) = self.store.load(&req.account) else {
+        let fail = |o: Outcome, m: String| InstallReport { outcome: o, message: m, installed: false, account: req.account.clone(), device_udid: req.device.udid.clone(), bundle_ids: vec![], app_ids_used: 0, app_ids_created: 0, expires_at: None, failed_step: None };
+        let Some(mut tokens) = self.store.load(&req.account) else {
             let o = Outcome::NeedsSignIn;
             rep.finished(o, o.text());
-            return InstallReport { outcome: o, message: o.text().into(), installed: false, account: req.account, device_udid: req.device.udid, bundle_ids: vec![], app_ids_used: 0, app_ids_created: 0, expires_at: None, failed_step: None };
+            return fail(o, o.text().into());
         };
+        let make = Arc::new(make);
+        let mut renewed = false;
+        if tokens.xcode_expired(Utc::now().timestamp_millis()) {
+            rep.log("the saved Xcode token has run out; renewing it");
+            renewed = true;
+            match self.renew(&tokens, &rep).await {
+                Ok(t) => tokens = t,
+                Err((o, m)) => {
+                    finish(&rep, o, &m);
+                    return fail(o, m);
+                }
+            }
+        }
+        let mut report = self.run_push(&req, &tokens, make.clone(), &rep, &cancel).await;
+        if report.outcome == Outcome::NeedsSignIn && !renewed && !cancel.is_cancelled() {
+            rep.log("Apple refused the saved session; renewing it once");
+            match self.renew(&tokens, &rep).await {
+                Ok(t) => report = self.run_push(&req, &t, make, &rep, &cancel).await,
+                Err((o, m)) => report = fail(o, m),
+            }
+        }
+        if report.outcome == Outcome::NeedsSignIn {
+            self.forget_session(&req.account, &rep);
+        }
+        finish(&rep, report.outcome, &report.message);
+        report
+    }
+
+    async fn run_push<B, M>(&self, req: &PushRequest, tokens: &SessionTokens, make: Arc<M>, rep: &Reporter, cancel: &CancellationToken) -> InstallReport
+    where
+        B: Backend,
+        M: Fn() -> B + Send + Sync + 'static,
+    {
         let records = self.paths.installs();
-        let (rep2, req2) = (rep.clone(), req.clone());
+        let (rep2, req2, tokens, cancel) = (rep.clone(), req.clone(), tokens.clone(), cancel.clone());
         let r = run::isolated(move || async move {
             let mut b = make();
             pipeline::run_push(&mut b, &req2, &tokens, &rep2, &cancel, &records, Utc::now()).await
         })
         .await;
-        let report = match r {
+        match r {
             Ok(r) => r,
             Err(e) => {
                 let o = outcome::classify(&e);
-                InstallReport { outcome: o, message: outcome::describe(o, &e), installed: false, account: req.account, device_udid: req.device.udid, bundle_ids: vec![], app_ids_used: 0, app_ids_created: 0, expires_at: None, failed_step: None }
+                InstallReport { outcome: o, message: outcome::describe(o, &e), installed: false, account: req.account.clone(), device_udid: req.device.udid.clone(), bundle_ids: vec![], app_ids_used: 0, app_ids_created: 0, expires_at: None, failed_step: None }
             }
-        };
-        finish(&rep, report.outcome, &report.message);
-        report
+        }
+    }
+
+    /// A new Xcode token from the saved session, saved in place of the old one. A refusal is
+    /// `NeedsSignIn` (the caller deletes the session); anything else keeps the session.
+    async fn renew(&self, tokens: &SessionTokens, rep: &Reporter) -> Result<SessionTokens, (Outcome, String)> {
+        let (auth, t) = (self.auth.clone(), tokens.clone());
+        match run::blocking(move || auth.renew(&t)).await {
+            Ok(t) => {
+                self.store.update_session(&t);
+                if let Some(e) = self.store.take_disk_error() {
+                    rep.log(e);
+                }
+                rep.log("renewed the Xcode token from the saved session");
+                Ok(t)
+            }
+            Err(e) => {
+                let o = outcome::classify(&e);
+                rep.log(format!("renewing the saved session failed: {e}"));
+                Err((o, outcome::describe(o, &e)))
+            }
+        }
+    }
+
+    /// Apple no longer accepts the saved session: delete it, keep the email.
+    fn forget_session(&self, account: &str, rep: &Reporter) {
+        if self.store.drop_session(account) {
+            rep.log("deleted the saved session Apple refused; the next install asks for the password");
+        }
+        if let Some(e) = self.store.take_disk_error() {
+            rep.log(e);
+        }
     }
 
     async fn resolve_device(&self, udid: &str) -> Result<DeviceRef, (Outcome, String)> {
@@ -244,8 +325,8 @@ impl Sideload {
     }
 
     /// Signs the app again with fresh profiles and installs it over the old one (the app's data
-    /// stays). Run it from day 5 on, see [`refresh_due`]. `account` None: the Apple ID signed in for
-    /// the team that installed it (the record does not keep the Apple ID across restarts).
+    /// stays). Run it from day 5 on, see [`refresh_due`]. `account` None: the Apple ID saved for the
+    /// team that installed it (the record does not keep the Apple ID).
     pub async fn refresh_app(&self, account: Option<&str>, udid: &str, progress: ProgressFn, cancel: CancellationToken) -> InstallReport {
         let rec = records::load(&self.paths.installs()).into_iter().find(|r| r.udid == udid);
         let Some(rec) = rec else {
@@ -255,7 +336,7 @@ impl Sideload {
         };
         let acct = match account {
             Some(a) => a.to_string(),
-            None => self.store.for_team(&rec.team_id).map(|t| t.apple_id).unwrap_or(rec.account),
+            None => self.store.for_team(&rec.team_id).unwrap_or(rec.account),
         };
         self.push(Op::Refresh, &acct, udid, None, InstallOptions::default(), true, progress, cancel).await
     }
@@ -277,7 +358,7 @@ impl Sideload {
         };
         let req = PushRequest { account: account.into(), device, ipa: ipa_path, bundle_id_mode: options.bundle_id_mode.unwrap_or(cfg.bundle_id_mode), refresh };
         let paths = self.paths.clone();
-        self.push_with(op, req, move || backend::RealBackend::new(paths), progress, cancel).await
+        self.push_with(op, req, move || backend::RealBackend::new(paths.clone()), progress, cancel).await
     }
 
     /// Install records with their expiry, for one phone or all. No network, no phone.
@@ -371,21 +452,34 @@ mod tests {
     use super::account::mock::MockAuth;
     use super::pipeline::mock::Mock;
     use super::*;
+    use crate::keystore::test_crypto::{Clear, Xor};
     use crate::progress::{collect, CodeMethod};
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     fn ctx(name: &str, auth: MockAuth) -> (Sideload, PathBuf) {
         let dir = std::env::temp_dir().join(format!("sideload-lib-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let paths = Paths::under(&dir);
-        // no network in tests: an empty server list with local on would still try; the mock auth never asks
-        (
-            Sideload { paths, store: Arc::new(SessionStore::default()), logger: Arc::new(log::Logger::at(dir.join("sideload.log"), 1 << 20)), auth: Arc::new(auth), exe_dir: dir.clone(), dev_dir: None },
-            dir,
-        )
+        (at(&dir, Arc::new(auth), Box::new(Xor)), dir)
     }
 
+    /// A context on `dir` whose store saves to `account.dpapi` with `crypto` in place of DPAPI.
+    /// Building it again on the same folder is a restart of tetherly.exe.
+    fn at(dir: &std::path::Path, auth: Arc<MockAuth>, crypto: Box<dyn crate::keystore::Protect>) -> Sideload {
+        let paths = Paths::under(dir);
+        let store = SessionStore::persistent(paths.account(), crypto);
+        // no network in tests: the mock auth never asks Apple
+        Sideload { paths, store: Arc::new(store), logger: Arc::new(log::Logger::at(dir.join("sideload.log"), 1 << 20)), auth, exe_dir: dir.to_path_buf(), dev_dir: None }
+    }
+
+    fn install_req(account: &str) -> PushRequest {
+        PushRequest { account: account.into(), device: DeviceRef { udid: "u1".into(), device_id: 1, name: "iPhone".into() }, ipa: PathBuf::from("x.ipa"), bundle_id_mode: BundleIdMode::Plain, refresh: false }
+    }
+
+    const IDS: [&str; 2] = ["com.tetherly.dev", "com.tetherly.dev.share"];
+    const EXPIRED: &str = "Developer API error 1100: Your session has expired. Please log in.";
+
     fn mock_auth(prompts: Vec<CodeRequest>) -> MockAuth {
-        MockAuth { prompts, good_code: "123456", fail_with: None, saw_answers: Default::default() }
+        MockAuth::new(prompts)
     }
 
     fn device_prompt() -> CodeRequest {
@@ -501,7 +595,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    /// Every file the calls write: none of them holds the Apple ID, the tokens or the password.
+    /// Every file the calls write: none of them holds the Apple ID, the tokens or the password in
+    /// clear (the saved sign-in is encrypted; `Xor` stands in for DPAPI).
     #[tokio::test]
     async fn nothing_on_disk_holds_the_apple_id_or_its_session() {
         let (s, dir) = ctx("disk", mock_auth(vec![]));
@@ -524,7 +619,135 @@ mod tests {
         }
         assert!(seen >= 2, "the log and installs.json were written");
         // a refresh with no Apple ID named finds the session of the record's team
-        assert!(s.store.for_team("ABCDE12345").unwrap().apple_id.eq_ignore_ascii_case("sam@example.com"));
+        assert!(s.store.for_team("ABCDE12345").unwrap().eq_ignore_ascii_case("sam@example.com"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_saved_sign_in_survives_a_restart_and_installs_without_the_password() {
+        let (s, dir) = ctx("restart", mock_auth(vec![device_prompt()]));
+        let r = s.account_sign_in("Sam@Example.com", "pw-secret-1", answers(vec![CodeAnswer::Code("123456".into())]), progress::silent(), CancellationToken::new()).await;
+        assert_eq!(r.outcome, Outcome::Ok);
+        drop(s);
+        let auth = Arc::new(mock_auth(vec![]));
+        let s = at(&dir, auth.clone(), Box::new(Xor));
+        let list = s.account_list();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].apple_id, "sam@example.com");
+        assert!(list[0].has_session);
+        let r = s.push_with(Op::Install, install_req("sam@example.com"), || Mock::new(&IDS), progress::silent(), CancellationToken::new()).await;
+        assert_eq!(r.outcome, Outcome::Ok, "{r:?}");
+        assert_eq!(auth.renewals.load(Ordering::SeqCst), 0, "a good session is used as it is");
+        // sign out deletes the email and the session from the disk too
+        assert_eq!(s.account_sign_out("sam@example.com", progress::silent()).outcome, Outcome::Ok);
+        assert!(!s.paths.account().exists());
+        assert!(at(&dir, auth, Box::new(Xor)).account_list().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_refused_session_is_renewed_once_and_the_push_runs_again() {
+        let (s, dir) = ctx("renew", mock_auth(vec![]));
+        s.account_sign_in("a@b.c", "pw-secret-1", answers(vec![]), progress::silent(), CancellationToken::new()).await;
+        let made = Arc::new(AtomicUsize::new(0));
+        let m2 = made.clone();
+        let make = move || {
+            let mut m = Mock::new(&IDS);
+            if m2.fetch_add(1, Ordering::SeqCst) == 0 {
+                m.fail_at = Some(("session", EXPIRED.to_string()));
+            }
+            m
+        };
+        let r = s.push_with(Op::Install, install_req("a@b.c"), make, progress::silent(), CancellationToken::new()).await;
+        assert_eq!(r.outcome, Outcome::Ok, "{r:?}");
+        assert_eq!(made.load(Ordering::SeqCst), 2);
+        assert_eq!(s.store.load("a@b.c").unwrap().xcode_gs_token, "token-2", "the renewed token is saved");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn an_expired_session_falls_back_to_sign_in_with_the_email_kept_and_never_loops() {
+        let mut a = mock_auth(vec![]);
+        a.renew_fail = Some("Authentication SRP error -22406: Unauthorized (the saved session has expired)".into());
+        let auth = Arc::new(a);
+        let dir = std::env::temp_dir().join(format!("sideload-lib-expired-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = at(&dir, auth.clone(), Box::new(Xor));
+        s.account_sign_in("a@b.c", "pw-secret-1", answers(vec![]), progress::silent(), CancellationToken::new()).await;
+        let made = Arc::new(AtomicUsize::new(0));
+        let m2 = made.clone();
+        let make = move || {
+            m2.fetch_add(1, Ordering::SeqCst);
+            let mut m = Mock::new(&IDS);
+            m.fail_at = Some(("session", EXPIRED.to_string()));
+            m
+        };
+        let r = s.push_with(Op::Install, install_req("a@b.c"), make.clone(), progress::silent(), CancellationToken::new()).await;
+        assert_eq!(r.outcome, Outcome::NeedsSignIn);
+        assert_eq!(auth.renewals.load(Ordering::SeqCst), 1);
+        assert_eq!(made.load(Ordering::SeqCst), 1, "no second push after a refused renewal");
+        // the session is gone, on disk too; the email stays for the form
+        let after = at(&dir, auth.clone(), Box::new(Xor));
+        let list = after.account_list();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].apple_id, "a@b.c");
+        assert!(!list[0].has_session);
+        // the next install asks for the sign-in straight away: no renewal, no push
+        let r = after.push_with(Op::Install, install_req("a@b.c"), make, progress::silent(), CancellationToken::new()).await;
+        assert_eq!(r.outcome, Outcome::NeedsSignIn);
+        assert_eq!(auth.renewals.load(Ordering::SeqCst), 1);
+        assert_eq!(made.load(Ordering::SeqCst), 1);
+        // signing in again brings the session back
+        after.account_sign_in("a@b.c", "pw-secret-1", answers(vec![]), progress::silent(), CancellationToken::new()).await;
+        assert!(after.account_list()[0].has_session);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn a_token_past_its_expiry_is_renewed_first_and_a_network_error_keeps_the_session() {
+        let (s, dir) = ctx("pastexpiry", mock_auth(vec![]));
+        s.account_sign_in("a@b.c", "pw-secret-1", answers(vec![]), progress::silent(), CancellationToken::new()).await;
+        let mut t = s.store.load("a@b.c").unwrap();
+        t.xcode_expires_ms = 1_000;
+        s.store.update_session(&t);
+        let r = s.push_with(Op::Install, install_req("a@b.c"), || Mock::new(&IDS), progress::silent(), CancellationToken::new()).await;
+        assert_eq!(r.outcome, Outcome::Ok, "{r:?}");
+        assert_eq!(s.store.load("a@b.c").unwrap().xcode_gs_token, "token-2");
+
+        let mut a = mock_auth(vec![]);
+        a.renew_fail = Some("HTTP request error 503 attempting to connect to https://gsa.apple.com/grandslam/GsService2".into());
+        let auth = Arc::new(a);
+        let s = at(&dir, auth.clone(), Box::new(Xor));
+        s.store.update_session(&t);
+        let r = s.push_with(Op::Install, install_req("a@b.c"), || Mock::new(&IDS), progress::silent(), CancellationToken::new()).await;
+        assert_ne!(r.outcome, Outcome::NeedsSignIn);
+        assert!(s.store.load("a@b.c").is_some(), "a network error is not a refused session");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Every file the calls write, read as bytes before any encryption: the email and the session
+    /// are there, the password and the code never are.
+    #[tokio::test]
+    async fn no_stored_file_holds_the_password_or_the_code() {
+        let dir = std::env::temp_dir().join(format!("sideload-lib-nopw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let s = at(&dir, Arc::new(mock_auth(vec![device_prompt()])), Box::new(Clear));
+        let r = s.account_sign_in("sam@example.com", "hunter2-password", answers(vec![CodeAnswer::Code("123456".into())]), progress::silent(), CancellationToken::new()).await;
+        assert_eq!(r.outcome, Outcome::Ok);
+        assert_eq!(s.push_with(Op::Install, install_req("sam@example.com"), || Mock::new(&IDS), progress::silent(), CancellationToken::new()).await.outcome, Outcome::Ok);
+        let saved = std::fs::read(s.paths.account()).unwrap();
+        assert!(String::from_utf8_lossy(&saved).contains("sam@example.com"), "the clear stand-in shows what DPAPI encrypts");
+        let mut files = vec![dir.clone()];
+        while let Some(p) = files.pop() {
+            if p.is_dir() {
+                files.extend(std::fs::read_dir(&p).unwrap().map(|e| e.unwrap().path()));
+                continue;
+            }
+            let bytes = std::fs::read(&p).unwrap();
+            for leak in [&b"hunter2-password"[..], b"123456"] {
+                assert!(!bytes.windows(leak.len()).any(|w| w == leak), "{} is in {}", String::from_utf8_lossy(leak), p.display());
+            }
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 

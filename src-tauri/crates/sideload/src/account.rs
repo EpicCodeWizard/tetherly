@@ -42,6 +42,9 @@ pub type AskFn = dyn Fn(CodeRequest) -> Result<CodeAnswer, String> + Send + Sync
 pub trait Authenticator: Send + Sync + 'static {
     /// Blocks until signed in. Runs on its own thread. `ask` waits for the user.
     fn login(&self, apple_id: &str, password: &str, ask: &AskFn) -> Result<SessionTokens, String>;
+    /// Asks Apple for a new Xcode token with the saved GrandSlam session, no password. Blocks.
+    /// An error whose text [`classify`]s as `NeedsSignIn` means Apple no longer accepts the session.
+    fn renew(&self, tokens: &SessionTokens) -> Result<SessionTokens, String>;
 }
 
 /// The result of `account_sign_in`.
@@ -129,6 +132,15 @@ pub(crate) mod mock {
         pub good_code: &'static str,
         pub fail_with: Option<String>,
         pub saw_answers: std::sync::Mutex<Vec<CodeAnswer>>,
+        /// `renew` fails with this; None: it hands out `token-2`.
+        pub renew_fail: Option<String>,
+        pub renewals: std::sync::atomic::AtomicUsize,
+    }
+
+    impl MockAuth {
+        pub fn new(prompts: Vec<CodeRequest>) -> MockAuth {
+            MockAuth { prompts, good_code: "123456", fail_with: None, saw_answers: Default::default(), renew_fail: None, renewals: Default::default() }
+        }
     }
 
     impl Authenticator for MockAuth {
@@ -150,10 +162,22 @@ pub(crate) mod mock {
                 apple_id: apple_id.into(),
                 adsid: "adsid-1".into(),
                 xcode_gs_token: "token-1".into(),
+                xcode_expires_ms: 0,
+                gs_idms_token: "idms-1".into(),
+                sk: vec![1; 32],
+                c: vec![2; 16],
                 team_id: "ABCDE12345".into(),
                 team_name: "Personal Team".into(),
                 first_name: "Sam".into(),
             })
+        }
+
+        fn renew(&self, t: &SessionTokens) -> Result<SessionTokens, String> {
+            self.renewals.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            match &self.renew_fail {
+                Some(e) => Err(e.clone()),
+                None => Ok(SessionTokens { xcode_gs_token: "token-2".into(), xcode_expires_ms: 0, ..t.clone() }),
+            }
         }
     }
 }

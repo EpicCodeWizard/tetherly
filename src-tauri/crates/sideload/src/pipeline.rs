@@ -490,6 +490,7 @@ mod tests {
             team_id: "ABCDE12345".into(),
             team_name: "Personal Team".into(),
             first_name: "Sam".into(),
+            ..Default::default()
         }
     }
 

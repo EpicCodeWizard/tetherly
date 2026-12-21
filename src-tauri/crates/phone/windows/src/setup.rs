@@ -2,8 +2,8 @@
 //! Windows Hands-Free driver (`BthHFEnum`) holds the iPhone's Hands-Free channel, so phone calls'
 //! RFCOMM-AT engine cannot open it. Freeing the channel disables that device (Device Manager's
 //! disable, kept across restarts); restoring enables it again. Needs the phone paired with
-//! Windows first: the device only exists after pairing. Nothing is recorded: restore enables
-//! every iPhone Hands-Free device.
+//! Windows first: the device only exists after pairing. Only the paired iPhone's devices (by
+//! address) are ever changed; other Apple devices such as AirPods are left alone.
 //!
 //! The same setup turns Windows' in-box A2DP sink for the iPhone off (`crate::sink`): with it and
 //! the Hands-Free device disabled, Windows cannot take the phone's audio or calls whether Tetherly
@@ -26,17 +26,20 @@ pub const RESTORE_CHANNEL: Step = Step {
     admin: true,
 };
 
-/// Service BthHFEnum and a name that contains "iPhone" (any case), or
-/// Apple's Bluetooth vendor id (a renamed phone).
-pub fn is_iphone_hands_free(d: &pnp::Device) -> bool {
-    d.service.eq_ignore_ascii_case(HF_SERVICE) && crate::sink::is_apple(d)
+/// Service BthHFEnum on the paired iPhone's address ([`crate::sink::phone_addresses`]).
+pub fn is_iphone_hands_free(d: &pnp::Device, phone: &[u64]) -> bool {
+    d.service.eq_ignore_ascii_case(HF_SERVICE) && crate::sink::is_phone(d, phone)
 }
 
-/// iPhone Hands-Free devices; `present_only` as free (true) and restore (false) used.
+/// The paired iPhone's Hands-Free devices; `present_only` as free (true) and restore (false) used.
 pub fn hands_free_devices(present_only: bool) -> Result<Vec<pnp::Device>, String> {
+    let phone = crate::sink::phone_addresses();
+    if phone.is_empty() {
+        return Ok(Vec::new());
+    }
     Ok(pnp::devices(None, present_only)?
         .into_iter()
-        .filter(is_iphone_hands_free)
+        .filter(|d| is_iphone_hands_free(d, &phone))
         .collect())
 }
 
@@ -234,15 +237,18 @@ mod tests {
 
     #[test]
     fn filter_matches_the_script() {
-        let d = |svc: &str, name: &str| pnp::Device {
+        let d = |svc: &str, name: &str, addr: &str| pnp::Device {
             service: svc.into(),
             name: name.into(),
+            instance_id: format!(r"BTHENUM\{{0000111F-0000-1000-8000-00805F9B34FB}}_VID&0001004C_PID&2013\7&1515969E&0&{addr}_C00000000"),
             ..Default::default()
         };
-        assert!(is_iphone_hands_free(&d("BthHFEnum", "Sam's iPhone Hands-Free AG")));
-        assert!(is_iphone_hands_free(&d("bthhfenum", "IPHONE")));
-        assert!(!is_iphone_hands_free(&d("BthHFEnum", "Pixel Hands-Free AG")));
-        assert!(!is_iphone_hands_free(&d("BthA2dp", "iPhone")));
+        let phone = &[0xF87D76AE406B];
+        assert!(is_iphone_hands_free(&d("BthHFEnum", "Sam's iPhone Hands-Free AG", "F87D76AE406B"), phone));
+        assert!(is_iphone_hands_free(&d("bthhfenum", "Sam's phone", "F87D76AE406B"), phone));
+        assert!(!is_iphone_hands_free(&d("BthHFEnum", "AirPods Hands-Free", "40DA5CCDD311"), phone));
+        assert!(!is_iphone_hands_free(&d("BthHFEnum", "iPhone Hands-Free AG", "F87D76AE406C"), phone));
+        assert!(!is_iphone_hands_free(&d("BthA2dp", "iPhone", "F87D76AE406B"), phone));
     }
 
     #[test]

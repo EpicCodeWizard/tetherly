@@ -286,12 +286,22 @@ const GAP_DEVICE_NAME: u128 = 0x00002A00_0000_1000_8000_00805F9B34FB;
 
 const LIVE_SOURCE: &str = "GAP Device Name (read from phone)";
 
-/// GAP Device Name read live (Windows may restrict GAP), else Windows' name for it.
-fn read_phone_name(device: &BluetoothLEDevice) -> Option<(String, &'static str)> {
-    let clean = |s: String| {
-        let s = s.trim_matches(char::from(0)).trim().to_string();
-        (!s.is_empty()).then_some(s)
-    };
+/// Hands a GAP Device Name read elsewhere (setup reads it right after the bond, before ANCS is
+/// up) to the app's listener.
+pub fn report_live_name(name: &str) {
+    if let Some(f) = NAME_LISTENER.get() {
+        f(name.to_string());
+    }
+}
+
+fn clean_name(s: String) -> Option<String> {
+    let s = s.trim_matches(char::from(0)).trim().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
+/// The phone's GAP Device Name (0x2A00) read live over LE: the user-assigned name on iOS. Blocks
+/// the calling thread (run it on its own); `None` when the phone did not serve it.
+pub fn read_live_name(device: &BluetoothLEDevice) -> Option<String> {
     let live = (|| -> Option<String> {
         let r = device
             .GetGattServicesForUuidWithCacheModeAsync(
@@ -323,9 +333,15 @@ fn read_phone_name(device: &BluetoothLEDevice) -> Option<(String, &'static str)>
             return None;
         }
         let bytes = bytes_from_buffer(&v.Value().ok()?).ok()?;
-        clean(String::from_utf8_lossy(&bytes).into_owned())
+        clean_name(String::from_utf8_lossy(&bytes).into_owned())
     })();
-    if let Some(n) = live {
+    live
+}
+
+/// GAP Device Name read live (Windows may restrict GAP), else Windows' name for it.
+fn read_phone_name(device: &BluetoothLEDevice) -> Option<(String, &'static str)> {
+    let clean = clean_name;
+    if let Some(n) = read_live_name(device) {
         return Some((n, LIVE_SOURCE));
     }
     device

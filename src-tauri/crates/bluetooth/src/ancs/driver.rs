@@ -131,8 +131,19 @@ impl<F: AncsFeature> Driver<F> {
                     Outcome::Dropped
                 }
                 Err(e) => {
+                    // sharing off: the bond is fine and the user may turn it on any time, so
+                    // report once and keep retrying
+                    let off = match &e {
+                        super::error::AppError::Bluetooth(msg) => sharing_off(msg),
+                        _ => false,
+                    };
+                    if off {
+                        let detail = e.to_string();
+                        log_stream_error(&detail);
+                        self.feature.error(format!("{SHARING_OFF}: {detail}"));
+                    }
                     // a stale bond never fixes itself: no retry loop
-                    if let super::error::AppError::Bluetooth(msg) = &e {
+                    if let (super::error::AppError::Bluetooth(msg), false) = (&e, off) {
                         if msg.contains("security error") || msg.contains("access denied") {
                             // the evidence for "the iPhone forgot this PC", in connectivity.log
                             crate::btlog::log(serde_json::json!({
@@ -151,13 +162,19 @@ impl<F: AncsFeature> Driver<F> {
                         }
                     }
                     let detail = e.to_string();
-                    log_stream_error(&detail);
+                    if !off {
+                        log_stream_error(&detail);
+                        self.feature.error(format!("stream error: {detail}"));
+                    }
                     // one more attempt that reached the phone and never subscribed
                     if crate::stale::ancs_failure_counts(&detail) {
                         crate::stale::note(crate::stale::Event::AncsFailed);
                     }
-                    self.feature.error(format!("stream error: {detail}"));
-                    if is_canceled(&detail) {
+                    if off {
+                        Outcome::Failed
+                    } else if is_canceled(&detail) || super::gatt::is_timed_out(&detail) {
+                        // no answer from the phone is no answer about sharing: a fresh
+                        // connection at once
                         Outcome::Canceled
                     } else if is_unreachable(&detail) {
                         // back to the event-driven wait
@@ -284,16 +301,36 @@ impl<F: AncsFeature> Driver<F> {
         let (toast_tx, mut toast_rx) = mpsc::unbounded_channel::<F::Interaction>();
         let (svc_changed_tx, mut svc_changed_rx) = mpsc::unbounded_channel::<()>();
 
-        // same session as wait_for_connection, so the link never drops in between
-        let mut client = AncsClient::discover_and_subscribe(
+        // same session as wait_for_connection, so the link never drops in between. Raced against
+        // the link's own events: a discovery that hangs on a dead link must not outlive it
+        let discover = AncsClient::discover_and_subscribe(
             device.clone(),
             Some(session),
             service,
             notify_tx.clone(),
             svc_changed_tx.clone(),
             Duration::from_secs(10),
-        )
-        .await?;
+        );
+        tokio::pin!(discover);
+        let mut client = loop {
+            tokio::select! {
+                biased;
+                r = &mut discover => break r?,
+                _ = shutdown.changed() => {
+                    if *shutdown.borrow() { return Ok(StreamExit::Shutdown); }
+                }
+                Some(up) = conn_rx.recv() => {
+                    if !up {
+                        log_drop("the LE connection closed during ANCS discovery", &device);
+                        return Ok(StreamExit::Disconnected);
+                    }
+                }
+                Some(()) = closed_rx.recv() => {
+                    log_drop("the GATT session closed during ANCS discovery", &device);
+                    return Ok(StreamExit::Disconnected);
+                }
+            }
+        };
         self.feature
             .connection(ConnectionPhase::ServicesDiscovered { mtu: client.mtu() });
         self.feature.connection(ConnectionPhase::Subscribed);
@@ -784,6 +821,23 @@ enum Outcome {
     Failed,
 }
 
+/// Put in the error line when the phone refuses ANCS for notification sharing (setup reads it
+/// as the iPhone's answer "off").
+pub const SHARING_OFF: &str = "notification sharing is off on the iPhone";
+
+/// The phone refused ANCS with the bond in place: Insufficient Authorization or plain access
+/// denied, which iOS answers while Share System Notifications is off (see `nobond`). Not a
+/// no-bond answer, and not a request that got no answer.
+fn sharing_off(detail: &str) -> bool {
+    let d = detail.to_ascii_lowercase();
+    let refused = d.contains("0x80650008")
+        || d.contains("att 0x08")
+        || d.contains("insufficient authorization")
+        || d.contains("access denied")
+        || d.contains("0x80070005");
+    refused && !crate::nobond::in_detail(detail) && !super::gatt::is_timed_out(detail)
+}
+
 /// Unreachable or not connected: the link is down whatever the status events say.
 fn is_unreachable(detail: &str) -> bool {
     let d = detail.to_ascii_lowercase();
@@ -891,6 +945,20 @@ mod tests {
         for o in [Outcome::Dropped, Outcome::Canceled, Outcome::Failed].iter().cycle().take(50) {
             assert!(r.next(*o).1 <= WAIT_RETRY);
         }
+    }
+
+    #[test]
+    fn sharing_off_is_the_authorization_answer_only() {
+        assert!(sharing_off("security error: x (0x80650008)"));
+        assert!(sharing_off("failed to enable notifications (status ProtocolError, ATT 0x08)"));
+        assert!(sharing_off("ATT access denied enabling notifications (security error)"));
+        // the phone forgot the PC: not sharing
+        assert!(!sharing_off("security error: insufficient encryption enabling notifications, ATT 0x0F (no bond on the phone)"));
+        // no answer at all says nothing
+        let t = super::super::gatt::timed_out_text("enabling notifications", Duration::from_secs(8));
+        assert!(!sharing_off(&t));
+        assert!(super::super::gatt::is_timed_out(&format!("bluetooth error: {t}")));
+        assert!(!super::super::gatt::is_timed_out("bluetooth error: ANCS service not found within discovery window"));
     }
 
     #[test]

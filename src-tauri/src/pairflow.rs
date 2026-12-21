@@ -471,6 +471,9 @@ pub fn app_handle() -> Option<AppHandle> {
 }
 /// The step whose detail the data link's pairing notes go to.
 static CURRENT: Mutex<Option<StepId>> = Mutex::new(None);
+/// The step the run is on, also while it waits between tries (`CURRENT` is only set during a
+/// try): the background grant check leaves the contacts pull to the step while it is on it.
+static RUN_AT: Mutex<Option<StepId>> = Mutex::new(None);
 
 /// The pairing service while a run needs it.
 #[cfg(windows)]
@@ -487,6 +490,13 @@ static CLASSIC_BEFORE: Mutex<Vec<u64>> = Mutex::new(Vec::new());
 // observed from the host's events, always (cheap string checks)
 static HFP_UP: AtomicBool = AtomicBool::new(false);
 static ANCS_UP: AtomicBool = AtomicBool::new(false);
+/// The phone answered an ANCS subscription with its "sharing off" refusal since the last
+/// subscription: the only answer that says notifications are off. A request that got no answer
+/// (a hang, a dropped link) says nothing.
+static ANCS_REFUSED: AtomicBool = AtomicBool::new(false);
+/// The line the notifications row prints when the phone refuses ANCS for sharing
+/// (`bluetooth::ancs::driver::SHARING_OFF`).
+const SHARING_OFF_LINE: &str = "notification sharing is off on the iPhone";
 static HID_UP: AtomicBool = AtomicBool::new(false);
 static HID_NAME: Mutex<Option<String>> = Mutex::new(None);
 static TO_PHONE: Mutex<Option<tokio::sync::mpsc::UnboundedSender<String>>> = Mutex::new(None);
@@ -884,6 +894,9 @@ fn reset_bluetooth_state() {
     HID_UP.store(false, Ordering::SeqCst);
     *lock(&HID_NAME) = None;
     *lock(&BONDED_AT) = None;
+    *lock(&CONTACTS_PULLS) = PullPace::default();
+    CONTACTS_UNREACHABLE.store(0, Ordering::SeqCst);
+    ANCS_REFUSED.store(false, Ordering::SeqCst);
     NOTIF_BY_SETUP.store(false, Ordering::SeqCst);
     HID_BY_SETUP.store(false, Ordering::SeqCst);
     NO_PROMPT_FAILS.store(0, Ordering::SeqCst);
@@ -1157,6 +1170,11 @@ pub fn observe(ev: &HostEvent) {
         HostEvent::Log { id, line, .. } if NOTIF_ROWS.contains(&id.as_str()) => {
             if line.contains("subscribed to Notification Source") {
                 ancs_up();
+                wake();
+            } else if line.contains(SHARING_OFF_LINE) {
+                if !ANCS_REFUSED.swap(true, Ordering::SeqCst) {
+                    log(serde_json::json!({ "notifications": "the iPhone refused: sharing is off" }));
+                }
                 wake();
             } else if line.contains("disconnected:") {
                 ANCS_UP.store(false, Ordering::SeqCst);
@@ -1452,34 +1470,6 @@ fn stored_token() -> Option<String> {
     read_setup()?.get("token")?.as_str().filter(|t| valid_token(t)).map(str::to_string)
 }
 
-/// The settled steps of a setup left part way.
-fn stored_steps() -> Vec<(StepId, StepState)> {
-    read_setup().and_then(|v| v.get("steps").cloned()).map(parse_steps).unwrap_or_default()
-}
-
-pub fn parse_steps(v: serde_json::Value) -> Vec<(StepId, StepState)> {
-    serde_json::from_value::<Vec<(StepId, StepState)>>(v).unwrap_or_default().into_iter().filter(|(_, st)| st.settled()).collect()
-}
-
-/// The steps of a setup left part way that still hold. Without the LE bond the phone pairs again
-/// from scratch, and that is a fresh attempt: nothing of the earlier one is kept. With it: the
-/// classic steps only while Windows has the classic pairing; the rest (the
-/// phone's answers) as they were.
-pub fn resumable(steps: &[(StepId, StepState)], le_bonded: bool, classic_paired: bool) -> Vec<(StepId, StepState)> {
-    // nothing counts from a run that never paired: its other steps were the phone of before
-    if !le_bonded || !steps.iter().any(|(id, st)| *id == StepId::Pair && *st == StepState::Done) {
-        return Vec::new();
-    }
-    steps
-        .iter()
-        .copied()
-        .filter(|(id, _)| match id {
-            StepId::AppBluetooth | StepId::Pair => le_bonded,
-            StepId::Classic | StepId::Contacts | StepId::Calls => classic_paired,
-            _ => true,
-        })
-        .collect()
-}
 
 fn write_setup(v: serde_json::Value) {
     let mut v = with_wired(v, wired_mode());
@@ -1534,6 +1524,37 @@ fn remember_phone_le(id: &str) {
     }
 }
 
+static FRESH: std::sync::Once = std::sync::Once::new();
+
+/// Setup never resumes: the first run of each launch, before setup is complete, starts from
+/// nothing. This phone's Windows Bluetooth pairings and every phone's cached data go (as Remove
+/// iPhone does), so nothing an earlier, unfinished setup left shows as done. The Apple ID
+/// sign-in and app settings stay. The setup screen says so ("Don't exit setup").
+fn fresh_start(app: &AppHandle) {
+    FRESH.call_once(|| {
+        let gone = strip_bluetooth("a new setup starts from nothing");
+        let roaming = std::env::var_os("APPDATA").map(std::path::PathBuf::from);
+        let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
+        if let (Some(r), Some(l)) = (&roaming, &local) {
+            delete_phone_paths(r, l);
+        }
+        match datalink::Link::get() {
+            Some(l) => l.forget_cache(),
+            None => datalink::store::clear(),
+        }
+        let profiles = linkprobe::profiles::forget_all();
+        contacts_windows::api::forget();
+        phone_windows::pbap::forget();
+        crate::uiwin::forget_identity(app);
+        crate::uiwin::close_feature_windows(app);
+        reset_setup_state();
+        // nothing of before counts until a new pairing works (no "bonded before")
+        REPLACED.store(true, Ordering::SeqCst);
+        save_partial();
+        log(serde_json::json!({ "fresh_setup": "cleared", "le": gone.le, "classic": gone.classic, "left": gone.left, "errors": gone.errors, "profiles": format!("{profiles:?}") }));
+    });
+}
+
 /// The user removed the phone and no new pairing has worked since: kept across restarts.
 fn stored_replaced() -> bool {
     read_setup().and_then(|v| v.get("replaced")?.as_bool()).unwrap_or(false)
@@ -1546,7 +1567,8 @@ fn save_partial() {
     if complete() {
         return;
     }
-    let steps: Vec<(StepId, StepState)> = snapshot().steps.iter().filter(|s| s.state.settled()).map(|s| (s.id, s.state)).collect();
+    // every launch starts over ([`fresh_start`])
+    let steps: Vec<(StepId, StepState)> = Vec::new();
     write_setup(serde_json::json!({ "complete": false, "token": token(), "steps": steps, "replaced": REPLACED.load(Ordering::SeqCst) }));
 }
 
@@ -2257,7 +2279,11 @@ fn on_phone_line(line: &str, via: &str) {
             }
         }
         // the phone came back to the foreground (from Settings): try the waiting step now
-        Some("foreground") => wake(),
+        Some("foreground") => {
+            // back from Settings, maybe with Sync Contacts just turned on: pull now
+            lock(&CONTACTS_PULLS).retry_now();
+            wake();
+        }
         // Done on the iPhone's Repair Bluetooth sheet
         Some("repair_go") => {
             log(serde_json::json!({ "repair": "go", "via": via }));
@@ -2691,6 +2717,10 @@ fn step_pair() -> Out {
                         // row already waiting for a phone moves to it at once
                         #[cfg(windows)]
                         bluetooth::ancs::pairing::set_bonded_phone(&device);
+                        // the user-assigned name now, not once notifications are up (Windows' name
+                        // for the bond is a generic "iPhone")
+                        #[cfg(windows)]
+                        read_gap_name(&device);
                         // stays on air until setup ends: the phone reconnects to it after the
                         // user visits Settings (contacts sync) and comes back
                         return Out::Done;
@@ -2717,6 +2747,26 @@ fn step_pair() -> Out {
             None => {}
         }
     }
+}
+
+/// Reads the phone's GAP Device Name over the new bond on its own thread (a few tries: the link
+/// is still settling right after the pairing) and hands it to the status bar's identity.
+#[cfg(windows)]
+fn read_gap_name(device: &str) {
+    let id = windows::core::HSTRING::from(device);
+    let _ = std::thread::Builder::new().name("pair-gap-name".into()).spawn(move || {
+        bluetooth::com::ensure_mta();
+        let Ok(dev) = bluetooth::ancs::pairing::open_device(&id) else { return };
+        for attempt in 1..=3u32 {
+            if let Some(n) = bluetooth::ancs::ams_gatt::read_live_name(&dev) {
+                log(serde_json::json!({ "step": "pair", "gap_name": "read", "try": attempt }));
+                bluetooth::ancs::ams_gatt::report_live_name(&n);
+                return;
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        log(serde_json::json!({ "step": "pair", "gap_name": "not served" }));
+    });
 }
 
 #[cfg(windows)]
@@ -2877,10 +2927,54 @@ fn step_calls(host: &Host) -> Out {
     }
 }
 
-/// PBAP refused: iOS keeps Sync Contacts off until the user turns it on (or answers its prompt).
-pub fn contacts_off(e: &str) -> bool {
-    let e = e.to_ascii_lowercase();
-    e.contains("sync contacts") || e.contains("forbidden") || e.contains("unauthorized")
+/// What a failed contacts pull says about the grant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ContactsSeen {
+    /// The phone refused the PBAP session: Sync Contacts is off, or iOS's question is still up.
+    Refused,
+    /// This PC could not open the RFCOMM channel (any socket error or a connect timeout). The
+    /// phone never saw a PBAP request, so iOS never asked anything: not a grant answer, and
+    /// "tap Allow" would be wrong.
+    Unreachable,
+    /// The channel opened but the session failed, or something else: no answer yet.
+    NoAnswer,
+}
+
+fn contacts_seen(k: &phone_windows::pbap::Failure) -> ContactsSeen {
+    use phone_windows::pbap::Failure;
+    match k {
+        Failure::Refused => ContactsSeen::Refused,
+        // another connect to the phone (Hands-Free) held the turn: this PC's own wait, not the phone
+        Failure::Unreachable(phone_windows::pbap::ConnectError::Busy) => ContactsSeen::NoAnswer,
+        Failure::Unreachable(_) => ContactsSeen::Unreachable,
+        Failure::Busy | Failure::Session | Failure::NoPhone | Failure::Other => ContactsSeen::NoAnswer,
+    }
+}
+
+/// Unreachable pulls in a row, from the step and the background check. Reset by any other result.
+static CONTACTS_UNREACHABLE: AtomicU32 = AtomicU32::new(0);
+
+/// After this many unreachable pulls in a row the row offers "Continue without it" and says to
+/// turn Bluetooth off and on (the pull itself already tried dropping the classic link once).
+const UNREACHABLE_SKIP_AFTER: u32 = 3;
+
+/// Counts one pull's result toward the unreachable streak; returns the streak.
+fn count_unreachable(seen: Option<ContactsSeen>) -> u32 {
+    if seen == Some(ContactsSeen::Unreachable) {
+        CONTACTS_UNREACHABLE.fetch_add(1, Ordering::SeqCst).saturating_add(1)
+    } else {
+        CONTACTS_UNREACHABLE.store(0, Ordering::SeqCst);
+        0
+    }
+}
+
+/// The row's text for an unreachable streak, and whether it offers "Continue without it".
+fn contacts_unreachable_view(streak: u32) -> (String, bool) {
+    if streak >= UNREACHABLE_SKIP_AFTER {
+        (i18n::tf("setup.backend.contactsPcCannotReachReset", &[("name", &bt_name())]), true)
+    } else {
+        (i18n::t("setup.backend.contactsPcCannotReach").into(), false)
+    }
 }
 
 fn notifications_off_text() -> String {
@@ -2894,28 +2988,96 @@ fn contacts_off_text() -> String {
 /// One pull per try: the run loop tries again on the phone's return to the foreground (it
 /// sends `foreground`) and on the 5 s background retry.
 fn step_contacts(app: &AppHandle) -> Out {
+    // paced with the background check: the run loop wakes far more often than the phone takes
+    if !lock(&CONTACTS_PULLS).due(Instant::now()) {
+        let shown = snapshot().steps.iter().find(|s| s.id == StepId::Contacts).and_then(|s| s.detail.clone());
+        return Out::Needs(shown.unwrap_or_else(contacts_checking_text));
+    }
     // setup's own probe of the grant, not the contacts feature
-    match crate::phonewin::probe_pull(app, phone_windows::pbap::Which::Both) {
+    let r = crate::phonewin::probe_pull(app, phone_windows::pbap::Which::Both);
+    lock(&CONTACTS_PULLS).pulled(r.is_ok(), Instant::now());
+    let seen = r.as_ref().err().map(|e| contacts_seen(&e.kind));
+    let streak = count_unreachable(seen);
+    match r {
         Ok(()) => {
             grant_set(Grant::Contacts, true);
             Out::Done
         }
-        Err(e) if contacts_off(&e) => {
-            // the first refusal: iOS keeps Sync Contacts off by default. Both screens ask Open
-            // Settings / Continue without it; the background check keeps trying either way
+        Err(_) if seen == Some(ContactsSeen::Refused) => {
+            // OBEX Unauthorized: Sync Contacts is off. The iPhone holds its sheet while an iOS
+            // alert is up and a few seconds after, so it never covers that alert
             grant_set(Grant::Contacts, false);
             grant_ask(StepId::Contacts);
             Out::Needs(contacts_off_text())
         }
-        Err(e) => Out::Needs(i18n::tf("setup.backend.contactsDidNotSync", &[("error", &e)])),
+        // the PC never reached the phone's contacts service: the phone was not asked anything
+        Err(e) if seen == Some(ContactsSeen::Unreachable) => {
+            log(serde_json::json!({ "step": "contacts", "unreachable": e.text, "streak": streak }));
+            let (text, skip) = contacts_unreachable_view(streak);
+            if skip {
+                set_action(StepId::Contacts, Some("grant_off"));
+            }
+            Out::Needs(text)
+        }
+        // reached, but no answer about the grant yet (iOS may hold the session while it asks)
+        Err(e) => {
+            log(serde_json::json!({ "step": "contacts", "check": e.text }));
+            Out::Needs(contacts_checking_text())
+        }
     }
+}
+
+/// The pace of the grant's contacts pulls (setup's step and the background check share it). Each
+/// pull is a new RFCOMM and OBEX session; after a re-pair the phone refused 16 of them in 45 s,
+/// two at a time, and then answered every RFCOMM connect with WSA 10055 for as long as the pulls
+/// kept coming every 6 s (pairing.log 1797806348..1797807169). Failures space the pulls out; a
+/// success or the phone coming back to the foreground resets it.
+#[derive(Debug, Default)]
+struct PullPace {
+    fails: u32,
+    next: Option<Instant>,
+}
+
+impl PullPace {
+    const STEPS: [u64; 5] = [5, 10, 20, 30, 60];
+
+    fn due(&self, now: Instant) -> bool {
+        self.next.is_none_or(|t| now >= t)
+    }
+
+    fn pulled(&mut self, ok: bool, now: Instant) {
+        if ok {
+            *self = PullPace::default();
+            return;
+        }
+        let wait = Self::STEPS[(self.fails as usize).min(Self::STEPS.len() - 1)];
+        self.fails = self.fails.saturating_add(1);
+        self.next = Some(now + Duration::from_secs(wait));
+    }
+
+    fn retry_now(&mut self) {
+        self.next = None;
+    }
+}
+
+static CONTACTS_PULLS: Mutex<PullPace> = Mutex::new(PullPace { fails: 0, next: None });
+
+/// How long after the pairing iOS's own notifications question may still be up.
+const GRANT_PROMPT_WINDOW: Duration = Duration::from_secs(45);
+
+fn contacts_checking_text() -> String {
+    i18n::tf("setup.backend.contactsChecking", &[("name", &bt_name())])
 }
 
 /// How long after the pairing iOS's own "Allow <PC> to receive your notifications" prompt may
 /// still be up. The PC cannot see that prompt, and an ANCS that is not subscribed yet reads the
 /// same as one the user turned off, so "off" waits this long. The answer has come ~30 s after
 /// the pairing, hence the margin.
-const NOTIF_PROMPT_WINDOW: Duration = Duration::from_secs(45);
+const NOTIF_PROMPT_WINDOW: Duration = GRANT_PROMPT_WINDOW;
+
+/// Past the prompt window with no answer at all (no subscription, no refusal): the row offers
+/// "Continue without it" and says where to look, without calling it off.
+const NOTIF_UNSURE_AFTER: Duration = Duration::from_secs(120);
 
 /// When this run's pairing finished: the start of the notifications prompt window.
 static BONDED_AT: Mutex<Option<Instant>> = Mutex::new(None);
@@ -2923,10 +3085,13 @@ static BONDED_AT: Mutex<Option<Instant>> = Mutex::new(None);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum NotifPhase {
     Granted,
-    /// iOS's prompt may still be up: "Approve on your iPhone", no off answer recorded.
+    /// No answer yet, or iOS's prompt may still be up: a neutral "checking", nothing recorded.
     Pending,
-    /// No subscription well after the prompt: treated as a real off.
+    /// The phone refused the subscription for sharing, after the prompt window: a real off.
     Off,
+    /// Long past the window with no answer either way: "not working yet", skip offered, nothing
+    /// recorded.
+    Unsure,
 }
 
 /// The end of the prompt window: from the pairing, or from the step's first try when this run
@@ -2935,14 +3100,22 @@ fn notif_deadline(bonded_at: &mut Option<Instant>, now: Instant) -> Instant {
     *bonded_at.get_or_insert(now) + NOTIF_PROMPT_WINDOW
 }
 
-fn notif_phase(ancs_up: bool, now: Instant, deadline: Instant) -> NotifPhase {
+fn notif_phase(ancs_up: bool, refused: bool, now: Instant, deadline: Instant) -> NotifPhase {
     if ancs_up {
         NotifPhase::Granted
     } else if now < deadline {
         NotifPhase::Pending
-    } else {
+    } else if refused {
         NotifPhase::Off
+    } else if now < deadline + (NOTIF_UNSURE_AFTER - NOTIF_PROMPT_WINDOW) {
+        NotifPhase::Pending
+    } else {
+        NotifPhase::Unsure
     }
+}
+
+fn notifications_unsure_text() -> String {
+    i18n::tf("setup.backend.notificationsNotYet", &[("name", &bt_name())])
 }
 
 fn notifications_pending_text() -> String {
@@ -2970,19 +3143,27 @@ fn step_notifications(host: &Host) -> Out {
         }
     }
     let deadline = notif_deadline(&mut lock(&BONDED_AT), step_start);
-    if notif_phase(false, Instant::now(), deadline) == NotifPhase::Pending {
-        // "Approve on your iPhone": needs with no action, so neither screen offers to skip yet
+    let phase = || notif_phase(ANCS_UP.load(Ordering::SeqCst), ANCS_REFUSED.load(Ordering::SeqCst), Instant::now(), deadline);
+    if phase() == NotifPhase::Pending {
+        // no action yet, so neither screen offers to skip; woken by the subscription or the
+        // refusal, else every 2 s
         set(StepId::Notifications, StepState::Needs, Some(notifications_pending_text()));
-        let left = deadline.saturating_duration_since(Instant::now());
-        wait_for(left, Duration::from_secs(5), || ANCS_UP.load(Ordering::SeqCst));
+        let left = deadline.saturating_duration_since(Instant::now()).max(Duration::from_secs(2));
+        wait_for(left.min(Duration::from_secs(10)), Duration::from_secs(2), || {
+            ANCS_UP.load(Ordering::SeqCst) || ANCS_REFUSED.load(Ordering::SeqCst) && Instant::now() >= deadline
+        });
     }
-    match notif_phase(ANCS_UP.load(Ordering::SeqCst), Instant::now(), deadline) {
+    match phase() {
         NotifPhase::Granted => {
             grant_set(Grant::Notifications, true);
             return Out::Done;
         }
-        // cancelled inside the window: no answer was seen, so none is recorded
+        // no answer yet: none is recorded, and the run tries the step again at once on any event
         NotifPhase::Pending => return Out::Needs(notifications_pending_text()),
+        NotifPhase::Unsure => {
+            set_action(StepId::Notifications, Some("grant_off"));
+            return Out::Needs(notifications_unsure_text());
+        }
         NotifPhase::Off => {}
     }
     grant_set(Grant::Notifications, false);
@@ -3099,15 +3280,22 @@ fn grant_watch(app: AppHandle) {
                 grant_set(Grant::Notifications, true);
             }
             // the run's own step pulls while it is on it
-            let busy = RUNNING.load(Ordering::SeqCst) && *lock(&CURRENT) == Some(StepId::Contacts);
+            // (between the step's tries too: two pulls back to back are what the phone answered
+            // with WSA 10055 after a re-pair)
+            let busy = RUNNING.load(Ordering::SeqCst) && *lock(&RUN_AT) == Some(StepId::Contacts);
             // off, or not yet pulled this launch (a first pull that failed for another reason,
             // say the phone closing the channel, is tried again here rather than never)
             let unpulled = complete() && !CONTACTS_PULLED.load(Ordering::SeqCst) && g.contacts != Some(false);
-            if (g.contacts == Some(false) || unpulled) && !busy && bluetooth::gate::open() && classic_any().is_some() {
-                match crate::phonewin::probe_pull(&app, phone_windows::pbap::Which::Both) {
+            let due = lock(&CONTACTS_PULLS).due(Instant::now());
+            if (g.contacts == Some(false) || unpulled) && !busy && due && bluetooth::gate::open() && classic_any().is_some() {
+                let r = crate::phonewin::probe_pull(&app, phone_windows::pbap::Which::Both);
+                lock(&CONTACTS_PULLS).pulled(r.is_ok(), Instant::now());
+                let seen = r.as_ref().err().map(|e| contacts_seen(&e.kind));
+                count_unreachable(seen);
+                match r {
                     Ok(()) => grant_set(Grant::Contacts, true),
-                    Err(e) if contacts_off(&e) => {}
-                    Err(e) => log(serde_json::json!({ "grant": "Contacts", "check": e })),
+                    Err(_) if seen == Some(ContactsSeen::Refused) => {}
+                    Err(e) => log(serde_json::json!({ "grant": "Contacts", "check": e.text, "kind": format!("{:?}", e.kind) })),
                 }
             }
         }
@@ -3319,6 +3507,9 @@ fn run(app: AppHandle) {
     let host = app.state::<Host>().inner().clone();
     // setup, Repair or Pair: the user's own run may page the phone over classic Bluetooth
     bluetooth::retry::user_flow(true, "setup, repair or pair started");
+    if !complete() && !UPGRADE.load(Ordering::SeqCst) {
+        fresh_start(&app);
+    }
     // a removed phone stays removed across restarts: no Windows pairing with any iPhone is kept
     // and nothing of an earlier run counts, until a new pairing works
     if !complete() && stored_replaced() {
@@ -3380,25 +3571,6 @@ fn run(app: AppHandle) {
                 s.state = st;
                 s.detail = (st == StepState::Skipped).then(|| wired_skip_text().to_string());
             }
-        }
-        // a setup left part way: only its unfinished steps run again
-        let resumed = if complete() || REPLACED.load(Ordering::SeqCst) || mode != RunMode::Full { Vec::new() } else { resumable(&stored_steps(), le_bonded, facts.classic_paired) };
-        for (id, st) in &resumed {
-            if let Some(s) = p.steps.iter_mut().find(|s| s.id == *id) {
-                s.state = *st;
-                s.detail = (*st == StepState::Skipped).then(|| i18n::t("setup.backend.offEnableLater").to_string());
-            }
-            if *st == StepState::Skipped {
-                let mut g = lock(&GRANTS);
-                match id {
-                    StepId::Notifications => g.notifications = Some(false),
-                    StepId::Contacts => g.contacts = Some(false),
-                    _ => {}
-                }
-            }
-        }
-        if !resumed.is_empty() {
-            log(serde_json::json!({ "run": "resume", "settled": resumed.iter().map(|(id, _)| *id).collect::<Vec<_>>() }));
         }
         *lock(&PROGRESS) = Some(p);
     }
@@ -3505,6 +3677,7 @@ fn run(app: AppHandle) {
         // wake (the phone back in the foreground, a link or row event) or the 5 s background
         // retry, never moving past it and never starting over
         let mut tries = 0u32;
+        *lock(&RUN_AT) = Some(id);
         let out = loop {
         *lock(&CURRENT) = Some(id);
         if state_of(id) != StepState::Needs {
@@ -3558,11 +3731,13 @@ fn run(app: AppHandle) {
             o => break o,
         }
         };
+        *lock(&RUN_AT) = None;
         match out {
             Out::Done => {
                 if id == StepId::Pair {
                     // iOS asks to share notifications right after this
                     *lock(&BONDED_AT) = Some(Instant::now());
+                    ANCS_REFUSED.store(false, Ordering::SeqCst);
                 }
                 set(id, StepState::Done, None)
             }
@@ -3882,6 +4057,7 @@ fn spawn_end_wired(why: &'static str) {
 
 /// Notifications subscribed: a first one may show Bluetooth works.
 fn ancs_up() {
+    ANCS_REFUSED.store(false, Ordering::SeqCst);
     if !ANCS_UP.swap(true, Ordering::SeqCst) {
         timing("ancs subscribed");
         spawn_end_wired("notifications subscribed");
@@ -4059,6 +4235,7 @@ fn remove_iphone(app: &AppHandle) -> Result<(), String> {
     contacts_windows::api::forget();
     phone_windows::pbap::forget();
     crate::uiwin::forget_identity(app);
+    crate::uiwin::close_feature_windows(app);
     reset_setup_state();
     save_partial();
     step.at(REMOVE_STEPS, "setup");
@@ -4336,12 +4513,54 @@ mod tests {
         let deadline = notif_deadline(&mut Some(bond), bond + Duration::from_secs(1));
         assert_eq!(deadline, bond + NOTIF_PROMPT_WINDOW);
         // a real log: no subscription 9 s after the pairing, then Allow at ~30 s
-        assert_eq!(notif_phase(false, bond + Duration::from_secs(9), deadline), NotifPhase::Pending);
-        assert_eq!(notif_phase(false, bond + Duration::from_secs(29), deadline), NotifPhase::Pending);
-        assert_eq!(notif_phase(true, bond + Duration::from_secs(30), deadline), NotifPhase::Granted);
-        // nothing well past the prompt: off
-        assert_eq!(notif_phase(false, deadline, deadline), NotifPhase::Off);
-        assert_eq!(notif_phase(true, deadline + Duration::from_secs(60), deadline), NotifPhase::Granted);
+        assert_eq!(notif_phase(false, false, bond + Duration::from_secs(9), deadline), NotifPhase::Pending);
+        assert_eq!(notif_phase(false, false, bond + Duration::from_secs(29), deadline), NotifPhase::Pending);
+        assert_eq!(notif_phase(true, false, bond + Duration::from_secs(30), deadline), NotifPhase::Granted);
+        // the phone's refusal inside the window: its question may still be up
+        assert_eq!(notif_phase(false, true, bond + Duration::from_secs(10), deadline), NotifPhase::Pending);
+        // the refusal past the prompt: off
+        assert_eq!(notif_phase(false, true, deadline, deadline), NotifPhase::Off);
+        assert_eq!(notif_phase(true, true, deadline + Duration::from_secs(60), deadline), NotifPhase::Granted);
+    }
+
+    #[test]
+    fn notifications_never_read_off_without_the_phones_refusal() {
+        // pairing.log 1797806246..338: the ANCS request hung 91 s after the bond, sharing was on;
+        // "off" showed at 45 s. With no answer either way it stays "checking"
+        let bond = Instant::now();
+        let deadline = notif_deadline(&mut Some(bond), bond);
+        for s in [45, 60, 91, 119] {
+            assert_eq!(notif_phase(false, false, bond + Duration::from_secs(s), deadline), NotifPhase::Pending, "{s} s");
+        }
+        // long after, still no answer: "not working yet" with the skip, never "off"
+        assert_eq!(notif_phase(false, false, bond + NOTIF_UNSURE_AFTER, deadline), NotifPhase::Unsure);
+        // the subscription, whenever it comes, wins
+        assert_eq!(notif_phase(true, false, bond + Duration::from_secs(92), deadline), NotifPhase::Granted);
+    }
+
+    #[test]
+    fn contacts_pulls_space_out_after_failures() {
+        let t = Instant::now();
+        let mut p = PullPace::default();
+        assert!(p.due(t));
+        let mut at = t;
+        for want in [5, 10, 20, 30, 60, 60] {
+            p.pulled(false, at);
+            assert!(!p.due(at + Duration::from_secs(want) - Duration::from_millis(1)));
+            at += Duration::from_secs(want);
+            assert!(p.due(at), "{want} s");
+        }
+        // the phone back in the foreground: at once, the spacing kept for the next failure
+        p.pulled(false, at);
+        p.retry_now();
+        assert!(p.due(at));
+        p.pulled(true, at);
+        assert_eq!(p.fails, 0);
+        assert!(p.due(at));
+    }
+
+    #[test]
+    fn the_notifications_prompt_has_time() {
         assert!(NOTIF_PROMPT_WINDOW >= Duration::from_secs(30));
     }
 
@@ -4368,12 +4587,40 @@ mod tests {
 
     #[test]
     fn a_refused_pull_means_sync_contacts_is_off() {
-        // what phone.log showed on every pull
-        assert!(contacts_off("Turn on Sync Contacts for this PC in the iPhone's Bluetooth settings."));
-        assert!(contacts_off("PBAP: Forbidden"));
-        assert!(!contacts_off("No paired iPhone. Pair it in Windows Bluetooth settings."));
+        use phone_windows::pbap::{ConnectError, Failure};
+        // what phone.log showed on every pull before 1797806394: OBEX Forbidden
+        assert_eq!(contacts_seen(&Failure::Refused), ContactsSeen::Refused);
+        // the socket never opened: the phone was not asked, so neither "off" nor "tap Allow"
+        assert_eq!(contacts_seen(&Failure::Unreachable(ConnectError::Wsa(10055))), ContactsSeen::Unreachable);
+        assert_eq!(contacts_seen(&Failure::Unreachable(ConnectError::Wsa(10060))), ContactsSeen::Unreachable);
+        assert_eq!(contacts_seen(&Failure::Unreachable(ConnectError::TimedOut(20))), ContactsSeen::Unreachable);
+        assert_eq!(contacts_seen(&Failure::Unreachable(ConnectError::Busy)), ContactsSeen::NoAnswer);
+        // reached, then no answer: iOS may be holding the session while it asks
+        assert_eq!(contacts_seen(&Failure::Session), ContactsSeen::NoAnswer);
+        assert_eq!(contacts_seen(&Failure::Busy), ContactsSeen::NoAnswer);
+        assert_eq!(contacts_seen(&Failure::NoPhone), ContactsSeen::NoAnswer);
         let t = contacts_off_text();
-        assert!(t.starts_with("Contacts sync is off on the iPhone.") && !t.contains('\u{2014}'));
+        assert!(t.starts_with("The iPhone does not share contacts yet.") && t.contains("Sync Contacts") && !t.contains('\u{2014}'));
+    }
+
+    #[test]
+    fn unreachable_contacts_offer_the_skip_after_a_few_tries() {
+        CONTACTS_UNREACHABLE.store(0, Ordering::SeqCst);
+        let u = Some(ContactsSeen::Unreachable);
+        assert_eq!(count_unreachable(u), 1);
+        let (t, skip) = contacts_unreachable_view(1);
+        assert!(!skip && t.contains("contacts service") && !t.contains("Allow"));
+        assert_eq!(count_unreachable(u), 2);
+        assert_eq!(count_unreachable(u), UNREACHABLE_SKIP_AFTER);
+        let (t, skip) = contacts_unreachable_view(UNREACHABLE_SKIP_AFTER);
+        assert!(skip && t.contains("Bluetooth off and on"));
+        for t in [contacts_unreachable_view(1).0, contacts_unreachable_view(9).0] {
+            assert!(!t.contains('\u{2014}') && !t.contains('\u{2013}'), "{t}");
+        }
+        // any other answer ends the streak
+        assert_eq!(count_unreachable(Some(ContactsSeen::Refused)), 0);
+        assert_eq!(count_unreachable(u), 1);
+        assert_eq!(count_unreachable(None), 0);
     }
 
     #[test]
@@ -4447,35 +4694,6 @@ mod tests {
             assert!(!t.contains('\u{2014}') && !t.contains('\u{2013}'));
             assert!(t.chars().next().unwrap().is_uppercase());
         }
-    }
-
-    #[test]
-    fn a_setup_left_part_way_resumes_at_its_first_unfinished_step() {
-        let saved = serde_json::json!([
-            ["app_bluetooth", "done"], ["pair", "done"], ["notifications", "done"], ["classic", "done"],
-            ["contacts", "skipped"], ["perm_photos", "needs"], ["nonsense", "done"]
-        ]);
-        // a bad entry drops the list rather than guessing; a clean one keeps only settled steps
-        assert!(parse_steps(saved).is_empty());
-        let saved = serde_json::json!([
-            ["app_bluetooth", "done"], ["pair", "done"], ["notifications", "done"], ["classic", "done"],
-            ["contacts", "skipped"], ["perm_photos", "waiting"]
-        ]);
-        let steps = parse_steps(saved);
-        assert_eq!(steps.len(), 5);
-        assert!(!steps.iter().any(|(id, _)| *id == StepId::PermPhotos));
-        // with both bonds the pairing is never asked again
-        let all = resumable(&steps, true, true);
-        assert_eq!(all, steps);
-        let first_left = StepId::ALL.iter().copied().find(|id| !all.iter().any(|(d, _)| d == id));
-        assert_eq!(first_left, Some(StepId::PermPhotos));
-        // the LE bond went away: the phone pairs from scratch, a fresh attempt with nothing kept
-        assert!(resumable(&steps, false, true).is_empty());
-        let no_classic = resumable(&steps, true, false);
-        assert!(!no_classic.iter().any(|(id, _)| matches!(id, StepId::Classic | StepId::Contacts)));
-        // a run that never paired keeps nothing (an old phone settled these on its own)
-        let unpaired = parse_steps(serde_json::json!([["classic", "done"], ["contacts", "done"]]));
-        assert!(resumable(&unpaired, true, true).is_empty());
     }
 
     #[test]

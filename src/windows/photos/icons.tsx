@@ -1,6 +1,7 @@
 // Icons from Framework7 Icons (MIT, the framework7-icons package), drawn after SF Symbols, 56 unit
 // viewBox. Live is our own: Framework7 has no live photo glyph.
 import type { ReactNode } from "react";
+import { useSpin } from "../../lib/spin";
 import chevronLeft from "framework7-icons/svg/chevron_left.svg?raw";
 import chevronRight from "framework7-icons/svg/chevron_right.svg?raw";
 import chevronDown from "framework7-icons/svg/chevron_down.svg?raw";
@@ -126,7 +127,7 @@ export const RawIcon = (p: P) => (
 );
 
 export const Spinner = ({ size = 18 }: P) => (
-  <svg className="ph-spin" width={size} height={size} viewBox="0 0 20 20" aria-hidden="true">
+  <svg ref={useSpin<SVGSVGElement>()} width={size} height={size} viewBox="0 0 20 20" aria-hidden="true">
     <circle cx="10" cy="10" r="7.5" fill="none" stroke="currentColor" strokeOpacity=".22" strokeWidth="2.2" />
     <path d="M10 2.5a7.5 7.5 0 0 1 7.5 7.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
   </svg>

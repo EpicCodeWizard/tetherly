@@ -73,16 +73,42 @@ fn publish() {
     }
 }
 
-fn send_phone(v: serde_json::Value) {
-    if let Some(tx) = lock(&TO_PHONE).as_ref() {
-        let _ = tx.send(v.to_string());
+fn trace(body: serde_json::Value) {
+    crate::connectivity::log_line(serde_json::json!({ "assistive": body }));
+}
+
+/// False when there is no channel to the phone (the message is dropped; `ensure_open` sends
+/// the current state once one opens).
+fn send_phone(v: serde_json::Value) -> bool {
+    match lock(&TO_PHONE).as_ref() {
+        Some(tx) => tx.send(v.to_string()).is_ok(),
+        None => false,
     }
 }
 
-/// What the phone needs to decide on its modal.
+/// Tells the phone whether to show its modal; with no channel, opens one first.
 fn tell_remote() {
     let on = HID_UP.load(Ordering::SeqCst) && mouse_on();
-    send_phone(serde_json::json!({ "type": "remote", "on": on }));
+    if send_phone(serde_json::json!({ "type": "remote", "on": on })) {
+        trace(serde_json::json!({ "sent": "remote", "on": on }));
+    } else {
+        trace(serde_json::json!({ "unsent": "remote", "on": on, "why": "no channel" }));
+        ensure_open();
+    }
+}
+
+/// Opens the channel if it is not open (one attempt at a time), then tells the phone the state.
+fn ensure_open() {
+    if APP.get().is_none() || lock(&TO_PHONE).is_some() || OPENING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let _ = std::thread::Builder::new().name("assistive-open".into()).spawn(|| {
+        let opened = lock(&TO_PHONE).is_none() && open_channel().is_ok();
+        OPENING.store(false, Ordering::SeqCst);
+        if opened {
+            tell_remote();
+        }
+    });
 }
 
 /// The remote control state changed: the phone and the desktop hear it, and the mirror window
@@ -119,20 +145,12 @@ pub fn observe(ev: &HostEvent) {
     }
 }
 
-/// From the data link's event loop: every up opens the service (once at a time).
+/// From the data link's event loop: a link coming up, or the active link moving to another
+/// transport (which ends the channel with Moved), opens the service again.
 pub fn on_datalink(e: &datalink::Event) {
-    if !matches!(e, datalink::Event::Up { .. }) || APP.get().is_none() || lock(&TO_PHONE).is_some() {
-        return;
+    if matches!(e, datalink::Event::Up { .. } | datalink::Event::Active { transport: Some(_) }) {
+        ensure_open();
     }
-    if OPENING.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    let _ = std::thread::Builder::new().name("assistive-open".into()).spawn(|| {
-        if lock(&TO_PHONE).is_none() && open_channel().is_ok() {
-            tell_remote();
-        }
-        OPENING.store(false, Ordering::SeqCst);
-    });
 }
 
 fn on_phone_line(line: &str) {
@@ -143,6 +161,9 @@ fn on_phone_line(line: &str) {
     let Some(on) = v.get("on").and_then(|o| o.as_bool()) else { return };
     let was = lock(&PHONE_ON).replace(on);
     if was != Some(on) {
+        trace(serde_json::json!({ "phone": "assistive", "on": on }));
+    }
+    if was != Some(on) {
         publish();
     }
 }
@@ -151,7 +172,11 @@ fn on_phone_line(line: &str) {
 fn open_channel() -> Result<(), String> {
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     let l = datalink::Link::global();
-    let ch = l.open(SERVICE, datalink::Priority::Interactive).map_err(|e| format!("{e:?}"))?;
+    let ch = l.open(SERVICE, datalink::Priority::Interactive).map_err(|e| {
+        trace(serde_json::json!({ "open": "failed", "error": format!("{e:?}") }));
+        format!("{e:?}")
+    })?;
+    trace(serde_json::json!({ "open": "ok" }));
     let (r, mut w) = tokio::io::split(ch);
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     let generation = GEN.fetch_add(1, Ordering::SeqCst) + 1;
@@ -166,7 +191,14 @@ fn open_channel() -> Result<(), String> {
             *lock(&TO_PHONE) = None;
             // the phone's word is old once its channel is gone
             *lock(&PHONE_ON) = None;
-            let _ = std::thread::Builder::new().name("assistive-closed".into()).spawn(publish);
+            let _ = std::thread::Builder::new().name("assistive-closed".into()).spawn(|| {
+                trace(serde_json::json!({ "channel": "closed" }));
+                publish();
+                // a moved channel (the link switched transport) opens again on the new one; with
+                // nothing up the open fails and the next up retries
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                ensure_open();
+            });
         }
     });
     l.runtime().spawn(async move {
@@ -193,7 +225,7 @@ pub fn assistive_prompt() -> Result<(), String> {
         return Err(i18n::t("screen.assistiveNotConnected").into());
     }
     tell_remote();
-    send_phone(serde_json::json!({ "type": "show" }));
+    let _ = send_phone(serde_json::json!({ "type": "show" }));
     Ok(())
 }
 

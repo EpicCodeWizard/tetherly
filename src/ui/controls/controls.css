@@ -62,11 +62,13 @@
 .ui-switch-knob {
   position: absolute; top: 2px; left: 2px; width: 37px; height: 24px; border-radius: 12px;
   background: #fff; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.15), 0 3px 1px rgba(0, 0, 0, 0.06);
-  transition: transform 0.24s cubic-bezier(0.3, 1.3, 0.5, 1), width 0.16s ease;
+  transform-origin: left; transform: translateX(0) scaleX(1);
+  transition: transform 0.24s cubic-bezier(0.3, 1.3, 0.5, 1);
 }
-.ui-switch.on .ui-switch-knob { transform: translateX(22px); }
-.ui-switch:active:not(:disabled) .ui-switch-knob { width: 41px; }
-.ui-switch.on:active:not(:disabled) .ui-switch-knob { transform: translateX(18px); }
+.ui-switch.on .ui-switch-knob { transform: translateX(22px) scaleX(1); }
+/* pressed, the knob stretches to 41px: scaled, not resized, so nothing lays out */
+.ui-switch:active:not(:disabled) .ui-switch-knob { transform: translateX(0) scaleX(1.108); }
+.ui-switch.on:active:not(:disabled) .ui-switch-knob { transform: translateX(18px) scaleX(1.108); }
 .ui-switch:disabled { opacity: 0.4; cursor: default; }
 .ui-switch:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--ios-grouped-cell), 0 0 0 4px var(--ios-blue); }
 
@@ -141,10 +143,11 @@
   width: 92px; height: 32px; padding: 0 10px; border: 0; border-radius: 8px;
   background: var(--ios-fill-3); color: var(--ios-label); caret-color: var(--ios-blue);
   font: inherit; font-size: 17px; letter-spacing: -0.02em; text-align: right; font-variant-numeric: tabular-nums;
-  user-select: text; transition: box-shadow 0.12s ease;
+  user-select: text; outline: 2px solid transparent; outline-offset: 0; transition: outline-color 0.12s ease;
 }
 .ui-field.wide input { width: 220px; text-align: left; font-variant-numeric: normal; }
-.ui-field input:focus { outline: none; box-shadow: 0 0 0 2px var(--ios-blue); }
+/* the focus ring is an outline: it fades in without a shadow repaint */
+.ui-field input:focus { outline-color: var(--ios-blue); }
 .ui-field.disabled { opacity: 0.4; }
 .ui-field-unit { color: var(--ios-label-2); font-size: 17px; letter-spacing: -0.02em; }
 

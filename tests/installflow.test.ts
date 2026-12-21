@@ -95,3 +95,33 @@ test("the phone leaving before the install goes back to the cable step", () => {
   assert.equal(s.stage, "cable");
   assert.match(cableOf({ outcome: "apple_service_missing", message: "", devices: [] }).text, /iPhone service/);
 });
+
+test("a poll or progress event that changes nothing returns the same state", () => {
+  const s = run([{ type: "devices", report: phone("ready") }]);
+  assert.equal(reduce(s, { type: "devices", report: phone("ready") }), s);
+  const waiting = run([{ type: "devices", report: none }]);
+  assert.equal(reduce(waiting, { type: "devices", report: none }), waiting);
+  assert.notEqual(reduce(waiting, { type: "devices", report: phone("locked") }), waiting);
+  let i = run([{ type: "accounts", list: [{ apple_id: "a", has_session: true }] }, { type: "devices", report: phone("ready") }, { type: "install_start" }]);
+  i = reduce(i, { type: "progress", event: { op: "install", kind: "step", step: "sign", title: "Sign the app", status: "started" } });
+  assert.equal(reduce(i, { type: "progress", event: { op: "install", kind: "log" } }), i);
+  assert.equal(reduce(i, { type: "progress", event: { op: "install", kind: "step", step: "sign", title: "Sign the app", status: "started" } }), i);
+});
+
+test("a saved Apple ID whose session ended prefills the form, and an expired session falls back to it", () => {
+  const ended = run([{ type: "accounts", list: [{ apple_id: "a@b.c", has_session: false }] }, { type: "devices", report: phone("ready") }]);
+  assert.equal(ended.account, null);
+  assert.equal(ended.prefill, "a@b.c");
+  assert.equal(ended.stage, "signin");
+
+  let s = run([{ type: "accounts", list: [{ apple_id: "a@b.c", has_session: true }] }, { type: "devices", report: phone("ready") }, { type: "install_start" }]);
+  s = reduce(s, { type: "install_done", report: { outcome: "needs_sign_in", message: "", installed: false, failed_step: null } });
+  assert.equal(s.stage, "signin");
+  assert.equal(s.account, null);
+  assert.equal(s.prefill, "a@b.c");
+  assert.match(s.error, /password/);
+  // signing in again goes back to ready, and signing out clears the prefill
+  const back = reduce(s, { type: "signin_done", report: { outcome: "ok", message: "", account: { apple_id: "a@b.c", has_session: true } }, apple_id: "a@b.c" });
+  assert.equal(back.stage, "ready");
+  assert.equal(reduce(back, { type: "use_other_id" }).prefill, "");
+});

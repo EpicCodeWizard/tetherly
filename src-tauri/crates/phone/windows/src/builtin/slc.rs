@@ -42,6 +42,7 @@ impl RunSlc for BtRfcommSocket {
                             log.push(">> SLC ESTABLISHED".into());
                             return Ok(log);
                         }
+                        SlcAction::InCall => return Err("a call is in progress".into()),
                         SlcAction::Failed(msg) => return Err(msg),
                     }
                 }
@@ -78,6 +79,7 @@ impl RunSlc for RfcommAtEngine {
                             log.push(">> SLC established".into());
                             return Ok(log);
                         }
+                        SlcAction::InCall => return Err("a call is in progress".into()),
                         SlcAction::Failed(msg) => return Err(msg),
                     }
                 }

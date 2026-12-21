@@ -134,12 +134,13 @@
 .av-btn {
   height: 34px; padding: 0 14px; border: 0; border-radius: 17px; white-space: nowrap; cursor: pointer;
   background: var(--ios-fill-3); color: var(--ios-blue); font: inherit; font-size: 15px; font-weight: 600; letter-spacing: -0.015em;
-  transition: background-color 0.12s ease, filter 0.12s ease;
+  transition: background-color 0.12s ease;
 }
 .av-btn:hover:not(:disabled) { background: var(--ios-fill-2); }
 .av-btn:disabled { opacity: 0.4; cursor: default; }
 .av-btn-primary { background: var(--ios-blue); color: #fff; }
-.av-btn-primary:hover:not(:disabled) { background: var(--ios-blue); filter: brightness(1.08); }
+/* a lighter blue, as brightness(1.08) looked, without a filter repaint */
+.av-btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ios-blue), #fff 8%); }
 
 .av-search { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-top: 12px; min-width: 0; }
 .av-search > :first-child { flex: 1 1 200px; min-width: 0; }

@@ -1,8 +1,8 @@
-import { memo, useState } from "react";
+import { memo, useCallback, useState } from "react";
 
 import { t, type Key } from "../i18n";
 import Tooltip from "../ui/Tooltip";
-import { linkKey, linkName, mbpsShort, useDataLinkStatus, useLiveProbe, wifiMethodName, type MethodSeen } from "../lib/datalink";
+import { linkKey, linkName, mbpsShort, useDataLinkSelect, useDataLinkStatus, useLiveProbe, useLiveProbeSelect, wifiMethodName, type MethodSeen } from "../lib/datalink";
 import type { DataLinkStatus, ProbeOutcome, TransportId } from "../lib/types";
 import "./probe-panel.css";
 
@@ -114,11 +114,41 @@ function methodTip(stage: Stage, m: MethodSeen, info: Info | undefined): string 
 /** The data link's background Wi-Fi link probe, live, as a collapsible side strip. Reads the link's
  * store itself, so a probe step renders this strip only, not the main window. */
 function ProbePanel() {
-  const status = useDataLinkStatus();
-  const live = useLiveProbe();
   // collapsed at every launch; opening it lasts until the window closes
   const [collapsed, setCollapsed] = useState(true);
-  const toggle = () => setCollapsed((c) => !c);
+  const toggle = useCallback(() => setCollapsed((c) => !c), []);
+  return collapsed ? <ProbeRail onOpen={toggle} /> : <ProbeDetails onHide={toggle} />;
+}
+
+/** The collapsed strip: it reads only whether there is a probe to show and whether it runs, so
+ * the per-method build below runs only while the panel is open. */
+function ProbeRail({ onOpen }: { onOpen(): void }) {
+  const started = useLiveProbeSelect((l) => !!l.started);
+  const ended = useLiveProbeSelect((l) => !!l.result);
+  const liveWaiting = useLiveProbeSelect((l) => !!l.waiting);
+  const running = useDataLinkSelect((s) => !!s?.probe_running) && !ended;
+  const waiting = useDataLinkSelect((s) => !!s?.probe_waiting) && liveWaiting;
+  const earlier = useDataLinkSelect((s) => {
+    const last = s?.last_probe;
+    return !!last && (last.step === "finished" || (last.step === "skipped" && !!s?.probe_done));
+  });
+  if (!started && !earlier && !waiting) return null;
+  const title = running ? t("probe.titleRunning") : t("probe.title");
+  return (
+    <aside className="probe-side probe-collapsed" aria-label={title}>
+      <Tooltip text={t("probe.showDetails", { title })} side="bottom">
+        <button className="probe-rail" onClick={onOpen} aria-expanded={false}>
+          <span className={`probe-pulse ${running ? "probe-pulse-on" : ""}`} />
+          <span className="probe-rail-label">{t("probe.rail")}</span>
+        </button>
+      </Tooltip>
+    </aside>
+  );
+}
+
+function ProbeDetails({ onHide }: { onHide(): void }) {
+  const status = useDataLinkStatus();
+  const live = useLiveProbe();
 
   const last = status?.last_probe ?? null;
   // a run's end from before this window opened still shows, a cut short one too
@@ -159,26 +189,14 @@ function ProbePanel() {
   const tested = [...ranked, ...outside];
   const title = running ? t("probe.titleRunning") : t("probe.title");
 
-  if (collapsed) {
-    return (
-      <aside className="probe-side probe-collapsed" aria-label={title}>
-        <Tooltip text={t("probe.showDetails", { title })} side="bottom">
-          <button className="probe-rail" onClick={toggle} aria-expanded={false}>
-            <span className={`probe-pulse ${running ? "probe-pulse-on" : ""}`} />
-            <span className="probe-rail-label">{t("probe.rail")}</span>
-          </button>
-        </Tooltip>
-      </aside>
-    );
-  }
-
   return (
-    <aside className="probe-side" aria-label={title} aria-live="polite">
+    <aside className="probe-side" aria-label={title}>
       <header className="probe-head">
         <span className={`probe-pulse ${running ? "probe-pulse-on" : ""}`} />
-        <h2 className="probe-title">{title}</h2>
+        {/* the title and the result are announced, not every method row as it changes */}
+        <h2 className="probe-title" aria-live="polite">{title}</h2>
         <Tooltip text={t("probe.hide")} side="bottom">
-          <button className="probe-hide" onClick={toggle} aria-expanded aria-label={t("probe.hideLabel")}>
+          <button className="probe-hide" onClick={onHide} aria-expanded aria-label={t("probe.hideLabel")}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden>
               <path d="M9 6l6 6-6 6" />
             </svg>
@@ -275,37 +293,39 @@ function ProbePanel() {
         </>
       )}
 
-      {waiting && !running && (
-        <div className="probe-result probe-result-saved">
-          <div className="probe-result-head">{t("probe.waitingTitle")}</div>
-          <div className="probe-result-msg">{t("probe.waitingMsg", { via: via(waiting.via) })}</div>
-        </div>
-      )}
-
-      {result && saved && (
-        <div className="probe-result probe-result-saved">
-          <div className="probe-result-head">{t("probe.savedTitle")}</div>
-          <div className="probe-result-msg">
-            {live.cached ? t("probe.savedCame", { worked: live.cached.worked, methods: live.cached.methods }) : t("probe.savedUnfinished")}
+      <div className="probe-live" aria-live="polite">
+        {waiting && !running && (
+          <div className="probe-result probe-result-saved">
+            <div className="probe-result-head">{t("probe.waitingTitle")}</div>
+            <div className="probe-result-msg">{t("probe.waitingMsg", { via: via(waiting.via) })}</div>
           </div>
-        </div>
-      )}
+        )}
 
-      {result && !saved && (
-        <div className={`probe-result ${result.outcome === "link_chosen" ? "probe-result-ok" : "probe-result-bad"}`}>
-          <div className="probe-result-head">{OUTCOME[result.outcome] ? t(OUTCOME[result.outcome]) : result.outcome}</div>
-          {result.outcome === "link_chosen" && chosen ? (
-            <div className="probe-result-link">
-              {linkName(chosen)}
-              {chosenSpeed?.mbps != null && <span className="probe-speed"> {mbpsShort(chosenSpeed.mbps)}</span>}
-              {chosenSpeed?.testing && <span className="probe-speed">{t("probe.chosenTesting")}</span>}
+        {result && saved && (
+          <div className="probe-result probe-result-saved">
+            <div className="probe-result-head">{t("probe.savedTitle")}</div>
+            <div className="probe-result-msg">
+              {live.cached ? t("probe.savedCame", { worked: live.cached.worked, methods: live.cached.methods }) : t("probe.savedUnfinished")}
             </div>
-          ) : (
-            result.message && <div className="probe-result-msg">{result.message}</div>
-          )}
-          {result.outcome === "network_unavailable" && <div className="probe-result-msg">{t("probe.stillWork")}</div>}
-        </div>
-      )}
+          </div>
+        )}
+
+        {result && !saved && (
+          <div className={`probe-result ${result.outcome === "link_chosen" ? "probe-result-ok" : "probe-result-bad"}`}>
+            <div className="probe-result-head">{OUTCOME[result.outcome] ? t(OUTCOME[result.outcome]) : result.outcome}</div>
+            {result.outcome === "link_chosen" && chosen ? (
+              <div className="probe-result-link">
+                {linkName(chosen)}
+                {chosenSpeed?.mbps != null && <span className="probe-speed"> {mbpsShort(chosenSpeed.mbps)}</span>}
+                {chosenSpeed?.testing && <span className="probe-speed">{t("probe.chosenTesting")}</span>}
+              </div>
+            ) : (
+              result.message && <div className="probe-result-msg">{result.message}</div>
+            )}
+            {result.outcome === "network_unavailable" && <div className="probe-result-msg">{t("probe.stillWork")}</div>}
+          </div>
+        )}
+      </div>
     </aside>
   );
 }

@@ -36,6 +36,25 @@ where
     rx.await.map_err(|_| "the worker thread ended without a result".to_string())?
 }
 
+/// A blocking call (one that starts its own runtime, like the Apple login) on a thread of its own,
+/// with a panic as an error text.
+pub async fn blocking<T, F>(f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> Result<T, String> + Send + 'static,
+{
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("sideload".into())
+        .stack_size(16 << 20)
+        .spawn(move || {
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+            let _ = tx.send(r.unwrap_or_else(|p| Err(panic_text(p))));
+        })
+        .map_err(|e| format!("cannot start a thread: {e}"))?;
+    rx.await.map_err(|_| "the worker thread ended without a result".to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

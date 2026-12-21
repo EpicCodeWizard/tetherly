@@ -15,6 +15,9 @@ pub struct SlcConfig {
     /// `<vendor>-<product>-<version>`, e.g. "05AC-1234-0100".
     pub xapl_vendor: String,
     pub xapl_features: u8,
+    /// Stop before `AT+CMER` when `AT+CIND?` shows an active or held call ([`SlcAction::InCall`]).
+    /// Without a service level connection iOS has no Hands-Free unit to route that call to.
+    pub stop_in_call: bool,
 }
 
 impl Default for SlcConfig {
@@ -25,6 +28,7 @@ impl Default for SlcConfig {
             xapl_vendor: "05AC-1234-0100".into(),
             // battery only: no Siri status, as Siri over HFP would open call audio here
             xapl_features: crate::profile::apple::xapl_feature::BATTERY,
+            stop_in_call: false,
         }
     }
 }
@@ -44,6 +48,8 @@ pub enum SlcAction {
     Send(Vec<u8>),
     /// The mandatory SLC steps are complete; the link is usable.
     Established,
+    /// A call is in progress ([`SlcConfig::stop_in_call`]): nothing more was sent, close the link.
+    InCall,
     Failed(String),
 }
 
@@ -125,6 +131,13 @@ impl Slc {
             _ => return out, // unsolicited lines mid-handshake
         }
 
+        if await_ == Await::CindRead && self.config.stop_in_call && self.in_call() {
+            self.queue.clear();
+            self.await_ = None;
+            out.push(SlcAction::InCall);
+            return out;
+        }
+
         // the rest of the plan depends on the AG features
         if await_ == Await::Brsf {
             self.build_plan();
@@ -152,6 +165,11 @@ impl Slc {
             self.established = true;
             out.push(SlcAction::Established);
         }
+    }
+
+    /// An active or held call, from `AT+CIND?`. A ringing call alone is not: the PC shows it.
+    fn in_call(&self) -> bool {
+        self.indicators.call() == 1 || self.indicators.callheld() != 0
     }
 
     fn chld_pending(&self) -> bool {
@@ -237,6 +255,7 @@ mod tests {
                         SlcAction::Send(b) => pending.insert(0, b),
                         SlcAction::Established => established = true,
                         SlcAction::Failed(e) => panic!("SLC failed: {e}"),
+                        SlcAction::InCall => panic!("stopped for a call"),
                     }
                 }
             }
@@ -262,6 +281,46 @@ mod tests {
         assert_eq!(slc.indicators.index_of("callheld"), Some(7));
         assert_eq!(slc.indicators.service(), 1);
         assert_eq!(slc.indicators.signal(), 4);
+    }
+
+    /// Runs the SLC against `cind` as the `AT+CIND?` values; true when it stopped for a call.
+    fn stops_with(cind: &'static [u8]) -> (bool, Vec<String>) {
+        let mut slc = Slc::new(SlcConfig { stop_in_call: true, ..SlcConfig::default() });
+        let mut parser = AtParser::new();
+        let mut sent = Vec::new();
+        let mut pending = vec![slc.begin()];
+        let mut stopped = false;
+        while let Some(cmd_bytes) = pending.pop() {
+            let cmd_str = String::from_utf8_lossy(&cmd_bytes).trim().to_string();
+            sent.push(cmd_str.clone());
+            let reply = if cmd_str.starts_with("AT+CIND?") { cind } else { fake_ag_reply(&cmd_str) };
+            for line in parser.push(reply) {
+                for action in slc.handle(&line) {
+                    match action {
+                        SlcAction::Send(b) => pending.insert(0, b),
+                        SlcAction::InCall => stopped = true,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        (stopped, sent)
+    }
+
+    /// No CMER during a call: without an SLC iOS has no Hands-Free unit to move the call's audio to.
+    #[test]
+    fn a_call_in_progress_stops_before_cmer() {
+        for cind in [&b"\r\n+CIND: 1,0,1,4,0,3,0\r\nOK\r\n"[..], b"\r\n+CIND: 0,0,1,4,0,3,2\r\nOK\r\n"] {
+            let (stopped, sent) = stops_with(cind);
+            assert!(stopped);
+            assert!(!sent.iter().any(|s| s.starts_with("AT+CMER")));
+        }
+        // ringing only, or no call: the link comes up so the PC can show and answer it
+        for cind in [&b"\r\n+CIND: 0,1,1,4,0,3,0\r\nOK\r\n"[..], b"\r\n+CIND: 0,0,1,4,0,3,0\r\nOK\r\n"] {
+            let (stopped, sent) = stops_with(cind);
+            assert!(!stopped);
+            assert!(sent.iter().any(|s| s.starts_with("AT+CMER")));
+        }
     }
 
     #[test]

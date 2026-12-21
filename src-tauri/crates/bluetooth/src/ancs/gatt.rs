@@ -5,7 +5,7 @@ use super::ancs_ids::uuid;
 use super::error::{AppError, AppResult};
 use crate::com::{buffer_from_bytes, bytes_from_buffer};
 use std::time::Duration;
-use windows::core::{Ref, GUID};
+use windows::core::{Ref, RuntimeType, GUID};
 use windows::Devices::Bluetooth::GenericAttributeProfile::{
     GattCharacteristic, GattClientCharacteristicConfigurationDescriptorValue,
     GattCommunicationStatus, GattDeviceService, GattValueChangedEventArgs, GattWriteResult,
@@ -27,6 +27,39 @@ pub struct Notify {
     pub bytes: Vec<u8>,
     /// Start of the latency timeline.
     pub at: std::time::Instant,
+}
+
+/// The longest one GATT request waits for the phone. A request normally answers in under 2 s;
+/// right after a new bond one was seen hanging for 91 s, until the phone dropped the link, which
+/// held setup's notifications check at "off" the whole time. Past this the attempt fails as
+/// "timed out" and the driver reconnects at once.
+pub const OP_LIMIT: Duration = Duration::from_secs(8);
+
+/// Awaits a WinRT GATT request for at most `limit`, cancelling it past that. Never blocks the
+/// thread (a blocking `join` cannot be timed out).
+pub(crate) async fn within<T: RuntimeType + 'static>(
+    op: windows_future::IAsyncOperation<T>,
+    limit: Duration,
+    what: &str,
+) -> AppResult<T> {
+    let cancel = op.clone();
+    match tokio::time::timeout(limit, op).await {
+        Ok(r) => Ok(r?),
+        Err(_) => {
+            let _ = cancel.Cancel();
+            Err(AppError::Bluetooth(timed_out_text(what, limit)))
+        }
+    }
+}
+
+/// The error text of a GATT request that got no answer; [`is_timed_out`] knows it.
+pub fn timed_out_text(what: &str, limit: Duration) -> String {
+    format!("{what} timed out after {} s: the phone did not answer", limit.as_secs())
+}
+
+/// A request that got no answer: not an answer about the bond or notification sharing.
+pub fn is_timed_out(detail: &str) -> bool {
+    detail.contains("timed out after") && detail.contains("the phone did not answer")
 }
 
 pub struct AncsClient {
@@ -79,7 +112,7 @@ impl AncsClient {
         super::timing::mark("ANCS service");
 
         // one lookup for all three, cache first; the per-characteristic retry is the fallback
-        let [cp, ns, ds] = Self::all_characteristics(&service);
+        let [cp, ns, ds] = Self::all_characteristics(&service).await?;
         // iOS can expose the service before its characteristics are readable (status 3)
         let control_point = match cp {
             Some(c) => c,
@@ -105,8 +138,10 @@ impl AncsClient {
                 return Err(e);
             }
         };
-        let ns_res = Self::finish_subscribe(&notification_source, ns_sub);
-        let ds_res = Self::finish_subscribe(&data_source, ds_sub);
+        let (ns_res, ds_res) = tokio::join!(
+            Self::finish_subscribe(&notification_source, ns_sub),
+            Self::finish_subscribe(&data_source, ds_sub),
+        );
         let (ns_token, ds_token) = match (ns_res, ds_res) {
             (Ok(n), Ok(d)) => (n, d),
             (Ok(n), Err(e)) => {
@@ -152,10 +187,12 @@ impl AncsClient {
     ) -> AppResult<GattDeviceService> {
         // Windows' cache answers without air traffic; a fresh read only when it has nothing
         for mode in [BluetoothCacheMode::Cached, BluetoothCacheMode::Uncached] {
-            if let Ok(result) = device
-                .GetGattServicesForUuidWithCacheModeAsync(ancs_uuid, mode)
-                .and_then(|op| op.join())
-            {
+            let op = match device.GetGattServicesForUuidWithCacheModeAsync(ancs_uuid, mode) {
+                Ok(op) => op,
+                Err(_) => continue,
+            };
+            // a hang is no answer: the retry loop below has the same bound
+            if let Ok(result) = within(op, OP_LIMIT, "ANCS service discovery").await {
                 match result.Status()? {
                     GattCommunicationStatus::Success => {
                         let services = result.Services()?;
@@ -176,7 +213,7 @@ impl AncsClient {
         let mut last_err: Option<AppError> = None;
         loop {
             match device.GetGattServicesForUuidAsync(ancs_uuid) {
-                Ok(op) => match op.join() {
+                Ok(op) => match within(op, OP_LIMIT, "ANCS service discovery").await {
                     Ok(result) => {
                         let status = result.Status()?;
                         if status == GattCommunicationStatus::Success {
@@ -190,7 +227,7 @@ impl AncsClient {
                             ));
                         }
                     }
-                    Err(e) => last_err = Some(e.into()),
+                    Err(e) => last_err = Some(e),
                 },
                 Err(e) => last_err = Some(e.into()),
             }
@@ -213,10 +250,11 @@ impl AncsClient {
         let deadline = tokio::time::Instant::now() + timeout;
         let uuid = GUID::from_u128(char_uuid);
         loop {
-            match service
-                .GetCharacteristicsForUuidAsync(uuid)
-                .and_then(|op| op.join())
-            {
+            let res = match service.GetCharacteristicsForUuidAsync(uuid) {
+                Ok(op) => within(op, OP_LIMIT, &format!("{name} characteristic lookup")).await,
+                Err(e) => Err(e.into()),
+            };
+            match res {
                 Ok(result) => {
                     let status = result.Status()?;
                     if status == GattCommunicationStatus::Success {
@@ -231,8 +269,8 @@ impl AncsClient {
                     }
                 }
                 Err(e) => {
-                    if tokio::time::Instant::now() >= deadline {
-                        return Err(e.into());
+                    if is_timed_out(&e.to_string()) || tokio::time::Instant::now() >= deadline {
+                        return Err(e);
                     }
                 }
             }
@@ -246,13 +284,20 @@ impl AncsClient {
     }
 
     /// Control Point, Notification Source and Data Source in one lookup (cache, then the phone);
-    /// any missing one is `None`.
-    fn all_characteristics(service: &GattDeviceService) -> [Option<GattCharacteristic>; 3] {
+    /// any missing one is `None`. `Err` only when the phone did not answer at all: the link is
+    /// stuck, and a fresh connection does better than more requests on it.
+    async fn all_characteristics(service: &GattDeviceService) -> AppResult<[Option<GattCharacteristic>; 3]> {
         let want = [uuid::CONTROL_POINT, uuid::NOTIFICATION_SOURCE, uuid::DATA_SOURCE].map(GUID::from_u128);
         let mut found: [Option<GattCharacteristic>; 3] = [None, None, None];
         for mode in [BluetoothCacheMode::Cached, BluetoothCacheMode::Uncached] {
-            let Ok(result) = service.GetCharacteristicsWithCacheModeAsync(mode).and_then(|op| op.join()) else {
+            let Ok(op) = service.GetCharacteristicsWithCacheModeAsync(mode) else {
                 continue;
+            };
+            // this request hung after a fresh bond
+            let result = match within(op, OP_LIMIT, "ANCS characteristics").await {
+                Ok(r) => r,
+                Err(e) if is_timed_out(&e.to_string()) => return Err(e),
+                Err(_) => continue,
             };
             if result.Status() != Ok(GattCommunicationStatus::Success) {
                 continue;
@@ -270,7 +315,7 @@ impl AncsClient {
                 break;
             }
         }
-        found
+        Ok(found)
     }
 
     /// Hooks the value handler and puts the CCCD write on the air; [`Self::finish_subscribe`]
@@ -308,15 +353,15 @@ impl AncsClient {
         }
     }
 
-    fn finish_subscribe(
+    async fn finish_subscribe(
         characteristic: &GattCharacteristic,
         (token, op): (i64, windows_future::IAsyncOperation<GattWriteResult>),
     ) -> AppResult<i64> {
-        let result = match op.join() {
+        let result = match within(op, OP_LIMIT, "enabling notifications").await {
             Ok(r) => r,
             Err(e) => {
                 let _ = characteristic.RemoveValueChanged(token);
-                return Err(e.into());
+                return Err(e);
             }
         };
         let status = match result.Status() {

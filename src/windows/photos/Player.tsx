@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { fmt } from "./data";
 import { Check, Download, Ellipsis, Pause, Play, Ring, Speaker, SpeakerSlash } from "./icons";
 import Tooltip from "../../ui/Tooltip";
@@ -121,6 +121,8 @@ export default function Player({ el, src, decodes, dur, loading, onToggle, onDow
   const track = useRef<HTMLDivElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const scrub = useRef<{ wasPlaying: boolean } | null>(null);
+  const fill = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setLength(dur);
@@ -140,12 +142,24 @@ export default function Player({ el, src, decodes, dur, loading, onToggle, onDow
     };
   }, [el, dur]);
 
-  // the playhead moves every frame while playing, not only on timeupdate
+  // playhead and fill go through refs (60 Hz max); React state only follows timeupdate
+  const paint = (at: number) => {
+    const f = length > 0 ? Math.min(1, Math.max(0, at / length)) : 0;
+    if (fill.current) fill.current.style.transform = `scaleX(${f})`;
+    if (head.current) head.current.style.transform = `translateX(${f * 100}%)`;
+  };
+  const paintRef = useRef(paint);
+  paintRef.current = paint;
+  // while playing, the element is ahead of the last timeupdate
+  useLayoutEffect(() => paint(el && !el.paused && !scrub.current ? el.currentTime : time));
   useEffect(() => {
     if (!el || paused) return;
-    let r = requestAnimationFrame(function tick() {
-      setTime(el.currentTime);
+    let last = -Infinity;
+    let r = requestAnimationFrame(function tick(now) {
       r = requestAnimationFrame(tick);
+      if (now - last < 16) return;
+      last = now;
+      paintRef.current(el.currentTime);
     });
     return () => cancelAnimationFrame(r);
   }, [el, paused]);
@@ -214,7 +228,6 @@ export default function Player({ el, src, decodes, dur, loading, onToggle, onDow
   };
 
   const shown = Math.min(time, length);
-  const pct = length > 0 ? (shown / length) * 100 : 0;
   const left = Math.max(0, length - shown);
   const playing = !!el && !paused;
 
@@ -254,10 +267,12 @@ export default function Player({ el, src, decodes, dur, loading, onToggle, onDow
             </div>
           ) : (
             <div className="ph-vp-line" aria-hidden="true">
-              <div className="ph-vp-fill" style={{ width: `${pct}%` }} />
+              <div className="ph-vp-fill" ref={fill} />
             </div>
           )}
-          <div className="ph-vp-head" style={{ left: `${pct}%` }} aria-hidden="true" />
+          <div className="ph-vp-rail" ref={head} aria-hidden="true">
+            <div className="ph-vp-head" />
+          </div>
         </div>
         <span className="ph-vp-time" aria-hidden="true">
           {t("photos.player.remaining", { time: fmt.dur(Math.ceil(left)) })}

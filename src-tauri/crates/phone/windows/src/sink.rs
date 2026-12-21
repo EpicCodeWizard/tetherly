@@ -18,8 +18,6 @@ use tetherly_windows::setup::pnp;
 use tetherly_windows::setup::{Log, Opts, Outcome, Step};
 
 pub const A2DP_SERVICE: &str = "BthA2dp";
-/// Apple's Bluetooth vendor id in a BTHENUM instance id.
-const APPLE_VID: &str = "VID&0001004C";
 
 pub const DISABLE_SINK: Step = Step {
     id: "a2dp-sink-off",
@@ -37,17 +35,53 @@ pub const RESTORE_SINK: Step = Step {
     admin: true,
 };
 
-/// The iPhone by name (as the Hands-Free filter) or by Apple's vendor id.
-pub fn is_apple(d: &pnp::Device) -> bool {
-    d.name.to_ascii_lowercase().contains("iphone") || d.instance_id.to_ascii_uppercase().contains(APPLE_VID)
+/// Tells Tetherly which phone is its own: the classic addresses `identity.json` holds. Set in the
+/// app and in every `--tool` process before a setup step runs.
+static PHONE: Mutex<Option<fn() -> Vec<u64>>> = Mutex::new(None);
+
+pub fn set_phone_addresses(f: fn() -> Vec<u64>) {
+    *PHONE.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
 }
 
-pub fn is_iphone_a2dp_sink(d: &pnp::Device) -> bool {
-    d.service.eq_ignore_ascii_case(A2DP_SERVICE) && is_apple(d)
+/// The paired iPhone's classic addresses: the one `identity.json` knows, else the paired record
+/// phone calls and contacts connect to. Empty when neither is known: then no device matches, so
+/// other Apple devices (AirPods, a Mac, an earlier iPhone) are never touched.
+pub fn phone_addresses() -> Vec<u64> {
+    let known = PHONE.lock().unwrap_or_else(|e| e.into_inner()).map(|f| f()).unwrap_or_default();
+    if !known.is_empty() {
+        return known;
+    }
+    bluetooth::hfp::builtin::btsock::iphone_bt_address().ok().flatten().map(|(a, _)| vec![a]).unwrap_or_default()
+}
+
+/// The remote address in a BTHENUM instance id: `...\7&1515969E&0&F87D76AE406B_C00000000`.
+pub fn bt_address_of(instance_id: &str) -> Option<u64> {
+    if !instance_id.get(..8)?.eq_ignore_ascii_case("BTHENUM\\") {
+        return None;
+    }
+    let last = instance_id.rsplit('\\').next()?.rsplit('&').next()?;
+    let hex = last.split('_').next()?;
+    if hex.len() != 12 {
+        return None;
+    }
+    u64::from_str_radix(hex, 16).ok()
+}
+
+/// The paired iPhone's own device, by address; never by name or Apple's vendor id.
+pub fn is_phone(d: &pnp::Device, phone: &[u64]) -> bool {
+    bt_address_of(&d.instance_id).is_some_and(|a| phone.contains(&a))
+}
+
+pub fn is_iphone_a2dp_sink(d: &pnp::Device, phone: &[u64]) -> bool {
+    d.service.eq_ignore_ascii_case(A2DP_SERVICE) && is_phone(d, phone)
 }
 
 pub fn sink_devices(present_only: bool) -> Result<Vec<pnp::Device>, String> {
-    Ok(pnp::devices(None, present_only)?.into_iter().filter(is_iphone_a2dp_sink).collect())
+    let phone = phone_addresses();
+    if phone.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(pnp::devices(None, present_only)?.into_iter().filter(|d| is_iphone_a2dp_sink(d, &phone)).collect())
 }
 
 /// Read-only: off when no present iPhone A2DP sink is enabled.
@@ -231,13 +265,27 @@ mod tests {
         pnp::Device { service: svc.into(), name: name.into(), instance_id: id.into(), ..Default::default() }
     }
 
+    const PHONE: &[u64] = &[0xF80000000001];
+
     #[test]
-    fn filter_finds_the_iphone_sink_only() {
+    fn filter_finds_the_paired_iphone_sink_only() {
         let id = r"BTHENUM\{0000110A-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&760B\7&1515969E&0&F80000000001_C00000000";
-        assert!(is_iphone_a2dp_sink(&dev("BthA2dp", "iPhone A2DP SNK", id)));
-        assert!(is_iphone_a2dp_sink(&dev("bthA2DP", "Sam's phone A2DP SNK", id)));
-        assert!(!is_iphone_a2dp_sink(&dev("BthA2dp", "Pixel A2DP SNK", r"BTHENUM\{0000110A}_VID&000100E0_PID&1\X")));
-        assert!(!is_iphone_a2dp_sink(&dev("BthHFEnum", "iPhone Hands-Free HF", id)));
+        assert!(is_iphone_a2dp_sink(&dev("BthA2dp", "iPhone A2DP SNK", id), PHONE));
+        assert!(is_iphone_a2dp_sink(&dev("bthA2DP", "Sam's phone A2DP SNK", id), PHONE));
+        assert!(!is_iphone_a2dp_sink(&dev("BthHFEnum", "iPhone Hands-Free HF", id), PHONE));
+        // AirPods and an earlier iPhone: Apple's vendor id, another address
+        let airpods = r"BTHENUM\{0000110B-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&2013\7&1515969E&0&40DA5CCDD311_C00000000";
+        assert!(!is_iphone_a2dp_sink(&dev("BthA2dp", "AirPods", airpods), PHONE));
+        let other = r"BTHENUM\{0000110A-0000-1000-8000-00805F9B34FB}_VID&0001004C_PID&760B\7&1515969E&0&F80000000002_C00000000";
+        assert!(!is_iphone_a2dp_sink(&dev("BthA2dp", "iPhone A2DP SNK", other), PHONE));
+        assert!(!is_iphone_a2dp_sink(&dev("BthA2dp", "iPhone A2DP SNK", id), &[]));
+    }
+
+    #[test]
+    fn address_from_instance_id() {
+        assert_eq!(bt_address_of(r"BTHENUM\{X}_VID&0001004C_PID&2013\7&1515969E&0&40DA5CCDD311_C00000000"), Some(0x40DA5CCDD311));
+        assert_eq!(bt_address_of(r"BTHENUM\{X}_LOCALMFG&0000\7&1&0&000000000000_00000000"), Some(0));
+        assert_eq!(bt_address_of(r"USB\VID_05AC&PID_12A8\00008110000A"), None);
     }
 
 }

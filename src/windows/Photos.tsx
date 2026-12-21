@@ -37,7 +37,8 @@ const store = {
 };
 
 /** Change notices, reconnects and failures all retry through whatever link is up now. */
-const RETRY_MS = 5000;
+// the gate listener already reloads on a reconnect; this only catches what it misses
+const RETRY_MS = 15000;
 
 function rangeText(first: number | null, last: number | null): string {
   if (first == null || last == null) return "";

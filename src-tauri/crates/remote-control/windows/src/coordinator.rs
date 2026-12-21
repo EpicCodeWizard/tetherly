@@ -536,7 +536,7 @@ pub(crate) async fn run<P: Platform>(
 
     ctx.out("\nShutting down \u{2014} releasing all keys/buttons\u{2026}");
     let was_capturing = capture.is_capturing();
-    bluetooth::hid_diag!("remote control stopping (forwarding was {})", if was_capturing { "on" } else { "off" });
+    bluetooth::hid_diag!("remote control stopping (keyboard and mouse lock was {})", if was_capturing { "on" } else { "off" });
     capture.set_capture(false);
     capture.set_exclusive(false);
     for report in encoder.release_all() {

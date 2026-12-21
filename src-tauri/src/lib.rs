@@ -90,6 +90,9 @@ pub fn tool_mode() -> Option<i32> {
     win::install_crash_handler();
     linkprobe::ensure_crypto();
     win::pin_com_mta();
+    // phone calls setup changes only the paired iPhone's devices, never AirPods or another phone
+    #[cfg(windows)]
+    phone_windows::sink::set_phone_addresses(|| uiwin::known_phone().classic);
     let log = args[..at]
         .windows(2)
         .find(|w| w[0] == TOOL_LOG_ARG)
@@ -323,7 +326,15 @@ fn admin_dismiss(app: AppHandle) -> setup_batch::AdminState {
 /// Called by the page after its first render; the window starts hidden so no blank frame shows.
 #[tauri::command]
 fn ui_ready(window: tauri::WebviewWindow) {
-    show_main(&window);
+    if !show_main(&window) {
+        // prebuilt and hidden (Phone) or held (main): nothing to paint until it shows, and the
+        // Phone page stays frozen until then
+        if window.label() == uiwin::PHONE {
+            uiwin::hide_rendering(&window);
+        } else {
+            uiwin::set_rendering(&window, false);
+        }
+    }
     if window.label() == uiwin::MAIN {
         let app = window.app_handle().clone();
         // after the main window's own start, off its critical path
@@ -334,16 +345,19 @@ fn ui_ready(window: tauri::WebviewWindow) {
     }
 }
 
-fn show_main(window: &tauri::WebviewWindow) {
+/// False when the window stays hidden for now.
+fn show_main(window: &tauri::WebviewWindow) -> bool {
     // the main window waits for the startup admin prompt
     if !uiwin::may_show(window.label()) {
-        return;
+        return false;
     }
+    uiwin::set_rendering(window, true);
     if !window.is_visible().unwrap_or(false) {
         let _ = window.show();
     }
     let _ = window.unminimize();
     let _ = window.set_focus();
+    true
 }
 
 /// Opens or brings up the main window from any thread (the tray).
@@ -417,6 +431,8 @@ pub fn parse_app_flags(args: &[String]) -> AppFlags {
 pub fn run() {
     // ring and aws-lc-rs are both linked: pick one before any TLS or QUIC use
     linkprobe::ensure_crypto();
+    #[cfg(windows)]
+    phone_windows::sink::set_phone_addresses(|| uiwin::known_phone().classic);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let flags = parse_app_flags(&args);
     // one instance per session: a later launch hands its request over and exits
@@ -586,6 +602,9 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let WindowEvent::Destroyed = event {
                 uiwin::destroyed(window.app_handle(), window.label());
+            }
+            if let WindowEvent::Resized(_) = event {
+                uiwin::resized(window.app_handle(), window.label());
             }
             if let WindowEvent::ThemeChanged(theme) = event {
                 uiwin::theme_changed(window.app_handle(), window.label(), *theme);

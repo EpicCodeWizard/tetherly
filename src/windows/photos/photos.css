@@ -74,8 +74,6 @@
   }
 }
 
-.ph-spin { animation: ph-spin 0.8s linear infinite; }
-@keyframes ph-spin { to { transform: rotate(360deg); } }
 .ph-muted { color: var(--muted); }
 .photos-app button { letter-spacing: inherit; }
 
@@ -504,12 +502,14 @@
 .ph-vp-track.off { opacity: 0.5; }
 .ph-vp-track:focus-visible { box-shadow: 0 0 0 2px var(--focus); }
 .ph-vp-line { position: relative; width: 100%; height: 5px; border-radius: 3px; background: var(--ph-label3); overflow: hidden; }
-.ph-vp-fill { position: absolute; inset: 0 auto 0 0; background: var(--fg); border-radius: 3px; }
+.ph-vp-fill { position: absolute; inset: 0; background: var(--fg); border-radius: 3px; transform-origin: left; transform: scaleX(0); }
 .ph-vp-film { display: flex; width: 100%; height: 100%; border-radius: 8px; overflow: hidden; background: #000; }
 .ph-vp-film span { flex: 1; min-width: 0; height: 100%; }
 .ph-vp-film img { width: 100%; height: 100%; object-fit: cover; display: block; animation: ph-in 0.18s ease-out; user-select: none; }
+/* spans the track, so translateX(p%) puts the head at p% of it */
+.ph-vp-rail { position: absolute; inset: 0; pointer-events: none; transform: translateX(0); }
 .ph-vp-head {
-  position: absolute; top: 50%; width: 4px; height: 18px; margin-left: -2px; transform: translateY(-50%);
+  position: absolute; left: 0; top: 50%; width: 4px; height: 18px; margin-left: -2px; transform: translateY(-50%);
   border-radius: 2px; background: #fff; box-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.25), 0 1px 4px rgba(0, 0, 0, 0.35);
   pointer-events: none;
 }
@@ -683,5 +683,4 @@
   .ph-circle, .ph-capsule, .ph-segment button, .ph-tabs button, .ph-vp-btn, .ph-vp-film img { transition: none; animation: none; }
   .ph-circle:active, .ph-capsule:active, .ph-vp-btn:active, .ph-card:hover, .ph-pin:hover .ph-cover, .ph-album:hover .ph-cover { transform: none; }
   .ph-viewer.dark .ph-vtop, .ph-viewer.dark .ph-vbottom { transform: none; }
-  .ph-spin { animation-duration: 2.4s; }
 }

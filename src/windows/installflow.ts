@@ -35,6 +35,8 @@ export interface DevicesReport {
   message: string;
   devices: DeviceInfo[];
 }
+/** sideload::AccountSummary: an Apple ID saved on this PC. No session: Apple ended it and only
+ * the email is left, for the form. */
 export interface Account {
   apple_id: string;
   has_session: boolean;
@@ -75,8 +77,10 @@ export interface Cable {
 export interface Flow {
   stage: Stage;
   cable: Cable;
-  /** the Apple ID with a stored session */
+  /** the Apple ID with a saved session */
   account: string | null;
+  /** the email to put in the sign-in form: a saved Apple ID whose session Apple ended */
+  prefill: string;
   signingIn: boolean;
   code: { method: "device" | "sms" | "voice"; phones: Phone[] } | null;
   percent: number;
@@ -90,6 +94,7 @@ export const initial: Flow = {
   stage: "cable",
   cable: { device: null, text: t("install.cable.looking"), trust: false },
   account: null,
+  prefill: "",
   signingIn: false,
   code: null,
   percent: 0,
@@ -117,6 +122,16 @@ export function cableOf(r: DevicesReport): Cable {
   if (d.state === "locked") return { device: null, text: t("install.cable.unlock", { name }), trust: true };
   if (d.state === "not_trusted") return { device: null, text: t("install.cable.unlockTrust", { name }), trust: true };
   return { device: d, text: t("install.cable.connected", { name }), trust: false };
+}
+
+function sameDevice(a: DeviceInfo | null, b: DeviceInfo | null): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return a.udid === b.udid && a.name === b.name && a.state === b.state && a.outcome === b.outcome && a.developer_mode === b.developer_mode;
+}
+
+export function sameCable(a: Cable, b: Cable): boolean {
+  return a.text === b.text && a.trust === b.trust && sameDevice(a.device, b.device);
 }
 
 /** Short, actionable text for how a call ended. */
@@ -185,12 +200,14 @@ export function reduce(s: Flow, a: Action): Flow {
       if (s.stage === "cable" && cable.device) return { ...s, cable, stage: s.account ? "ready" : "signin", error: "" };
       // the phone went away before the install started
       if (s.stage === "ready" && !cable.device) return { ...s, cable, stage: "cable" };
+      // a poll that changes nothing keeps the same object, so nothing re-renders
+      if (sameCable(s.cable, cable)) return s;
       return { ...s, cable };
     }
     case "accounts": {
       if (s.account) return s;
       const acct = a.list.find((x) => x.has_session)?.apple_id ?? null;
-      if (!acct) return s;
+      if (!acct) return a.list[0] && !s.prefill ? { ...s, prefill: a.list[0].apple_id } : s;
       return { ...s, account: acct, stage: s.stage === "signin" ? "ready" : s.stage };
     }
     case "signin_start":
@@ -200,7 +217,9 @@ export function reduce(s: Flow, a: Action): Flow {
       if (e.kind === "two_factor" && e.op === "sign_in") return { ...s, stage: "code", code: { method: e.method, phones: e.phones }, signingIn: false };
       if (s.stage !== "installing" || (e.op !== "install" && e.op !== "refresh")) return s;
       const stepTitle = e.kind === "step" && e.status === "started" && before(e.step) >= 0 ? e.title : s.stepTitle;
-      return { ...s, stepTitle, percent: percentAfter(s.percent, e) };
+      const percent = percentAfter(s.percent, e);
+      if (percent === s.percent && stepTitle === s.stepTitle) return s;
+      return { ...s, stepTitle, percent };
     }
     case "signin_done": {
       const r = a.report;
@@ -216,12 +235,16 @@ export function reduce(s: Flow, a: Action): Flow {
       const r = a.report;
       if (r.installed || r.outcome === "ok") return { ...s, stage: "done", percent: 100, devMode: r.outcome === "needs_developer_mode", error: "" };
       const error = errorText(r.outcome, r.message, r.failed_step);
-      if (r.outcome === "needs_sign_in" || r.outcome === "bad_password") return { ...s, stage: "signin", account: null, error };
+      // Apple refused the saved session: the backend deleted it and kept the email
+      if (r.outcome === "needs_sign_in")
+        return { ...s, stage: "signin", account: null, prefill: s.account ?? s.prefill, error: s.account ? t("install.error.sessionExpired") : error };
+      if (r.outcome === "bad_password") return { ...s, stage: "signin", account: null, prefill: s.account ?? s.prefill, error };
       if (r.outcome === "no_cable" || r.outcome === "phone_locked") return { ...s, stage: "cable", cable: { ...s.cable, device: null }, error };
       return { ...s, stage: s.cable.device ? "ready" : "cable", error };
     }
+    // signs out too: the saved email and session are deleted (InstallApp.tsx)
     case "use_other_id":
-      return { ...s, account: null, stage: s.stage === "ready" ? "signin" : s.stage, error: "" };
+      return { ...s, account: null, prefill: "", stage: s.stage === "ready" ? "signin" : s.stage, error: "" };
     case "error":
       return { ...s, signingIn: false, error: a.text };
   }

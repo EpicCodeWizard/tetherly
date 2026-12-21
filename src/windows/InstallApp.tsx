@@ -2,12 +2,16 @@ import { useEffect, useReducer, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+import { OTPInput, REGEXP_ONLY_DIGITS } from "input-otp";
+
 import { t } from "../i18n";
 import { StepMark, type StepState } from "./Pairing";
-import { initial, reduce, type Account, type DevicesReport, type Flow, type InstallReport, type Progress, type SignInReport } from "./installflow";
+import { initial, reduce, type Account, type DevicesReport, type InstallReport, type Progress, type SignInReport } from "./installflow";
 import "./pairing.css";
 
+// fast while looking for the phone; slow once found, just to notice an unplug
 const POLL_MS = 1500;
+const WATCH_MS = 5000;
 
 /** Setup's first step: put the Tetherly app on the iPhone over the cable (sideloadcmds.rs), or
  * skip it with "Already installed". Then the QR code. */
@@ -16,8 +20,19 @@ export default function InstallApp({ onContinue, onClose }: { onContinue: () => 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
-  const stage = useRef(s.stage);
-  stage.current = s.stage;
+
+  // a saved Apple ID whose session ended: its email goes back in the form
+  useEffect(() => {
+    if (s.prefill) setEmail(s.prefill);
+  }, [s.prefill]);
+
+  // signing out deletes the saved email and session; the form is then free for any Apple ID
+  const signOut = (account: string) => {
+    dispatch({ type: "use_other_id" });
+    setEmail("");
+    setPassword("");
+    void invoke("sideload_account_sign_out", { appleId: account }).catch(() => {});
+  };
 
   useEffect(() => {
     let alive = true;
@@ -25,24 +40,43 @@ export default function InstallApp({ onContinue, onClose }: { onContinue: () => 
     void invoke<Account[]>("sideload_account_list")
       .then((list) => alive && dispatch({ type: "accounts", list }))
       .catch(() => {});
-    // the cable: polled until the install starts (and again if it ends short)
+    return () => {
+      alive = false;
+      void off.then((f) => f());
+    };
+  }, []);
+
+  // the cable: not polled during or after the install, nor while the window is hidden
+  const looking = s.stage === "cable";
+  const watching = s.stage !== "installing" && s.stage !== "done";
+  useEffect(() => {
+    if (!watching) return;
+    let alive = true;
     let busy = false;
     const poll = () => {
-      if (busy || stage.current === "installing" || stage.current === "done") return;
+      if (busy) return;
       busy = true;
       void invoke<DevicesReport>("sideload_devices_watch")
         .then((report) => alive && dispatch({ type: "devices", report }))
         .catch(() => {})
         .finally(() => (busy = false));
     };
-    poll();
-    const timer = window.setInterval(poll, POLL_MS);
+    let timer = 0;
+    const sync = () => {
+      window.clearInterval(timer);
+      timer = 0;
+      if (document.hidden) return;
+      poll();
+      timer = window.setInterval(poll, looking ? POLL_MS : WATCH_MS);
+    };
+    sync();
+    document.addEventListener("visibilitychange", sync);
     return () => {
       alive = false;
       window.clearInterval(timer);
-      void off.then((f) => f());
+      document.removeEventListener("visibilitychange", sync);
     };
-  }, []);
+  }, [looking, watching]);
 
   // a fresh sign in goes straight on to the install once the phone is ready
   const autoInstall = useRef(false);
@@ -92,10 +126,12 @@ export default function InstallApp({ onContinue, onClose }: { onContinue: () => 
       .finally(onContinue);
   };
 
-  const rowState = (row: Flow["stage"][]): StepState => (row.includes(s.stage) ? "running" : "waiting");
-  const cableState: StepState = s.stage === "cable" ? (s.cable.trust ? "needs" : "running") : "done";
-  const signState: StepState = s.stage === "cable" ? "waiting" : s.account ? "done" : s.stage === "code" ? "needs" : "running";
-  const installState: StepState = s.stage === "done" ? "done" : rowState(["installing", "ready"]);
+  // the spinner only while the PC is working: a step that waits on the user is a still mark,
+  // since an endless spinner redraws every frame (360 a second on a 360 Hz screen)
+  const cableState: StepState = s.stage === "cable" ? "needs" : "done";
+  const signState: StepState = s.account ? "done" : s.stage === "cable" ? "waiting" : s.signingIn ? "running" : "needs";
+  const installState: StepState =
+    s.stage === "done" ? "done" : s.stage === "installing" ? "running" : s.stage === "ready" ? "needs" : "waiting";
 
   return (
     <div className="pair">
@@ -178,15 +214,24 @@ export default function InstallApp({ onContinue, onClose }: { onContinue: () => 
                     ? t("install.signin.codeSms")
                     : t("install.signin.codeVoice")}
               </span>
-              <input
-                className="inst-input inst-code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
+              <OTPInput
                 maxLength={6}
-                placeholder={t("install.signin.code")}
+                pattern={REGEXP_ONLY_DIGITS}
                 value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                onChange={setCode}
+                onComplete={(c: string) => answer({ kind: "code", code: c })}
+                aria-label={t("install.signin.code")}
+                containerClassName="inst-otp"
                 autoFocus
+                render={({ slots }) => (
+                  <>
+                    {slots.map((slot, i) => (
+                      <div key={i} className={`inst-otp-slot${slot.isActive ? " active" : ""}`}>
+                        {slot.char ?? (slot.hasFakeCaret && <span className="inst-otp-caret" />)}
+                      </div>
+                    ))}
+                  </>
+                )}
               />
               <button className="pair-btn pair-btn-primary" type="submit" disabled={code.trim().length < 6}>
                 {t("install.signin.verify")}
@@ -202,8 +247,8 @@ export default function InstallApp({ onContinue, onClose }: { onContinue: () => 
             <div className="inst-form">
               <span className="pair-step-detail inst-wide">{t("install.signin.signedInAs", { account: s.account })}</span>
               {s.stage !== "installing" && (
-                <button className="pair-btn" type="button" onClick={() => dispatch({ type: "use_other_id" })}>
-                  {t("install.signin.useAnother")}
+                <button className="pair-btn" type="button" onClick={() => signOut(s.account!)}>
+                  {t("install.signin.signOut")}
                 </button>
               )}
             </div>
@@ -221,7 +266,7 @@ export default function InstallApp({ onContinue, onClose }: { onContinue: () => 
           </div>
           {s.stage === "installing" && (
             <div className="inst-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={s.percent}>
-              <span style={{ width: `${s.percent}%` }} />
+              <span style={{ transform: `scaleX(${s.percent / 100})` }} />
             </div>
           )}
           {s.stage === "done" && (

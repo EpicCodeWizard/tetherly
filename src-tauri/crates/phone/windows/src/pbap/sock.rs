@@ -1,6 +1,7 @@
 //! RFCOMM socket to the phone's PBAP server (PSE, 0x112F): Windows finds the channel through SDP.
 //! Like `bluetooth::hfp::builtin::btsock`, which is fixed to the HFP UUID.
 
+use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use windows::core::GUID;
@@ -10,6 +11,7 @@ use windows::Win32::Networking::WinSock::{
 };
 
 use super::obex::Link;
+use super::ConnectError;
 
 pub const PSE: u128 = 0x0000112F_0000_1000_8000_00805F9B34FB;
 
@@ -30,16 +32,23 @@ struct Raw(usize);
 unsafe impl Send for Raw {}
 
 impl BtSock {
-    /// Authenticated and encrypted RFCOMM connect to `class` on `addr`, within `timeout`.
-    pub fn connect(addr: u64, class: u128, timeout: Duration) -> Result<BtSock, String> {
-        unsafe {
+    /// Authenticated and encrypted RFCOMM connect to `class` on `addr`, within `timeout` (the wait
+    /// for the shared connect turn included). The socket is closed on every failure: by this
+    /// thread on an error, or on the timeout, which also aborts the blocked `connect`.
+    pub fn connect(addr: u64, class: u128, timeout: Duration) -> Result<BtSock, ConnectError> {
+        let t0 = Instant::now();
+        static WSA: OnceLock<i32> = OnceLock::new();
+        // SAFETY: WSAStartup with a WSADATA out-param; once per process, never cleaned up
+        let rc = *WSA.get_or_init(|| unsafe {
             let mut d = WSADATA::default();
-            let rc = WSAStartup(0x0202, &mut d);
-            if rc != 0 {
-                return Err(format!("WSAStartup failed ({rc})"));
-            }
+            WSAStartup(0x0202, &mut d)
+        });
+        if rc != 0 {
+            return Err(ConnectError::Setup(format!("WSAStartup failed ({rc})")));
         }
-        let s = unsafe { socket(AF_BTH as i32, SOCK_STREAM, BTHPROTO_RFCOMM as i32) }.map_err(|_| format!("socket failed (WSA {})", last()))?;
+        // HFP and PBAP connects to the phone run one at a time
+        let turn = bluetooth::hfp::builtin::btsock::connect_turn(timeout).ok_or(ConnectError::Busy)?;
+        let s = unsafe { socket(AF_BTH as i32, SOCK_STREAM, BTHPROTO_RFCOMM as i32) }.map_err(|_| ConnectError::Wsa(last()))?;
         let one = 1u32.to_ne_bytes();
         // `addr` is a paired record (`iphone_bt_address`): this authenticates with the link key
         // setup's bridging made, it never starts a pairing
@@ -49,30 +58,41 @@ impl BtSock {
         }
         let sa = SOCKADDR_BTH { addressFamily: AF_BTH, btAddr: addr, serviceClassId: GUID::from_u128(class), port: 0 };
         let raw = Raw(s.0);
+        let turn_wait_ms = t0.elapsed().as_millis() as u64;
         let (tx, rx) = std::sync::mpsc::channel();
-        // connect blocks with no timeout of its own; closing the socket aborts it
-        std::thread::Builder::new()
-            .name("pbap-connect".into())
-            .spawn(move || {
-                let raw = raw;
-                let rc = unsafe { connect(SOCKET(raw.0), &sa as *const SOCKADDR_BTH as *const SOCKADDR, std::mem::size_of::<SOCKADDR_BTH>() as i32) };
-                let _ = tx.send(if rc == 0 { 0 } else { last() });
-            })
-            .map_err(|e| e.to_string())?;
-        match rx.recv_timeout(timeout) {
+        // connect blocks with no timeout of its own; closing the socket aborts it. The thread
+        // keeps the turn until connect returns, so an abandoned connect still blocks the next one
+        let spawned = std::thread::Builder::new().name("pbap-connect".into()).spawn(move || {
+            let raw = raw;
+            let rc = unsafe { connect(SOCKET(raw.0), &sa as *const SOCKADDR_BTH as *const SOCKADDR, std::mem::size_of::<SOCKADDR_BTH>() as i32) };
+            let _ = tx.send(if rc == 0 { 0 } else { last() });
+            drop(turn);
+        });
+        if let Err(e) = spawned {
+            unsafe {
+                let _ = closesocket(s);
+            }
+            return Err(ConnectError::Setup(e.to_string()));
+        }
+        let left = timeout.saturating_sub(t0.elapsed()).max(Duration::from_secs(1));
+        match rx.recv_timeout(left) {
             Ok(0) => Ok(BtSock { s }),
             Ok(e) => {
                 unsafe {
                     let _ = closesocket(s);
                 }
-                Err(format!("RFCOMM connect failed (WSA {e})"))
+                // where it failed: a few ms is this PC's stack (no page), about 0.5 to 3 s is the
+                // phone answering the page and refusing, 5 s is a page timeout (10060)
+                let connect_ms = (t0.elapsed().as_millis() as u64).saturating_sub(turn_wait_ms);
+                bluetooth::btlog::log(serde_json::json!({ "svc": "pbap", "rfcomm": "failed", "wsa": e, "connect_ms": connect_ms, "turn_wait_ms": turn_wait_ms }));
+                Err(ConnectError::Wsa(e))
             }
             Err(_) => {
                 unsafe {
                     let _ = closesocket(s);
                 }
                 let _ = rx.recv_timeout(Duration::from_secs(5));
-                Err(format!("RFCOMM connect timed out after {} s", timeout.as_secs()))
+                Err(ConnectError::TimedOut(timeout.as_secs()))
             }
         }
     }

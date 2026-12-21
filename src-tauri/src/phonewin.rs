@@ -199,20 +199,24 @@ pub(crate) fn pull_and_emit(app: &AppHandle, which: Which) -> Result<(), String>
     if !bluetooth::gate::complete() {
         return Err(bluetooth::gate::held_text().into());
     }
-    probe_pull(app, which)
+    probe_pull(app, which).map_err(String::from)
 }
 
 /// The same pull as setup's own check of the contacts grant, whatever the setup state.
-pub(crate) fn probe_pull(app: &AppHandle, which: Which) -> Result<(), String> {
+pub(crate) fn probe_pull(app: &AppHandle, which: Which) -> Result<(), pbap::PullError> {
     let _one = PULL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     SYNCING.store(true, Ordering::SeqCst);
     let _ = app.emit("phone://sync", serde_json::json!({ "syncing": true }));
     let t0 = std::time::Instant::now();
     bluetooth::btlog::log(serde_json::json!({ "svc": "pbap", "up": true, "pull": format!("{which:?}") }));
-    let r = pbap::pull(which);
-    bluetooth::btlog::log(serde_json::json!({ "svc": "pbap", "up": false, "pull": format!("{which:?}"), "ok": r.is_ok(), "ms": t0.elapsed().as_millis() as u64, "error": r.as_ref().err() }));
+    // dropping the classic link to recover a stuck channel would drop a call's Hands-Free link too
+    let r = pbap::pull(which, !call_up_now());
+    bluetooth::btlog::log(serde_json::json!({
+        "svc": "pbap", "up": false, "pull": format!("{which:?}"), "ok": r.is_ok(), "ms": t0.elapsed().as_millis() as u64,
+        "error": r.as_ref().err().map(|e| e.text.clone()), "kind": r.as_ref().err().map(|e| format!("{:?}", e.kind)),
+    }));
     SYNCING.store(false, Ordering::SeqCst);
-    log_pull(which, &r, t0.elapsed());
+    log_pull(which, &r.as_ref().map(|_| ()).map_err(|e| e.text.clone()), t0.elapsed());
     if r.is_ok() {
         crate::pairflow::contacts_synced();
     }
@@ -220,7 +224,7 @@ pub(crate) fn probe_pull(app: &AppHandle, which: Which) -> Result<(), String> {
     let (favorites, recents) = lists();
     let _ = app.emit(
         "phone://changed",
-        Changed { favorites: Some(favorites), recents: Some(recents), error: r.as_ref().err().cloned() },
+        Changed { favorites: Some(favorites), recents: Some(recents), error: r.as_ref().err().map(|e| e.text.clone()) },
     );
     r.map(|_| ())
 }

@@ -12,14 +12,19 @@
 //! with no SLC there is no audio connection (HFP 1.9 section 4.3), and iOS keeps the call on the
 //! iPhone. [`Guard`] decides when: on every edge where iOS routes call audio to a Hands-Free
 //! unit, and once per call when the link comes up with a call already active (a reconnect must
-//! not leave the call on the PC). The link comes back after [`RECONNECT_AFTER`]; the second
-//! link-up in the same call does not release again, so the release cannot loop.
+//! not leave the call on the PC). A connect during a call stops before the SLC
+//! ([`crate::profile::slc::SlcConfig::stop_in_call`]): iOS moved a call's audio to the PC when
+//! the link came back mid-call, so the link stays down until the call ends, checked every
+//! [`IN_CALL_RETRY`].
 //! Nothing here is persisted, and there is no "PC" route to pick.
 
 use std::time::{Duration, Instant};
 
 /// A release closes the link for this long before the reconnect.
 pub const RECONNECT_AFTER: Duration = Duration::from_secs(2);
+/// With a call in progress the link waits this long between checks for its end (a check stops
+/// before the SLC, so iOS never routes the call here).
+pub const IN_CALL_RETRY: Duration = Duration::from_secs(5);
 /// One release covers a burst of indicator changes (a swap sends several within a second).
 pub const RELEASE_GAP: Duration = Duration::from_secs(3);
 
@@ -79,6 +84,8 @@ pub struct Guard {
     last: Option<Instant>,
     /// This call already had its link-up release.
     link_up_released: bool,
+    /// When the last check found a call in progress.
+    in_call_at: Option<Instant>,
 }
 
 fn no_call(i: Ind) -> bool {
@@ -124,9 +131,26 @@ impl Guard {
         Some(why)
     }
 
-    /// The link stays down this soon after a release, so iOS has settled the call on the phone.
+    /// A connect found a call in progress and stopped before the SLC.
+    pub fn on_in_call(&mut self, now: Instant) {
+        self.in_call_at = Some(now);
+    }
+
+    /// The SLC came up: no call was in progress.
+    pub fn on_established(&mut self) {
+        self.in_call_at = None;
+    }
+
+    /// Waiting for a call to end before the link comes up again.
+    pub fn waiting_for_call(&self) -> bool {
+        self.in_call_at.is_some()
+    }
+
+    /// The link stays down this soon after a release, so iOS has settled the call on the phone,
+    /// and between checks while a call is in progress.
     pub fn hold_reconnect(&self, now: Instant) -> bool {
         self.last.is_some_and(|t| now.saturating_duration_since(t) < RECONNECT_AFTER)
+            || self.in_call_at.is_some_and(|t| now.saturating_duration_since(t) < IN_CALL_RETRY)
     }
 }
 

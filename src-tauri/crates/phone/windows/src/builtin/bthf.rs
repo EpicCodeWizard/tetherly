@@ -349,8 +349,9 @@ impl BuiltinBackend for BtHfBackend {
         let mut out = vec![format!(
             ">> connected to {name} over the built-in adapter (RFCOMM)"
         )];
-        // control only: no codec negotiation, so iOS never offers this PC as a call-audio route
-        let cfg = SlcConfig::default();
+        // control only: no codec negotiation; and no SLC during a call, which iOS would move to
+        // this PC
+        let cfg = SlcConfig { stop_in_call: true, ..SlcConfig::default() };
         let mut slc = Slc::new(cfg);
         let mut parser = AtParser::new();
         if let Err(e) = btsock::send_raw(sock, &slc.begin()) {
@@ -377,6 +378,22 @@ impl BuiltinBackend for BtHfBackend {
                             let _ = btsock::send_raw(sock, &b);
                         }
                         SlcAction::Established => established = true,
+                        SlcAction::InCall => {
+                            let mut sh = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+                            let first = !sh.audio.waiting_for_call();
+                            sh.audio.on_in_call(Instant::now());
+                            drop(sh);
+                            if first {
+                                bluetooth::btlog::log(serde_json::json!({
+                                    "hfp": "waiting for the call to end",
+                                    "why": "a call is in progress: no Hands-Free link until it ends, so iOS keeps its audio on the iPhone",
+                                    "call": slc.indicators.call(), "callheld": slc.indicators.callheld(),
+                                    "check_ms": audio::IN_CALL_RETRY.as_millis() as u64,
+                                }));
+                            }
+                            self.close_sock();
+                            return vec![">> a call is in progress: the Hands-Free link waits until it ends".into()];
+                        }
                         SlcAction::Failed(msg) => {
                             bluetooth::btlog::log(serde_json::json!({ "hfp": "slc failed", "why": msg }));
                             self.close_sock();
@@ -391,6 +408,7 @@ impl BuiltinBackend for BtHfBackend {
         }
         {
             let mut sh = self.shared.lock().unwrap();
+            sh.audio.on_established();
             sh.indicators = slc.indicators.clone();
             sh.chld = slc.chld.clone();
             sh.prompt.can_merge = slc.chld.merge;
@@ -609,6 +627,7 @@ pub fn monitor(duration_secs: u64) -> Result<(), String> {
                         let _ = btsock::send_raw(sock, &b);
                     }
                     SlcAction::Established => established = true,
+                    SlcAction::InCall => return Err("a call is in progress".into()),
                     SlcAction::Failed(m) => return Err(format!("SLC failed: {m}")),
                 }
             }
@@ -688,6 +707,10 @@ pub fn toggle() -> Result<(), String> {
                         let _ = btsock::send_raw(sock, &b);
                     }
                     SlcAction::Established => established = true,
+                    SlcAction::InCall => {
+                        btsock::close_raw(sock);
+                        return Err("a call is in progress".into());
+                    }
                     SlcAction::Failed(m) => {
                         btsock::close_raw(sock);
                         return Err(format!("SLC failed: {m}"));

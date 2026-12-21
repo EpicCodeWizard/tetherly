@@ -22,13 +22,15 @@ import {
 } from "../ui/icons";
 import { useDataLinkSelect } from "../lib/datalink";
 import type { DataLinkStatus, Feature, Gate, LinkKind, StateChange, StateName } from "../lib/types";
-import Pairing, { StepRow, liveText, type PairProgress } from "./Pairing";
+import PairingScreen, { StepRow, liveText, type PairProgress } from "./Pairing";
 import ProbePanel from "./ProbePanel";
 import AdminModal, { useAdmin } from "./AdminModal";
 import { ADMIN_TEXT, adminHeld, adminItems, needsAdmin } from "./adminsetup";
 import { t, type Key } from "../i18n";
 import logo from "../assets/logo.svg";
 import "./main.css";
+
+const Pairing = memo(PairingScreen);
 
 type CardKey = "notifications" | "media" | "clipboard" | "files" | "camera" | "microphone";
 type Cards = Record<CardKey, boolean>;
@@ -252,7 +254,7 @@ function RepairDialog({ phone, pcName, onCancel, onConfirm }: { phone: string; p
               aria-valuenow={prog ? prog.step - 1 : 0}
               aria-labelledby="repair-step"
             >
-              <span style={{ width: `${prog ? ((prog.step - 1) / prog.of) * 100 : 0}%` }} />
+              <span style={{ transform: `scaleX(${prog ? (prog.step - 1) / prog.of : 0})` }} />
             </div>
             <p id="repair-step" className="modal-step" aria-live="polite">
               {t(`main.repairDialog.steps.${prog?.key ?? "stopping"}` as Key)}
@@ -646,6 +648,9 @@ export default function Main() {
   // the data link is what the cards run on: only it is "Connected"
   const connected = linkUp || phoneBt || phoneWired;
 
+  // setup ignores the main window's own updates: its props only change with `asked`
+  const closePairing = useCallback(() => setPairing({ open: false, asked: true }), []);
+
   const phone = name ?? t("main.phoneFallback");
   // with no phone known, setup opens directly; otherwise it asks before removing the current one
   const pairNew = () => (name ? setRepair(true) : setPairing({ open: true, asked: true }));
@@ -661,10 +666,7 @@ export default function Main() {
       <div className="main-row">
       <main className={`main-body${pairing.open ? " main-body-setup" : ""}`}>
         {pairing.open ? (
-          <Pairing
-            onDone={() => setPairing({ open: false, asked: true })}
-            onClose={pairing.asked ? () => setPairing({ open: false, asked: true }) : undefined}
-          />
+          <Pairing onDone={closePairing} onClose={pairing.asked ? closePairing : undefined} />
         ) : (
         <>
         {phoneLink && (

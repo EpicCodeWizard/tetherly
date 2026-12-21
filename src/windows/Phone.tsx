@@ -117,6 +117,17 @@ export default function Phone() {
     }
   }, []);
 
+  // contacts://changed while the window is hidden only marks the store dirty
+  const winHidden = useRef(false);
+  const contactsDirty = useRef(false);
+  const contactsTimer = useRef(0);
+  const reloadStore = useCallback(() => {
+    contactsDirty.current = false;
+    void loadContacts();
+    void invoke<Favorite[]>("phone_favorites").then(setFavorites).catch(() => {});
+    void invoke<Recent[]>("phone_recents").then(setRecents).catch(() => {});
+  }, [loadContacts]);
+
   // cache first, then the phone
   useEffect(() => {
     void invoke<Favorite[]>("phone_favorites").then(setFavorites).catch(() => {});
@@ -176,13 +187,22 @@ export default function Phone() {
       listen<{ upserted?: string[]; photos?: string[]; reset?: boolean }>("contacts://changed", (ev) => {
         if (ev.payload.reset) forgetPhotos();
         else forgetPhotos([...(ev.payload.upserted ?? []), ...(ev.payload.photos ?? [])]);
-        void loadContacts();
-        void invoke<Favorite[]>("phone_favorites").then(setFavorites).catch(() => {});
-        void invoke<Recent[]>("phone_recents").then(setRecents).catch(() => {});
+        // hidden: reload when shown; visible: once a burst of changes settles
+        window.clearTimeout(contactsTimer.current);
+        if (document.hidden || winHidden.current) contactsDirty.current = true;
+        else contactsTimer.current = window.setTimeout(reloadStore, 150);
       }),
     ];
-    return () => un.forEach((p) => void p.then((f) => f()));
-  }, [loadContacts]);
+    const vis = () => {
+      if (!document.hidden && !winHidden.current && contactsDirty.current) reloadStore();
+    };
+    document.addEventListener("visibilitychange", vis);
+    return () => {
+      un.forEach((p) => void p.then((f) => f()));
+      document.removeEventListener("visibilitychange", vis);
+      window.clearTimeout(contactsTimer.current);
+    };
+  }, [reloadStore]);
 
   // a call event means the Hands-Free link carries it: the call screen does not wait for the
   // Bluetooth gate, which can lag or blink while the link reconnects
@@ -210,6 +230,7 @@ export default function Phone() {
   // the window is only hidden on close (uiwin.rs): the next opening starts clean
   useEffect(() => {
     const off = listen("ui://hidden", () => {
+      winHidden.current = true;
       setCard(null);
       setAddCall(false);
       setAddTyped("");
@@ -217,16 +238,18 @@ export default function Phone() {
     });
     // shown again: the backend restarted the rows (uiwin.rs); show their state and the store
     const shown = listen("ui://shown", () => {
+      winHidden.current = false;
       void invoke<{ phone: string | null; contacts: string | null }>("phone_start")
         .then((r) => setStartErr(r.phone ? t("phone.notice.startError", { error: r.phone }) : null))
         .catch(() => {});
-      void loadContacts();
+      if (contactsDirty.current) reloadStore();
+      else void loadContacts();
     });
     return () => {
       void off.then((f) => f());
       void shown.then((f) => f());
     };
-  }, [loadContacts]);
+  }, [loadContacts, reloadStore]);
 
   const dial = useCallback(
     (number: string) => {

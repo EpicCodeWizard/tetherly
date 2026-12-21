@@ -46,11 +46,27 @@ export function callUp(c: CallEvent | null): boolean {
 const lookups = new Map<string, Promise<Who | null>>();
 const contactsSeen = new Set<() => void>();
 let contactsListen: Promise<unknown> | null = null;
+let contactsTimer = 0;
+let contactsDirty = false;
+const relook = () => {
+  contactsTimer = 0;
+  if (document.hidden) {
+    contactsDirty = true;
+    return;
+  }
+  contactsDirty = false;
+  contactsSeen.forEach((g) => g());
+};
 function onContactsChanged(f: () => void) {
-  contactsListen ??= listen("contacts://changed", () => {
-    lookups.clear();
-    contactsSeen.forEach((g) => g());
-  });
+  // a sync sends changes in bursts: look up again once it settles, and not while hidden
+  if (!contactsListen) {
+    contactsListen = listen("contacts://changed", () => {
+      lookups.clear();
+      window.clearTimeout(contactsTimer);
+      contactsTimer = window.setTimeout(relook, 150);
+    });
+    document.addEventListener("visibilitychange", () => contactsDirty && relook());
+  }
   contactsSeen.add(f);
   return () => void contactsSeen.delete(f);
 }
@@ -417,6 +433,7 @@ export default function CallScreen({ call, onInfo, onAddCall, covered }: Props) 
       )}
 
       <div className="ph-call-spacer" />
+      <p className="ph-call-audio-note">{t("phone.call.audioNote")}</p>
 
       {ringing ? (
         <div className="ph-call-incoming">

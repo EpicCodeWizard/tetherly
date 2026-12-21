@@ -267,6 +267,29 @@ fn start_cable_poll() {
     });
 }
 
+/// Reads the phone's name over the cable once per usbmux device id (a replug gets a new one):
+/// lockdownd's unpaired `DeviceName` and `UniqueDeviceID`, no pair record, no session.
+fn name_from_cable(device_id: i64) {
+    static NAMED: Mutex<Option<i64>> = Mutex::new(None);
+    {
+        let mut g = NAMED.lock().unwrap_or_else(|e| e.into_inner());
+        if *g == Some(device_id) {
+            return;
+        }
+        *g = Some(device_id);
+    }
+    tauri::async_runtime::spawn(async move {
+        match linkprobe::probe::phone_name(&usbmux_client(), device_id).await {
+            Some((udid, name)) => {
+                crate::wired::note("cable_name", "read from lockdown before setup is complete");
+                crate::uiwin::learn_cable_name(None, udid.as_deref(), &name);
+            }
+            // tried again on the next plug-in, or the next check after a failed read
+            None => *NAMED.lock().unwrap_or_else(|e| e.into_inner()) = None,
+        }
+    });
+}
+
 fn usbmux_client() -> usb::usbmux::aio::UsbmuxClient {
     use usb::plist::Layout;
     use usb::usbmux::aio::{ident, UsbmuxClient};
@@ -359,6 +382,11 @@ impl Env for WinEnv {
             // connection to the phone over it
             if !may_reach(datalink::Kind::Wired) {
                 drop_hold();
+                // the one exception: lockdownd's unpaired DeviceName names the phone in the
+                // status bar (once per plug-in, off this check)
+                if let Some(d) = devs.iter().find(|d| d.is_usb()) {
+                    name_from_cable(d.device_id);
+                }
                 log_cable_reason("the cable is not used until setup is complete");
                 if let Some(e) = ENV.get() {
                     e.last_wired.store(false, Ordering::SeqCst);

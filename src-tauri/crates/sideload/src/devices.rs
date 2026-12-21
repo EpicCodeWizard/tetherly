@@ -11,6 +11,24 @@ use idevice::usbmuxd::Connection;
 use idevice::IdeviceService;
 use serde::{Deserialize, Serialize};
 
+/// Who hears each lockdown `DeviceName` read here, with the phone's UDID (the app's identity,
+/// for its status bar: the install runs before general info does). Set once, by the app.
+static NAME_LISTENER: std::sync::OnceLock<Box<dyn Fn(&str, &str) + Send + Sync>> = std::sync::OnceLock::new();
+
+/// Called with (UDID, DeviceName) for every name read from a phone on the cable.
+pub fn on_name(f: impl Fn(&str, &str) + Send + Sync + 'static) {
+    let _ = NAME_LISTENER.set(Box::new(f));
+}
+
+pub(crate) fn heard_name(udid: &str, name: &str) {
+    if name.trim().is_empty() {
+        return;
+    }
+    if let Some(f) = NAME_LISTENER.get() {
+        f(udid, name);
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PhoneState {
@@ -94,6 +112,7 @@ pub async fn list() -> DevicesReport {
             if let Ok(mut lc) = LockdownClient::connect(&p).await {
                 let get = |v: Result<plist::Value, idevice::IdeviceError>| v.ok().and_then(|v| v.as_string().map(str::to_string));
                 name = get(lc.get_value(Some("DeviceName"), None).await).unwrap_or_default();
+                heard_name(&d.udid, &name);
                 ios_version = get(lc.get_value(Some("ProductVersion"), None).await);
                 product_type = get(lc.get_value(Some("ProductType"), None).await);
             }

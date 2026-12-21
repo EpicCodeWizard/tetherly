@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { onDataLinkEvent } from "../lib/datalink";
+import { useSpin } from "../lib/spin";
 
 import { t } from "../i18n";
 import InstallApp from "./InstallApp";
@@ -145,6 +146,7 @@ function PairingRun({ onDone, onClose }: { onDone: () => void; onClose?: () => v
             ? t("setup.introWired")
             : t("setup.introQr")}
         </p>
+        <p className="pair-keepopen">{t("setup.noResume")}</p>
         <p className="pair-getapp">{t("setup.testflight")}</p>
         {progress?.notice && (
           <p className="pair-notice" role="alert">
@@ -265,7 +267,7 @@ export function StepMark({ state }: { state: StepState }) {
         <path d="M6 10.4l2.6 2.6L14 7.6" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     );
-  if (state === "running") return <span className="pair-mark pair-spin" aria-hidden />;
+  if (state === "running") return <Spin />;
   if (state === "needs")
     return (
       <svg className="pair-mark" viewBox="0 0 20 20" aria-hidden>
@@ -274,4 +276,8 @@ export function StepMark({ state }: { state: StepState }) {
       </svg>
     );
   return <span className="pair-mark pair-dot" aria-hidden />;
+}
+
+function Spin() {
+  return <span ref={useSpin<HTMLSpanElement>()} className="pair-mark pair-spin" aria-hidden />;
 }

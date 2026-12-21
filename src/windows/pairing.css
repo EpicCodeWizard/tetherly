@@ -4,6 +4,7 @@
 .pair-head h1 { margin: 0 0 4px; font-size: 26px; line-height: 1.1; font-weight: 650; letter-spacing: -0.015em; }
 .pair-head p { margin: 0; color: var(--muted); max-width: 72ch; text-wrap: pretty; }
 .pair-head .pair-getapp { margin-top: 6px; font-size: 13px; }
+.pair-head .pair-keepopen { margin-top: 6px; font-size: 13px; font-weight: 600; color: var(--fg); }
 /* the iPhone must forget this PC's old pairing first: the same look as the main window's warnings */
 /* full width of the content, like the checklist (not the 72ch of the intro line) */
 .pair-head .pair-notice {
@@ -50,8 +51,8 @@
 .pair-needs .pair-mark path { stroke: var(--on-fill); }
 .pair-dot { display: grid; place-items: center; }
 .pair-dot::after { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--line-strong); }
-.pair-spin { border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--tether); animation: pair-spin 0.9s linear infinite; }
-@keyframes pair-spin { to { transform: rotate(360deg); } }
+/* turned by src/lib/spin.ts, not a CSS animation */
+.pair-spin { border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--tether); }
 
 .pair-foot { display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-height: 32px; }
 .pair-err { color: var(--red); font-size: 12px; user-select: text; margin-right: auto; }
@@ -74,9 +75,17 @@
   background: var(--bg, var(--surface)); color: var(--fg); font: inherit; font-size: 13px;
 }
 .inst-input:focus-visible { outline: 2px solid var(--tether); outline-offset: 1px; }
-.inst-code { flex: 0 0 110px; letter-spacing: 0.2em; font-variant-numeric: tabular-nums; }
+/* the 2FA code: input-otp keeps one real input under these boxes (paste, delete, arrows, autofill) */
+.inst-otp { display: flex; gap: 6px; }
+.inst-otp-slot {
+  position: relative; width: 36px; height: 40px; display: grid; place-items: center; border-radius: var(--r-sm);
+  border: 1px solid var(--line-strong); background: var(--surface); font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.inst-otp-slot.active { outline: 2px solid var(--tether); outline-offset: -1px; }
+/* a still caret: a blinking one would draw a frame every refresh */
+.inst-otp-caret { width: 1.5px; height: 20px; background: var(--fg); }
 .inst-bar { margin-left: 32px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
-.inst-bar > span { display: block; height: 100%; background: var(--tether-fill); transition: width 0.25s var(--ease-out); }
+.inst-bar > span { display: block; width: 100%; height: 100%; background: var(--tether-fill); transform-origin: left; transform: scaleX(0); transition: transform 0.25s var(--ease-out); }
 .inst-done { padding-left: 32px; font-size: 13px; user-select: text; }
 .inst-done p { margin: 0 0 6px; }
 .inst-path { font-weight: 650; }
@@ -92,6 +101,5 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .pair-spin { animation: none; }
   .pair-btn, .inst-bar > span { transition: none; }
 }

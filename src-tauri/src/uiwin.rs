@@ -230,6 +230,7 @@ pub fn release_main(app: &AppHandle) {
     let h = app.clone();
     let _ = app.run_on_main_thread(move || {
         if let Some(w) = h.get_webview_window(MAIN) {
+            set_rendering(&w, true);
             let _ = w.show();
             let _ = w.unminimize();
             let _ = w.set_focus();
@@ -266,6 +267,7 @@ pub fn hide_phone_on_close(app: &AppHandle, label: &str) -> bool {
     PHONE_WARM.store(true, std::sync::atomic::Ordering::SeqCst);
     let _ = w.hide();
     let _ = w.emit("ui://hidden", ());
+    hide_rendering(&w);
     // a close as far as the rest of the app knows
     set_open(app, PHONE, false);
     sync_on_open(app, PHONE);
@@ -294,6 +296,7 @@ pub fn open_on_main(app: &AppHandle, label: &str) -> Result<(), String> {
             let _ = w.emit("ui://shown", ());
         }
         if may_show(label) {
+            set_rendering(&w, true);
             let _ = w.unminimize();
             let _ = w.show();
             let _ = w.set_focus();
@@ -334,6 +337,7 @@ fn build(app: &AppHandle, label: &str) -> Result<(), String> {
     let _ = std::thread::Builder::new().name("show-fallback".into()).spawn(move || {
         std::thread::sleep(std::time::Duration::from_secs(3));
         if !w.is_visible().unwrap_or(false) && may_show(w.label()) {
+            set_rendering(&w, true);
             let _ = w.show();
         }
     });
@@ -361,6 +365,86 @@ fn paint_background(w: &tauri::WebviewWindow, theme: tauri::Theme) {
 pub fn theme_changed(app: &AppHandle, label: &str, theme: tauri::Theme) {
     if let Some(w) = app.get_webview_window(label) {
         paint_background(&w, theme);
+    }
+}
+
+/// Whether each webview window's WebView2 is told it is visible, and a count of its shows, so a
+/// suspend queued before a show is dropped. A missing label is a visible one (WebView2's default).
+struct Render {
+    on: bool,
+    shows: u32,
+}
+
+static RENDER: Mutex<BTreeMap<String, Render>> = Mutex::new(BTreeMap::new());
+
+/// How long a hidden window's page runs before it is frozen, so it can handle what was sent with
+/// the hide (`ui://hidden`).
+const SUSPEND_AFTER: Duration = Duration::from_secs(2);
+
+/// Tauri hides only the window and wry skips the minimize in its WM_SIZE handler, so WebView2
+/// keeps painting, running rAF and CSS animations in a hidden or minimized window. This tells the
+/// controller. Turn it on before the window shows or restores: WebView2 then fills the frame with
+/// the window's background colour ([`paint_background`]) until the page paints, never white.
+/// From any thread; the call itself runs on the main thread.
+pub fn set_rendering(w: &tauri::WebviewWindow, on: bool) {
+    {
+        let mut m = RENDER.lock().unwrap_or_else(|e| e.into_inner());
+        let r = m.entry(w.label().to_string()).or_insert(Render { on: true, shows: 0 });
+        if r.on == on {
+            return;
+        }
+        r.on = on;
+        if on {
+            r.shows = r.shows.wrapping_add(1);
+        }
+    }
+    let _ = w.with_webview(move |wv| unsafe {
+        let _ = wv.controller().SetIsVisible(on);
+    });
+}
+
+/// A window hidden for good (not minimized): rendering off now, and the page frozen
+/// ([`SUSPEND_AFTER`] later) with `ICoreWebView2_3::TrySuspend`, unless it was shown meanwhile.
+/// WebView2 resumes it by itself when it is made visible again; events sent to it meanwhile run
+/// then, in order.
+pub fn hide_rendering(w: &tauri::WebviewWindow) {
+    set_rendering(w, false);
+    let label = w.label().to_string();
+    let shows = RENDER.lock().unwrap_or_else(|e| e.into_inner()).get(&label).map_or(0, |r| r.shows);
+    let w = w.clone();
+    let _ = std::thread::Builder::new().name("webview-suspend".into()).spawn(move || {
+        std::thread::sleep(SUSPEND_AFTER);
+        let _ = w.with_webview(move |wv| {
+            // checked on the main thread, where a show also runs
+            let still = RENDER
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&label)
+                .is_some_and(|r| !r.on && r.shows == shows);
+            if !still {
+                return;
+            }
+            use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+            use webview2_com::TrySuspendCompletedHandler;
+            use windows::core::Interface;
+            unsafe {
+                let Ok(core) = wv.controller().CoreWebView2() else { return };
+                // WebView2 runtime 1.0.705 and later; an older one keeps the page running
+                let Ok(core3) = core.cast::<ICoreWebView2_3>() else { return };
+                let done = TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())));
+                let _ = core3.TrySuspend(&done);
+            }
+        });
+    });
+}
+
+/// From `on_window_event`: a minimize turns rendering off, a restore of a shown window back on.
+pub fn resized(app: &AppHandle, label: &str) {
+    let Some(w) = app.get_webview_window(label) else { return };
+    if w.is_minimized().unwrap_or(false) {
+        set_rendering(&w, false);
+    } else if w.is_visible().unwrap_or(false) {
+        set_rendering(&w, true);
     }
 }
 
@@ -413,8 +497,24 @@ pub fn close(app: &AppHandle, label: &str) {
     }
 }
 
+/// Every window but the main one: on a reset (Remove iPhone, a fresh setup) nothing of the old
+/// phone stays on screen. The Phone window hides, as its own close does.
+pub fn close_feature_windows(app: &AppHandle) {
+    for label in [PHONE, PHOTOS, CAMERA_SETTINGS, MIC_SETTINGS, MIRROR] {
+        if label == PHONE {
+            if app.get_webview_window(PHONE).is_some_and(|w| w.is_visible().unwrap_or(false)) {
+                hide_phone_on_close(app, PHONE);
+            }
+        } else {
+            close(app, label);
+        }
+    }
+}
+
 /// From `on_window_event`: a webview window was destroyed.
 pub fn destroyed(app: &AppHandle, label: &str) {
+    // a window built again under this label starts visible to WebView2
+    RENDER.lock().unwrap_or_else(|e| e.into_inner()).remove(label);
     set_open(app, label, false);
     sync_on_open(app, label);
 }
@@ -1110,10 +1210,13 @@ fn fold(id: &mut Identity, snap: &serde_json::Value) -> (bool, bool) {
     (*id != before, names)
 }
 
-/// The phone's GAP Device Name, read live over Bluetooth LE when notifications attach (setup's
-/// notifications step and every reconnect): the user-assigned name, so the status bar is right
-/// from setup on, not only once general info runs. Hooked up once at start.
+/// Feeds the user-assigned name to the status bar from setup on: the GAP Device Name read over LE
+/// after pairing and on every reconnect, and the install step's lockdown `DeviceName` reads.
+/// Call once at start.
 pub fn watch_live_name(app: &AppHandle) {
+    // the install step's lockdown reads, before general info runs
+    let cable = app.clone();
+    sideload::devices::on_name(move |udid, name| learn_cable_name(Some(&cable), Some(udid), name));
     let app = app.clone();
     bluetooth::ancs::ams_gatt::on_live_name(move |name| {
         if generic_name(&name) {
@@ -1131,6 +1234,40 @@ pub fn watch_live_name(app: &AppHandle) {
             let _ = app.emit("ui://identity", &now);
         }
     });
+}
+
+/// lockdown's `DeviceName` (and `UniqueDeviceID` when read) from any cable read, including those
+/// before general info runs. Folded in like a cable snapshot, so the cached name and this one meet
+/// under the phone's UDID.
+pub fn learn_cable_name(app: Option<&AppHandle>, udid: Option<&str>, name: &str) {
+    let real = !generic_name(name);
+    if !real && udid.is_none() {
+        return;
+    }
+    if real {
+        *LIVE_NAME.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+    }
+    let now = with_identity(|id| {
+        let snap = cable_snapshot(id.connected, udid, name);
+        let (changed, names) = fold(id, &snap);
+        (changed || names).then(|| shown(id))
+    });
+    if let Some(now) = now {
+        save_identity(&now);
+        if let Some(app) = app.cloned().or_else(crate::pairflow::app_handle) {
+            let _ = app.emit("ui://identity", &now);
+        }
+    }
+}
+
+/// A lockdown read as the snapshot [`fold`] takes; `connected` stays what it was.
+fn cable_snapshot(connected: bool, udid: Option<&str>, name: &str) -> serde_json::Value {
+    serde_json::json!({
+        "connected": connected,
+        "name": name.trim(),
+        "sources": {"name": "lockdown"},
+        "info": {"uniqueDeviceId": udid},
+    })
 }
 
 /// From the host's sink: general info's `status` event. Emits `ui://identity` on change.
@@ -1163,13 +1300,19 @@ pub fn forget_identity(app: &AppHandle) {
     // pairing, so the same iPhone set up again shows its real name the moment its address is
     // known, not "iPhone" until a live read. A live read still replaces a stale one.
     let now = with_identity(|id| {
-        *id = Identity { names: std::mem::take(&mut id.names), ..Identity::default() };
+        forget(id);
         shown(id)
     });
     *CLASSIC_TRIED.lock().unwrap_or_else(|e| e.into_inner()) = None;
     *LIVE_NAME.lock().unwrap_or_else(|e| e.into_inner()) = None;
     save_identity(&now);
     let _ = app.emit("ui://identity", &now);
+}
+
+/// Drops the current phone (name, model, its keys) and keeps every phone's names under their
+/// hardware keys: the same phone met again by UDID or classic address shows its name at once.
+fn forget(id: &mut Identity) {
+    *id = Identity { names: std::mem::take(&mut id.names), ..Identity::default() };
 }
 
 /// The clean re-pair: what was read from the phone's Bluetooth records goes (when the classic
@@ -1444,6 +1587,48 @@ mod tests {
         // a generic cable name falls back to the GAP name
         let generic = serde_json::json!({"connected": true, "name": "iPhone", "gapName": "Renamed", "sources": {"name": "lockdown"}});
         assert_eq!(snapshot_name(&generic).as_deref(), Some("Renamed"));
+    }
+
+    #[test]
+    fn pair_a_new_iphone_keeps_the_same_phones_name() {
+        // the owner's case: named "iPhone-sim" over the cable and the classic record
+        let udid = "00008110-0000000000000001";
+        let mut id = Identity::default();
+        fold(&mut id, &cable_snapshot(true, Some(udid), "iPhone-sim"));
+        learn_address(&mut id, "f8:7d:76:ae:40:6b");
+        assert_eq!(shown(&id).display, "iPhone-sim");
+        // "Pair a New iPhone": the current phone goes, its names stay
+        forget(&mut id);
+        assert_eq!(id.name, None);
+        assert_eq!(id.names.get(&udid_key(udid)).map(String::as_str), Some("iPhone-sim"));
+        assert_eq!(id.names.get("bt:f8:7d:76:ae:40:6b").map(String::as_str), Some("iPhone-sim"));
+        // the re-pair's bond is named "iPhone" by Windows: never shown over the cached name, and
+        // the first key heard brings the name back, whichever path names the phone first
+        let mut by_cable = id.clone();
+        fold(&mut by_cable, &cable_snapshot(false, Some(udid), "iPhone"));
+        assert_eq!(shown(&by_cable).display, "iPhone-sim", "the install step's lockdown read, generic name");
+        let mut by_classic = id.clone();
+        assert!(learn_address(&mut by_classic, "f8:7d:76:ae:40:6b"));
+        assert_eq!(shown(&by_classic).display, "iPhone-sim");
+        // another phone on the cable starts from its own name, not this one's
+        let mut other = id.clone();
+        fold(&mut other, &cable_snapshot(false, Some("00008110-0000000000000002"), "Work Phone"));
+        assert_eq!(shown(&other).display, "Work Phone");
+        assert_eq!(other.names.get(&udid_key(udid)).map(String::as_str), Some("iPhone-sim"));
+    }
+
+    #[test]
+    fn a_cable_read_names_the_phone_before_setup_is_complete() {
+        let mut id = Identity::default();
+        assert_eq!(shown(&id).display, "iPhone");
+        // the sideload device check: DeviceName and UDID, no general info yet
+        let (changed, names) = fold(&mut id, &cable_snapshot(false, Some("00008110-0000000000000001"), "iPhone-sim"));
+        assert!(changed && names);
+        assert_eq!(shown(&id).display, "iPhone-sim");
+        assert!(!id.connected, "a cable read says nothing about the data link");
+        // a later Bluetooth snapshot with only Windows' "iPhone" keeps it
+        fold(&mut id, &serde_json::json!({"connected": true, "via": "bluetooth", "name": "iPhone", "sources": {"name": "bluetooth"}}));
+        assert_eq!(shown(&id).display, "iPhone-sim");
     }
 
     #[test]

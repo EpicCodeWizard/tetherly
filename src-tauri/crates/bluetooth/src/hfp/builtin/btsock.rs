@@ -19,6 +19,74 @@ fn we<T>(ctx: &str, r: windows_core::Result<T>) -> S<T> {
     r.map_err(|err| fmt_err(ctx, &err))
 }
 
+/// One RFCOMM connect to the phone at a time, across features (HFP here, PBAP in
+/// `phone_windows::pbap`). Each connect by service class runs an SDP query and opens L2CAP
+/// channels on the one ACL; overlapping ones are what the phone answered with WSA 10055.
+static TURN: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+static TURN_CV: std::sync::Condvar = std::sync::Condvar::new();
+
+/// Held for one `connect()` call; dropping it lets the next one start. `Send`, so the thread that
+/// runs a blocking connect can own it.
+#[must_use]
+pub struct ConnectTurn(());
+
+impl Drop for ConnectTurn {
+    fn drop(&mut self) {
+        *TURN.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        TURN_CV.notify_one();
+    }
+}
+
+/// Waits up to `wait` for the turn. None: another connect still runs.
+pub fn connect_turn(wait: std::time::Duration) -> Option<ConnectTurn> {
+    let deadline = std::time::Instant::now() + wait;
+    let mut busy = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    while *busy {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return None;
+        }
+        busy = TURN_CV.wait_timeout(busy, left).unwrap_or_else(|e| e.into_inner()).0;
+    }
+    *busy = true;
+    Some(ConnectTurn(()))
+}
+
+/// HFP waits this long for a PBAP connect to finish before giving up on this try.
+const HFP_TURN_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+fn hfp_turn() -> S<ConnectTurn> {
+    connect_turn(HFP_TURN_WAIT).ok_or_else(|| "another Bluetooth connect to the iPhone is still running".to_string())
+}
+
+/// Drops the classic (BR/EDR) ACL to `bt_addr`, and with it every L2CAP and RFCOMM channel on it:
+/// `IOCTL_BTH_DISCONNECT_DEVICE` on the local radio (bthioctl.h, Windows Vista and later). Never
+/// touches the pairing or its key; the next connect pages the phone again. Ok(false): it was not
+/// connected.
+pub fn disconnect_classic(bt_addr: u64) -> S<bool> {
+    use windows::Win32::Devices::Bluetooth::{BluetoothFindFirstRadio, BluetoothFindRadioClose, BLUETOOTH_FIND_RADIO_PARAMS};
+    use windows::Win32::Foundation::{CloseHandle, ERROR_DEVICE_NOT_CONNECTED, HANDLE};
+    use windows::Win32::System::IO::DeviceIoControl;
+    // CTL_CODE(FILE_DEVICE_BLUETOOTH 0x41, 0x03, METHOD_BUFFERED, FILE_ANY_ACCESS)
+    const IOCTL_BTH_DISCONNECT_DEVICE: u32 = 0x0041_000C;
+    let p = BLUETOOTH_FIND_RADIO_PARAMS { dwSize: std::mem::size_of::<BLUETOOTH_FIND_RADIO_PARAMS>() as u32 };
+    let mut radio = HANDLE::default();
+    // SAFETY: sized structs and an 8-byte input buffer; the radio handle is closed here
+    unsafe {
+        let find = BluetoothFindFirstRadio(&p, &mut radio).map_err(|e| fmt_err("BluetoothFindFirstRadio", &e))?;
+        let _ = BluetoothFindRadioClose(find);
+        let addr = bt_addr.to_le_bytes();
+        let mut ret = 0u32;
+        let r = DeviceIoControl(radio, IOCTL_BTH_DISCONNECT_DEVICE, Some(addr.as_ptr().cast()), addr.len() as u32, None, 0, Some(&mut ret), None);
+        let _ = CloseHandle(radio);
+        match r {
+            Ok(()) => Ok(true),
+            Err(e) if e.code() == ERROR_DEVICE_NOT_CONNECTED.to_hresult() => Ok(false),
+            Err(e) => Err(fmt_err("IOCTL_BTH_DISCONNECT_DEVICE", &e)),
+        }
+    }
+}
+
 pub struct BtRfcommSocket {
     sock: SOCKET,
 }
@@ -26,6 +94,7 @@ pub struct BtRfcommSocket {
 impl BtRfcommSocket {
     /// `bt_addr` is the 48-bit address; Windows finds the RFCOMM channel through SDP.
     pub fn connect_hfp_ag(bt_addr: u64) -> S<BtRfcommSocket> {
+        let _turn = hfp_turn()?;
         unsafe {
             let mut wsadata = WSADATA::default();
             let rc = WSAStartup(0x0202, &mut wsadata);
@@ -42,6 +111,7 @@ impl BtRfcommSocket {
                 serviceClassId: HFP_AG_UUID,
                 port: 0,
             };
+            let t0 = std::time::Instant::now();
             let rc = connect(
                 sock,
                 &addr as *const SOCKADDR_BTH as *const SOCKADDR,
@@ -50,7 +120,9 @@ impl BtRfcommSocket {
             if rc != 0 {
                 let werr = WSAGetLastError().0;
                 let _ = closesocket(sock);
-                return Err(format!("RFCOMM connect failed (WSA error {werr})"));
+                // the time tells where it failed: a few ms is this PC's stack (no page), about
+                // 0.5 to 3 s is the phone answering the page and refusing, 5 s is a page timeout
+                return Err(format!("RFCOMM connect failed (WSA error {werr}) after {} ms", t0.elapsed().as_millis()));
             }
             Ok(BtRfcommSocket { sock })
         }
@@ -121,6 +193,7 @@ pub fn open_raw() -> S<RawSock> {
 
 /// On failure the socket stays open for the caller to close.
 pub fn connect_open(s: RawSock, bt_addr: u64) -> S<()> {
+    let _turn = hfp_turn()?;
     let sock = s.0;
     unsafe {
         let addr = SOCKADDR_BTH {
@@ -129,6 +202,7 @@ pub fn connect_open(s: RawSock, bt_addr: u64) -> S<()> {
             serviceClassId: HFP_AG_UUID,
             port: 0,
         };
+        let t0 = std::time::Instant::now();
         let rc = connect(
             sock,
             &addr as *const SOCKADDR_BTH as *const SOCKADDR,
@@ -136,7 +210,7 @@ pub fn connect_open(s: RawSock, bt_addr: u64) -> S<()> {
         );
         if rc != 0 {
             let werr = WSAGetLastError().0;
-            return Err(format!("RFCOMM connect failed (WSA error {werr})"));
+            return Err(format!("RFCOMM connect failed (WSA error {werr}) after {} ms", t0.elapsed().as_millis()));
         }
         Ok(())
     }
@@ -239,6 +313,26 @@ pub fn pick_classic(found: &[(u64, String, bool)]) -> Option<(u64, &str)> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn one_rfcomm_connect_at_a_time() {
+        let first = super::connect_turn(Duration::from_secs(1)).expect("free");
+        let t0 = Instant::now();
+        assert!(super::connect_turn(Duration::from_millis(50)).is_none());
+        assert!(t0.elapsed() >= Duration::from_millis(50));
+        // handed over from another thread, as the PBAP connect thread does
+        let h = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(50));
+            drop(first);
+        });
+        let second = super::connect_turn(Duration::from_secs(5));
+        assert!(second.is_some());
+        h.join().unwrap();
+        drop(second);
+        assert!(super::connect_turn(Duration::ZERO).is_some());
+    }
+
     #[test]
     fn the_connected_iphone_is_the_target() {
         let f = vec![(1u64, "iPhone old".to_string(), false), (2, "iPhone".to_string(), true)];
