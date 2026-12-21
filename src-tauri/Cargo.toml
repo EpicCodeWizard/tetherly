@@ -1,6 +1,6 @@
 [package]
 name = "tetherly"
-version = "0.3.0"
+version = "0.3.1"
 description = "Tetherly control panel"
 license = "AGPL-3.0-only"
 edition = "2024"
