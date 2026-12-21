@@ -1,8 +1,14 @@
 [package]
 name = "tetherly"
 version = "0.3.1"
-description = "Tetherly control panel"
+description = "A Microsoft Phone Link alternative for iPhone"
+authors = ["Sarvesh Madullapalli"]
 license = "AGPL-3.0-only"
+repository = "https://github.com/EpicCodeWizard/tetherly"
+homepage = "https://tetherly.tools/"
+readme = "../README.md"
+keywords = ["iphone", "phone-link", "continuity", "bluetooth", "windows"]
+categories = ["gui", "os::windows-apis", "network-programming", "multimedia"]
 edition = "2024"
 default-run = "tetherly"
 

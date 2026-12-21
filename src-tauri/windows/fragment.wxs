@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <CustomAction Id="TetherlyUninstallAll"
+                  FileKey="Path"
+                  ExeCommand="--tool-log &quot;[TempFolder]tetherly-uninstall.log&quot; --tool uninstall-all"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="TetherlyUninstallAll" After="InstallInitialize">
+        (REMOVE = "ALL") AND NOT UPGRADINGPRODUCTCODE
+      </Custom>
+    </InstallExecuteSequence>
+
+    <ComponentGroup Id="TetherlyUninstallCleanup" Directory="INSTALLDIR">
+      <Component Id="TetherlyUninstallCleanupMarker" Guid="*">
+        <RegistryValue Root="HKLM"
+                       Key="Software\Tetherly"
+                       Name="UninstallCleanupHook"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

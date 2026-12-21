@@ -12,9 +12,19 @@
     },
     "createUpdaterArtifacts": true,
     "windows": {
+      "nsis": {
+        "installerHooks": "./windows/hooks.nsh",
+        "installerIcon": "icons/icon.ico"
+      },
       "wix": {
         "language": "en-US",
-        "upgradeCode": "8f4c2a10-5d3e-4b7a-9c61-2e0f7d8a3b45"
+        "upgradeCode": "8f4c2a10-5d3e-4b7a-9c61-2e0f7d8a3b45",
+        "fragmentPaths": [
+          "./windows/fragment.wxs"
+        ],
+        "componentGroupRefs": [
+          "TetherlyUninstallCleanup"
+        ]
       }
     }
   }

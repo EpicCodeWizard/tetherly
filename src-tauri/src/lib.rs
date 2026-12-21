@@ -112,6 +112,10 @@ pub fn tool_mode() -> Option<i32> {
     if id == "linkprobe" {
         return Some(linkprobe_tool::run(rest));
     }
+    // the installers' uninstall: every feature's drivers, devices and rules go
+    if id == setup_batch::UNINSTALL_VERB {
+        return Some(setup_batch::run_uninstall(host));
+    }
     // every one-time admin step under one prompt (startup and the Set up buttons)
     if id == setup_batch::VERB {
         return Some(setup_batch::run_tool(rest, host));

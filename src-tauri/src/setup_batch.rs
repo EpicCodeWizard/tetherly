@@ -104,6 +104,45 @@ fn run_one(id: &str, ctx: Ctx) -> i32 {
     }
 }
 
+/// The installers' uninstall step (`windows/hooks.nsh`, `windows/fragment.wxs`), elevated.
+pub const UNINSTALL_VERB: &str = "uninstall-all";
+
+fn uninstall_one(id: &str, ctx: Ctx) -> i32 {
+    if id == LINKPROBE {
+        let sink = Box::new(move |l: &str| ctx.out(l));
+        return tetherly_windows::setup::run_tool("linkprobe", "uninstall", &[], Some(sink), linkprobe::setup::uninstall);
+    }
+    // the phone back on Apple's driver is the same step in both directions
+    if id == APPLE_DRIVER {
+        return run_one(id, ctx);
+    }
+    match crate::features::registry().into_iter().find(|f| f.spec().id == id) {
+        Some(f) => f.tool(&["uninstall".to_string()], ctx).unwrap_or(2),
+        None => 2,
+    }
+}
+
+/// `--tool uninstall-all`: every feature's uninstall in the reverse of [`ORDER`], so drivers,
+/// virtual devices and firewall rules leave with the app. Each step runs even when one before it
+/// failed. Exit 0 all ok, 1 any failed.
+pub fn run_uninstall(log: Arc<dyn LogHost>) -> i32 {
+    log.log(Stream::Out, "tetherly uninstall-all");
+    let mut ok = true;
+    for id in ORDER.iter().rev() {
+        log.log(Stream::Out, &format!("=== {id}"));
+        let (ctx, _ctl) = Ctx::new(log.clone());
+        let code = catch_unwind(AssertUnwindSafe(|| uninstall_one(id, ctx))).unwrap_or_else(|_| {
+            log.log(Stream::Err, &format!("{id}: uninstall crashed"));
+            1
+        });
+        if code != 0 {
+            log.log(Stream::Err, &format!("{id}: uninstall exited {code}"));
+            ok = false;
+        }
+    }
+    if ok { 0 } else { 1 }
+}
+
 fn write_report(path: &Path, r: &Report) {
     if let Some(d) = path.parent() {
         let _ = std::fs::create_dir_all(d);
