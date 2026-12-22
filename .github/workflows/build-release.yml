@@ -211,7 +211,8 @@ jobs:
             # before it finishes unless started with /wait, and the SDK lands in a folder under
             # TARGETDIR, so look for its header
             admin="$RUNNER_TEMP/winfsp-sdk"
-            cmd //c start //wait msiexec //a "$(cygpath -w "$msi")" //qn "TARGETDIR=$(cygpath -w "$admin")" "//l*v" "$(cygpath -w "$RUNNER_TEMP/winfsp-admin.log")"
+            MSI="$(cygpath -w "$msi")" ADMIN="$(cygpath -w "$admin")" LOG="$(cygpath -w "$RUNNER_TEMP/winfsp-admin.log")" \
+              timeout 300 pwsh -NoProfile -Command '$p = Start-Process msiexec -ArgumentList "/a", "`"$env:MSI`"", "/qn", "TARGETDIR=`"$env:ADMIN`"", "/l*v", "`"$env:LOG`"" -Wait -PassThru; exit $p.ExitCode'
             h=$(find "$admin" -path '*/inc/winfsp/winfsp.h' | head -1)
             if [ -z "$h" ]; then
               echo "::error::WinFsp SDK header not found under $admin"; tail -40 "$RUNNER_TEMP/winfsp-admin.log" || true; exit 1
