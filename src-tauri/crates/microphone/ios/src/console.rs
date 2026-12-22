@@ -87,7 +87,6 @@ pub enum Ev {
 
 pub const EV_RECV: usize = 0;
 pub const EV_HW: usize = 1;
-pub const EV_SIDEBAND: usize = 2;
 pub const EV_SOURCE_COUNT: usize = 3;
 
 pub static EVENTS: HotEvents<Ev, EV_SOURCE_COUNT> = HotEvents::new();

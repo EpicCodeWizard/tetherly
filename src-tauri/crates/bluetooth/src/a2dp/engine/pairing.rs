@@ -1,11 +1,11 @@
-//! Pairing and unpairing via `DeviceInformationCustomPairing`. Each ceremony prompt goes to a
+//! Pairing via `DeviceInformationCustomPairing`. Each ceremony prompt goes to a
 //! caller closure, which runs on a WinRT threadpool thread during `PairAsync`.
 
 use crate::a2dp::engine::error::{Error, Result};
 use crate::a2dp::engine::winrt::Ctx;
 use windows::Devices::Enumeration::{
     DeviceInformation, DeviceInformationCustomPairing, DevicePairingKinds,
-    DevicePairingRequestedEventArgs, DevicePairingResultStatus, DeviceUnpairingResultStatus,
+    DevicePairingRequestedEventArgs, DevicePairingResultStatus,
 };
 use windows::Foundation::TypedEventHandler;
 use windows_core::{Ref, HSTRING};
@@ -84,18 +84,6 @@ pub fn pairing_status_name(s: DevicePairingResultStatus) -> String {
     name.to_string()
 }
 
-fn unpair_status_name(s: DeviceUnpairingResultStatus) -> String {
-    let name = match s.0 {
-        0 => "Unpaired",
-        1 => "AlreadyUnpaired",
-        2 => "OperationAlreadyInProgress",
-        3 => "AccessDenied",
-        4 => "Failed",
-        _ => "Unknown",
-    };
-    name.to_string()
-}
-
 /// `Ok` on `Paired` or `AlreadyPaired`, else [`Error::PairingFailed`].
 pub fn pair_device<F>(di: &DeviceInformation, decide: F) -> Result<()>
 where
@@ -161,18 +149,5 @@ where
             Ok(())
         }
         _ => Err(Error::PairingFailed(pairing_status_name(status))),
-    }
-}
-
-pub fn unpair_device(di: &DeviceInformation) -> Result<()> {
-    let status =
-        crate::devices::unpair_info(di, false).ctx("DeviceInformationPairing::UnpairAsync")?;
-    match status.0 {
-        x if x == DeviceUnpairingResultStatus::Unpaired.0
-            || x == DeviceUnpairingResultStatus::AlreadyUnpaired.0 =>
-        {
-            Ok(())
-        }
-        _ => Err(Error::PairingFailed(unpair_status_name(status))),
     }
 }

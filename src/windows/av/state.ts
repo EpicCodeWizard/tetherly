@@ -163,7 +163,6 @@ export interface PhoneSetting {
   readOnly: boolean;
   explicit: boolean;
   risky: boolean;
-  private: boolean;
   kind: "bool" | "int" | "double" | "choice" | "string" | "json";
   min?: number;
   max?: number;

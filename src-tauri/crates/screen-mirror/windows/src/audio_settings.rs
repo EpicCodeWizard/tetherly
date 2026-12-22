@@ -170,12 +170,6 @@ pub fn live_gain() -> f32 {
 
 static MUTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Silences the phone's audio at once without stopping the stream (the mirror window's audio
-/// button), for the screen mirror, screen audio and AirPlay alike.
-pub fn set_muted(on: bool) {
-    MUTED.store(on, Ordering::Relaxed);
-}
-
 pub fn muted() -> bool {
     MUTED.load(Ordering::Relaxed)
 }

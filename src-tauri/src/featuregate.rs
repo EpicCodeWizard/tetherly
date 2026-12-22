@@ -20,7 +20,7 @@
 //! the one setup itself starts for its own grant check while that step runs ([`setup_probe`]).
 //!
 //! Tauri: event `features://gate` (payload: `Vec<Gate>`, one per feature) whenever any gate
-//! changes, and command `feature_gates` for the current list.
+//! changes.
 
 use std::sync::RwLock;
 
@@ -478,11 +478,6 @@ pub fn start(app: &AppHandle) {
             republish(&h);
         }
     });
-}
-
-#[tauri::command]
-pub fn feature_gates() -> Vec<Gate> {
-    all()
 }
 
 #[cfg(test)]

@@ -177,30 +177,6 @@ pub enum Connect {
     },
 }
 
-/// ListDevices (tag 1), then Connect (tag 2) on a second socket, to the first USB device.
-pub async fn link_connect(addr: &str, ident: &Ident, port: u16) -> io::Result<Connect> {
-    let device = first_usb_device(&list_devices(addr, ident).await?);
-    let Some(device) = device else {
-        return Ok(Connect::NoDevice);
-    };
-    let mut c = connect_tcp(addr).await?;
-    let msg = ident.request_with(
-        "Connect",
-        &[
-            ("DeviceID", Node::Int(device.id)),
-            ("PortNumber", Node::Int(swap_port(port) as i64)),
-        ],
-    );
-    let reply = exchange(&mut c, msg.as_bytes(), 2).await?;
-    match get_int(&reply, "Number") {
-        Some(0) => Ok(Connect::Open(c)),
-        number => Ok(Connect::Refused {
-            device: device.id,
-            number,
-        }),
-    }
-}
-
 /// The client's own error; the clipboard turns it into its error with the same variant and text.
 #[derive(Debug)]
 pub enum UsbmuxError {

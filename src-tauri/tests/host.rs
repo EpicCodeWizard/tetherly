@@ -2,7 +2,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tetherly_lib::feature::Feature;
-use tetherly_lib::features::dummy::{Dummy, Mode};
+
+// the dummy feature is test-only in the lib (`#[cfg(test)]`), so it is compiled in here too
+mod feature {
+    pub use tetherly_lib::feature::*;
+}
+#[path = "../src/features/dummy.rs"]
+#[allow(dead_code)]
+mod dummy;
+use dummy::{Dummy, Mode};
 use tetherly_lib::host::{Event, Host, Options, State};
 
 struct Harness {

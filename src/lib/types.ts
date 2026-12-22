@@ -43,8 +43,6 @@ export interface Feature {
   unavailable: string | null;
   /** The data link gate now; updated by `features://gate`. */
   link: Gate;
-  /** Has a settings form. */
-  settings: boolean;
   status: Status;
 }
 
@@ -70,24 +68,6 @@ export interface Gate {
   limited: string | null;
 }
 
-export interface SettingField {
-  id: string;
-  label: string;
-  kind: "text" | "number" | "bool" | "select";
-  value: string;
-  /** [value, label] */
-  options: [string, string][];
-  note: string;
-}
-
-export interface ActionResult {
-  sent: string | null;
-  code: number | null;
-  timed_out: boolean;
-  stdout: string;
-  stderr: string;
-}
-
 export interface StateChange {
   id: string;
   state: StateName;
@@ -101,36 +81,6 @@ export interface BatchItem {
   id: string;
   kind: string;
   json: string;
-}
-
-export interface UpdateInfo {
-  current: string;
-  available: string | null;
-  notes: string | null;
-}
-
-// connectivity watcher (src-tauri/src/connectivity.rs, linkprobe::watch)
-export type SoftKind = "connect_bluetooth" | "run_standard";
-
-export interface ConnectivityState {
-  facts: { wired: boolean; bluetooth: boolean; wifi: boolean };
-  decision: { hard: boolean; connect_bluetooth: boolean; auto_check: boolean };
-  checking: boolean;
-  auto:
-    | { result: "activated"; profile_id: string; name: string; method: string }
-    | { result: "none_work"; message: string }
-    | { result: "skipped"; reason: string }
-    | null;
-  open: SoftKind[];
-  network_label: string;
-  reason: string;
-  at_ms: number;
-}
-
-export interface ModalEvent {
-  kind: SoftKind;
-  show: boolean;
-  network_label: string;
 }
 
 // data link (src-tauri/crates/datalink): the source of truth for what

@@ -167,27 +167,9 @@ pub fn live_objects() -> (u64, u64) {
     )
 }
 
-/// `--list-devices` with logs through `ctx`.
-pub fn list_devices_with(ctx: Ctx) -> i32 {
-    let _scope = log::route(Sink::Host(ctx));
-    app::list_devices_cmd()
-}
-
 /// `--list-devices`: one line per device (`udid DeviceID n USB "name"`).
 pub fn list_devices() -> Result<String, String> {
     captured(false, false, app::list_devices_cmd)
-}
-
-/// `camera install` with logs through `ctx`; the exit code.
-pub fn install_with(args: &InstallArgs, ctx: Ctx) -> i32 {
-    let _scope = log::route(Sink::Host(ctx));
-    install::install(args)
-}
-
-/// `camera uninstall` with logs through `ctx`; the exit code.
-pub fn uninstall_with(args: &InstallArgs, ctx: Ctx) -> i32 {
-    let _scope = log::route(Sink::Host(ctx));
-    install::uninstall(args)
 }
 
 /// `camera install` (elevated): copies and registers the camera DLLs.

@@ -121,10 +121,6 @@ impl Telemetry {
         j
     }
 
-    pub fn frames_seen(&self) -> u64 {
-        self.frames.load(Relaxed)
-    }
-
     pub fn run(&self, p: &Pipeline) {
         unsafe {
             use windows::Win32::System::Threading::*;

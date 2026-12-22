@@ -485,16 +485,8 @@ pub fn current_network() -> NetworkKey {
     crate::netkey::current_network()
 }
 
-pub fn list_profiles() -> Vec<ProfileSummary> {
-    ProfileStore::system().summaries()
-}
-
 pub fn profile_for_current_network() -> Option<ProfileMatch> {
     ProfileStore::system().match_for_current_network()
-}
-
-pub async fn create_profile(name: &str, transport: Option<TransportChoice>, opts: ProbeOpts, progress: ProgressFn, cancel: CancellationToken) -> Result<Created, String> {
-    ProfileStore::system().create(name, transport, opts, progress, cancel).await
 }
 
 pub fn default_transport() -> TransportChoice {

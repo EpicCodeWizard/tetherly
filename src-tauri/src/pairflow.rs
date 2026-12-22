@@ -27,11 +27,13 @@
 //! PC to phone: `{"type":"setup","complete":bool,"lost"?:true}` (the sticky verdict, the answer to
 //! every hello; `lost` when a finished setup was lost), `{"type":"progress", ...Progress}` (the
 //! same `shown()` progress the desktop renders, on every change), `{"type":"permission","id"}`
-//! (one app permission, sent again on every hello until answered), `{"type":"grant",...}` and
+//! (one app permission, sent again on every hello until answered), `{"type":"file_access"}` (the
+//! drive picker, sent again on every hello until answered), `{"type":"grant",...}` and
 //! `{"type":"hid","name"}`.
 //!
 //! Phone to PC: `{"type":"hello"}` (on every connect: asks for the setup state),
-//! `{"type":"permission","id","outcome","status"}`, `{"type":"status","permissions":{id:status}}`
+//! `{"type":"permission","id","outcome","status"}`, `{"type":"file_access","outcome":"done"|"skipped",
+//! "count"}`, `{"type":"status","permissions":{id:status}}`
 //! (the real authorization states, on every hello and return to the foreground: a permission
 //! already decided completes its step at once), `{"type":"foreground"}`, `{"type":"skip","step"}`
 //! and `{"type":"log","lines"}`.
@@ -181,6 +183,8 @@ pub enum StepId {
     PermMicrophone,
     PermLocalNetwork,
     PermNotifications,
+    /// The drives the phone serves to this PC: the user picks them on the iPhone.
+    FileAccess,
 }
 
 impl StepId {
@@ -195,7 +199,8 @@ impl StepId {
     // after setup on the one bond. The data link and the Wi-Fi probe are no steps either: they
     // start in the background the moment the bond is made ([`start_early`]) and never hold up
     // a step.
-    pub const ALL: [StepId; 11] = [
+    // file access comes last: it is the longest prompt, needs no other grant, and can be skipped
+    pub const ALL: [StepId; 12] = [
         StepId::AppBluetooth,
         StepId::Pair,
         StepId::Notifications,
@@ -207,6 +212,7 @@ impl StepId {
         StepId::PermMicrophone,
         StepId::PermLocalNetwork,
         StepId::PermNotifications,
+        StepId::FileAccess,
     ];
 
     pub fn title(self) -> &'static str {
@@ -225,6 +231,7 @@ impl StepId {
             StepId::PermMicrophone => i18n::t("setup.steps.permMicrophone"),
             StepId::PermLocalNetwork => i18n::t("setup.steps.permLocalNetwork"),
             StepId::PermNotifications => i18n::t("setup.steps.permNotifications"),
+            StepId::FileAccess => i18n::t("setup.steps.fileAccess"),
         }
     }
 
@@ -504,6 +511,12 @@ static TO_PHONE: Mutex<Option<tokio::sync::mpsc::UnboundedSender<String>>> = Mut
 static PERM: Mutex<Option<(String, String)>> = Mutex::new(None);
 /// The permission the run waits on: asked again on every hello until answered.
 static PENDING_PERM: Mutex<Option<String>> = Mutex::new(None);
+/// The phone answered the file access step: `Some(n)` locations granted, `None` skipped.
+static FILES: Mutex<Option<Option<u32>>> = Mutex::new(None);
+/// The file access step waits on the phone: asked again on every hello until answered.
+static PENDING_FILES: AtomicBool = AtomicBool::new(false);
+/// How many locations the phone reported for the done row.
+static FILES_GRANTED: AtomicU32 = AtomicU32::new(0);
 /// The phone's last report of its permissions' real states (`PermissionStatus` raw values).
 static PERM_STATUS: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 /// The phone reached the pairing service (subscribed, wrote, or logged): its app has Bluetooth.
@@ -2072,6 +2085,9 @@ fn tell_state_via(hello_via: Option<&str>) {
         if let Some(id) = lock(&PENDING_PERM).clone() {
             send_phone(serde_json::json!({ "type": "permission", "id": id }));
         }
+        if PENDING_FILES.load(Ordering::SeqCst) {
+            send_phone(serde_json::json!({ "type": "file_access" }));
+        }
     }
     if UPGRADE.load(Ordering::SeqCst) && RUNNING.load(Ordering::SeqCst) && !REPAIR_STARTED.load(Ordering::SeqCst) {
         if REPAIR_WAIT.load(Ordering::SeqCst) {
@@ -2330,6 +2346,13 @@ fn on_phone_line(line: &str, via: &str) {
             }
             *lock(&PERM) = Some((id, outcome));
             wake();
+        }
+        Some("file_access") => {
+            if let Some(a) = files_answer(&v) {
+                log(serde_json::json!({ "phone": "file access", "count": a, "via": via }));
+                *lock(&FILES) = Some(a);
+                wake();
+            }
         }
         _ => {}
     }
@@ -3337,7 +3360,7 @@ pub fn pair_grants() -> GrantsView {
 /// "Continue without it" for a grant step (the PC row or the phone's sheet).
 #[tauri::command]
 pub fn pair_skip(step: StepId) {
-    if matches!(step, StepId::Notifications | StepId::Contacts) {
+    if matches!(step, StepId::Notifications | StepId::Contacts | StepId::FileAccess) {
         let mut s = lock(&SKIP);
         if !s.contains(&step) {
             s.push(step);
@@ -3411,6 +3434,58 @@ fn step_permission(step: StepId, perm: &str) -> Out {
         (None, Some(st)) => settled(&st),
         _ if !phone_listening() => Out::Needs(i18n::t("setup.backend.openApp").into()),
         _ => Out::Needs(i18n::t("setup.backend.tapAllow").into()),
+    }
+}
+
+/// Pure: the phone's file access answer. `Some(Some(n))` done with `n` locations, `Some(None)`
+/// skipped, `None` not an answer.
+pub fn files_answer(v: &serde_json::Value) -> Option<Option<u32>> {
+    match v.get("outcome")?.as_str()? {
+        "done" => Some(Some(v.get("count").and_then(|c| c.as_u64()).unwrap_or(0).min(u32::MAX as u64) as u32)),
+        "skipped" => Some(None),
+        _ => None,
+    }
+}
+
+/// The file access row once done: how many locations the phone shares.
+pub fn files_done_text(n: u32) -> String {
+    match n {
+        0 => i18n::t("setup.backend.filesNone").into(),
+        1 => i18n::t("setup.backend.filesOne").into(),
+        n => i18n::tf("setup.backend.filesMany", &[("count", &n)]),
+    }
+}
+
+/// File access: the phone shows its drive picker step and answers with the count or a skip. Asked
+/// again on every hello until answered; "Continue without it" on either screen skips it.
+fn step_file_access() -> Out {
+    set_action(StepId::FileAccess, Some("grant_off"));
+    let settle = |a: Option<u32>| {
+        PENDING_FILES.store(false, Ordering::SeqCst);
+        log(serde_json::json!({ "step": StepId::FileAccess, "locations": a }));
+        match a {
+            Some(n) => {
+                FILES_GRANTED.store(n, Ordering::SeqCst);
+                Out::Done
+            }
+            None => Out::Skipped,
+        }
+    };
+    if let Some(a) = lock(&FILES).take() {
+        return settle(a);
+    }
+    PENDING_FILES.store(true, Ordering::SeqCst);
+    if !phone_listening() && !(any_link_up() && open_pair_channel().is_ok()) {
+        return Out::Needs(i18n::t("setup.backend.openApp").into());
+    }
+    send_phone(serde_json::json!({ "type": "file_access" }));
+    set(StepId::FileAccess, StepState::Needs, Some(i18n::t("setup.backend.chooseDrives").into()));
+    let answered = || lock(&FILES).is_some() || !phone_listening() || skip_asked(StepId::FileAccess);
+    wait_for(Duration::from_secs(120), Duration::from_secs(5), answered);
+    match lock(&FILES).take() {
+        Some(a) => settle(a),
+        None if !phone_listening() => Out::Needs(i18n::t("setup.backend.openApp").into()),
+        None => Out::Needs(i18n::t("setup.backend.chooseDrives").into()),
     }
 }
 
@@ -3548,6 +3623,8 @@ fn run(app: AppHandle) {
         hid_connected: HID_UP.load(Ordering::SeqCst),
     };
     lock(&SKIP).clear();
+    *lock(&FILES) = None;
+    PENDING_FILES.store(false, Ordering::SeqCst);
     *lock(&BONDED_AT) = None;
     log(serde_json::json!({ "run": "start", "mode": format!("{mode:?}"), "facts": format!("{facts:?}") }));
     {
@@ -3707,6 +3784,7 @@ fn run(app: AppHandle) {
             StepId::AppBluetooth => step_app_bluetooth(),
             // wired mode: the permissions go over the cable only
             _ if mode == RunMode::Wired && !wired_up() => Out::Needs(plug_text().into()),
+            StepId::FileAccess => step_file_access(),
             s => step_permission(s, s.permission().unwrap_or_default()),
         };
         *lock(&CURRENT) = None;
@@ -3739,11 +3817,17 @@ fn run(app: AppHandle) {
                     *lock(&BONDED_AT) = Some(Instant::now());
                     ANCS_REFUSED.store(false, Ordering::SeqCst);
                 }
-                set(id, StepState::Done, None)
+                let detail = (id == StepId::FileAccess).then(|| files_done_text(FILES_GRANTED.load(Ordering::SeqCst)));
+                set_action(id, None);
+                set(id, StepState::Done, detail)
             }
             Out::Skipped => {
-                set(id, StepState::Skipped, Some(i18n::t("setup.backend.offEnableLater").into()));
+                let detail = if id == StepId::FileAccess { i18n::t("setup.backend.filesSkipped") } else { i18n::t("setup.backend.offEnableLater") };
+                set(id, StepState::Skipped, Some(detail.into()));
                 set_action(id, None);
+                if id == StepId::FileAccess {
+                    PENDING_FILES.store(false, Ordering::SeqCst);
+                }
             }
             Out::Needs(_) => {}
             Out::Abort(m) => {
@@ -3763,6 +3847,7 @@ fn run(app: AppHandle) {
     // setup's own probes end with the run in any case
     end_notifications_probe(&host);
     *lock(&PENDING_PERM) = None;
+    PENDING_FILES.store(false, Ordering::SeqCst);
     if ok && mode == RunMode::Bluetooth {
         // Bluetooth is paired now: wired mode ends, here and on the phone (the progress says so)
         WIRED.store(false, Ordering::SeqCst);
@@ -4495,15 +4580,17 @@ mod tests {
         let all = Facts { wired: false, bt_link_up: true, le_bonded: true, classic_paired: true, calls_up: true, contacts_synced: true, ancs_subscribed: true, hid_connected: true };
         let todo = |f: &Facts| plan(f).into_iter().filter(|(_, d)| !d).map(|(s, _)| s).collect::<Vec<_>>();
         // on a set-up phone: the token write (with its app's Bluetooth), the contacts pull (it
-        // always runs) and the permission answers
+        // always runs), the permission answers and the drive picker
         let mut want = vec![StepId::AppBluetooth, StepId::Pair, StepId::Contacts];
         want.extend(perms());
+        want.push(StepId::FileAccess);
         assert_eq!(todo(&all), want);
         // the code is the only way in: the cable never skips the token write
         assert_eq!(todo(&Facts { wired: true, ..all }), todo(&all));
         // the phone forgot the PC and Windows lost the classic pairing
         let mut want = vec![StepId::AppBluetooth, StepId::Pair, StepId::Classic, StepId::Contacts];
         want.extend(perms());
+        want.push(StepId::FileAccess);
         assert_eq!(todo(&Facts { classic_paired: false, ..all }), want);
     }
 
@@ -4641,6 +4728,7 @@ mod tests {
                 StepId::PermMicrophone,
                 StepId::PermLocalNetwork,
                 StepId::PermNotifications,
+                StepId::FileAccess,
             ]
         );
         assert_eq!(StepId::ALL.iter().filter(|s| s.sub()).count(), 1);
@@ -4694,6 +4782,22 @@ mod tests {
             assert!(!t.contains('\u{2014}') && !t.contains('\u{2013}'));
             assert!(t.chars().next().unwrap().is_uppercase());
         }
+    }
+
+    #[test]
+    fn file_access_reads_the_phone_answer() {
+        let j = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+        assert_eq!(files_answer(&j(r#"{"type":"file_access","outcome":"done","count":3}"#)), Some(Some(3)));
+        assert_eq!(files_answer(&j(r#"{"type":"file_access","outcome":"done"}"#)), Some(Some(0)));
+        assert_eq!(files_answer(&j(r#"{"type":"file_access","outcome":"skipped"}"#)), Some(None));
+        assert_eq!(files_answer(&j(r#"{"type":"file_access"}"#)), None);
+        assert_eq!(files_done_text(1), "1 location");
+        assert_eq!(files_done_text(3), "3 locations");
+        assert_eq!(serde_json::to_string(&StepId::FileAccess).unwrap(), "\"file_access\"");
+        // not a Bluetooth step: wired mode runs it, Pair Bluetooth counts it done
+        assert_eq!(preset(RunMode::Wired, StepId::FileAccess), None);
+        assert_eq!(preset(RunMode::Bluetooth, StepId::FileAccess), Some(StepState::Done));
+        assert_eq!(StepId::ALL.last(), Some(&StepId::FileAccess));
     }
 
     #[test]
@@ -4807,7 +4911,7 @@ mod tests {
         for id in StepId::ALL {
             match preset(RunMode::Wired, id) {
                 Some(StepState::Skipped) => assert!(bluetooth_step(id), "{id:?}"),
-                None => assert!(id.permission().is_some(), "{id:?} runs over the cable"),
+                None => assert!(id.permission().is_some() || id == StepId::FileAccess, "{id:?} runs over the cable"),
                 o => panic!("{id:?}: {o:?}"),
             }
             assert_eq!(preset(RunMode::Bluetooth, id).is_none(), bluetooth_step(id), "{id:?}");

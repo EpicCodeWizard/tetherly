@@ -13,8 +13,6 @@ pub const S_HAVE: u8 = 2;
 pub const S_CHUNK: u8 = 3;
 pub const S_BAD: u8 = 4;
 pub const S_DONE: u8 = 5;
-pub const S_LIVE: u8 = 6;
-pub const DEFAULT_CHUNK: usize = 256 * 1024;
 const MAX_FRAME: usize = 64 << 20;
 
 pub fn frame(t: u8, body: &[u8]) -> Vec<u8> {

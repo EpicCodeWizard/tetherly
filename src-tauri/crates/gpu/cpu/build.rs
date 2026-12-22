@@ -34,9 +34,4 @@ fn main() {
     println!("cargo:rustc-link-lib=static=turbojpeg-static");
     // libavutil: BCryptGenRandom (av_random_bytes)
     println!("cargo:rustc-link-lib=bcrypt");
-    if std::env::var_os("CARGO_FEATURE_BENCH_LIBDE265").is_some() {
-        let d = here.join("third_party").join("libde265-build").join("lib");
-        println!("cargo:rustc-link-search=native={}", d.display());
-        println!("cargo:rustc-link-lib=static=libde265");
-    }
 }

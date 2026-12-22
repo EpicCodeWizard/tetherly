@@ -116,8 +116,6 @@ members = [
     "crates/sideload",
     "crates/ipa-stamp",
     "crates/bluetooth",
-    # Dev diagnostic CLI (iPhone Bluetooth profile survey); never a dependency of the app.
-    "crates/bt-survey",
     "crates/logging",
     "crates/i18n",
     "crates/tests",

@@ -358,18 +358,28 @@ jobs:
 
       - name: updater manifest (when the builds were signed)
         run: |
-          shopt -s nullglob
-          sigs=(bundles/*x64-setup.exe.sig)
-          if [ ${#sigs[@]} -eq 0 ]; then
+          set -e
+          exe=bundles/Tetherly_x64-setup.exe
+          msi=bundles/Tetherly_x64_en-US.msi
+          if [ ! -f "$exe.sig" ]; then
             echo "::warning::no updater signatures: latest.json is not published"
             exit 0
           fi
           url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
-          x64=$(basename bundles/*x64-setup.exe)
-          jq -n --arg v "$VERSION" --arg sig "$(cat "${sigs[0]}")" --arg url "$url/$x64" \
-            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            '{version: $v, pub_date: $date, platforms: {"windows-x86_64": {signature: $sig, url: $url}}}' \
+          # the updater looks up windows-x86_64-<installer> first, then windows-x86_64
+          jq -n --arg v "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg exe_sig "$(cat "$exe.sig")" --arg exe_url "$url/$(basename "$exe")" \
+            '{version: $v, pub_date: $date, platforms: {
+               "windows-x86_64": {signature: $exe_sig, url: $exe_url},
+               "windows-x86_64-nsis": {signature: $exe_sig, url: $exe_url}}}' \
             > bundles/latest.json
+          if [ -f "$msi.sig" ]; then
+            jq --arg sig "$(cat "$msi.sig")" --arg u "$url/$(basename "$msi")" \
+              '.platforms["windows-x86_64-msi"] = {signature: $sig, url: $u}' \
+              bundles/latest.json > bundles/latest.tmp && mv bundles/latest.tmp bundles/latest.json
+          else
+            echo "::warning::no MSI signature: MSI installs fall back to the NSIS installer"
+          fi
           cat bundles/latest.json
 
       - name: create the draft release and upload

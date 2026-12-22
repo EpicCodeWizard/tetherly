@@ -75,7 +75,6 @@ pub const CREATE_FLAG_DIRECTORY: u8 = 0x01;
 pub const SET_ATTR_FLAG_READ_ONLY: u8 = 0x01;
 pub const SET_ATTR_FLAG_WRITABLE: u8 = 0x02;
 pub const CHUNK_FLAG_PARTIAL: u8 = 0x01;
-pub const TREE_END_FLAG_PARTIAL: u8 = 0x01;
 pub const LINK_PREFER_WIRELESS: u8 = 0x01;
 pub const LINK_WIRELESS_ON: u8 = 0x02;
 pub const WATCH_CAP_PUSH: u32 = 0x01;
@@ -311,9 +310,6 @@ pub fn encode_enumerate_tree_request(root: &str) -> Vec<u8> {
 }
 pub fn encode_device_info_request() -> Vec<u8> {
     frame(MsgType::ReqDeviceInfo, Writer::default())
-}
-pub fn encode_link_info_request() -> Vec<u8> {
-    frame(MsgType::ReqLinkInfo, Writer::default())
 }
 pub fn encode_create_request(path: &str, directory: bool) -> Vec<u8> {
     let mut w = Writer::default();

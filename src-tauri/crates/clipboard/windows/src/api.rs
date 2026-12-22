@@ -140,11 +140,6 @@ pub fn run(opts: Options, ctx: Ctx) -> i32 {
     code
 }
 
-/// Asks the instance holding the mutex to show itself.
-pub fn signal_running_instance(instance_name: &str) {
-    platform::SingleInstance::acquire(instance_name).signal_first_instance();
-}
-
 pub fn own_thread<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     std::thread::spawn(f).join().map_err(|_| "panicked".to_string())
 }

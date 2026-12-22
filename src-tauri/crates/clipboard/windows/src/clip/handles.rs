@@ -420,10 +420,6 @@ pub fn alloc_hglobal(p: &RestorePayload) -> HGLOBAL {
     }
 }
 
-pub fn alloc_hglobal_bytes(b: &[u8]) -> HGLOBAL {
-    alloc_hglobal(&RestorePayload::of_bytes(b.to_vec()))
-}
-
 /// Handle of the right type for SetClipboardData / STGMEDIUM; null on failure.
 pub fn create(kind: HandleKind, p: &RestorePayload) -> HANDLE {
     let read = || p.read_all().unwrap_or_default();

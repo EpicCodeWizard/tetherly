@@ -261,9 +261,6 @@ impl ValeriaSession {
     pub fn last_error(&self) -> &str {
         &self.err
     }
-    pub fn device_video_clock(&self) -> u64 {
-        self.dev_video_clock
-    }
     /// Audio-only had to send HPD1 (the phone would not start audio without it).
     pub fn hpd1_fallback(&self) -> bool {
         self.hpd1_fallback

@@ -3,9 +3,6 @@
 /// Bit values from Apple's accessory design guidelines.
 pub mod xapl_feature {
     pub const BATTERY: u8 = 1 << 1;
-    pub const DOCK_STATE: u8 = 1 << 2;
-    pub const SIRI: u8 = 1 << 3;
-    pub const NOISE_REDUCTION: u8 = 1 << 4;
     /// Sent verbatim. By the names above 0x0A is battery + Siri; battery + NR would be 0x12.
     pub const DEFAULT: u8 = 0x0A;
 }

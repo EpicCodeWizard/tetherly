@@ -223,8 +223,6 @@ pub struct Row {
     /// Actions show on the feature's first row only; commands on every row.
     pub actions: Vec<crate::feature::ActionSpec>,
     pub commands: Vec<crate::feature::CommandSpec>,
-    /// Has a settings form (first row only).
-    pub settings: bool,
     pub status: Status,
 }
 
@@ -304,10 +302,6 @@ impl Host {
 
     pub fn dropped_total(&self) -> u64 {
         self.inner.pipe.dropped()
-    }
-
-    pub fn latency_log_path(&self) -> Option<PathBuf> {
-        self.inner.opts.latency_log.clone()
     }
 
     pub fn flush(&self) {
@@ -528,7 +522,6 @@ impl Host {
                         Vec::new()
                     },
                     commands: e.spec.commands.clone(),
-                    settings: i == 0 && e.spec.settings,
                     status: self.status(v.id).expect("listed row"),
                 });
             }

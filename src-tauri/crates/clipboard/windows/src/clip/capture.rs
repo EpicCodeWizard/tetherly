@@ -634,23 +634,6 @@ fn extract(m: &STGMEDIUM, ty: u32, run: &CaptureRun) -> Payload {
     }
 }
 
-pub fn capture_data_object(obj: &IDataObject, options: &CaptureOptions) -> CaptureResult {
-    let sw = Instant::now();
-    let dir = options.spill_directory.clone().unwrap_or_else(|| default_spill_root().join(format!("t-{}", &new_guid_hex()[..8])));
-    let run = CaptureRun::new(options.clone(), SpillStore::new(dir));
-    ole_run(obj, &run);
-    let entries = run.snapshot();
-    let content = build_derived(&entries, options, &run.spill, &run.budget);
-    CaptureResult {
-        content,
-        sequence_number: 0,
-        skipped: entries.iter().filter(|e| !e.ok()).map(|e| e.desc.clone()).collect(),
-        elapsed: sw.elapsed(),
-        attempts: 1,
-        budget_hit: run.budget.was_refused(),
-    }
-}
-
 const URL_SCHEMES: [&str; 5] = ["http", "https", "ftp", "mailto", "file"];
 
 pub fn build_derived(entries: &[CapturedEntry], o: &CaptureOptions, spill: &SpillStore, budget: &CaptureBudget) -> ClipContent {

@@ -33,7 +33,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc4RkM2RjFDRjg0NEY4MjIKUldRaStFVDRIRy84ZUs2QVBSQTVUR3kxeVFNSzlvOThtQ0gzZmMwWDRQREJZUEZnaTlZZ0FNbWEK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEM5RUU5NUM0NzBGNDNFNkUKUldSdVB2Und4Slh1eVZmaE53UWcyMldLdUxpVlY3dy9oaHg1KzlSTHhhNDlvbW1xMTVGMkVIdG8K",
       "endpoints": [
         "https://github.com/EpicCodeWizard/tetherly/releases/latest/download/latest.json"
       ],

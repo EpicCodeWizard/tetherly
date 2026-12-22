@@ -99,17 +99,6 @@ pub fn i420_to_rgb(p: &Planes, c: &ColorInfo, out: Rgb, dst: &mut [u8], stride: 
     i420_rgb(&planar(p), c, matrix_for(c, p.height), out, dst, stride)
 }
 
-/// Rows `r0..r1` (even) of [`i420_to_rgb`], for splitting one picture across threads; `dst`
-/// starts at row `r0`.
-pub fn i420_to_rgb_rows(p: &Planes, c: &ColorInfo, out: Rgb, dst: &mut [u8], stride: usize, r0: u32, r1: u32) -> Result<(), String> {
-    debug_assert!(r0.is_multiple_of(2) && r1 > r0);
-    let r1 = r1.min(p.height);
-    let (a, b) = (r0 as usize, (r0 / 2) as usize);
-    let part = Planes { y: &p.y[a * p.stride_y..], u: &p.u[b * p.stride_u..], v: &p.v[b * p.stride_v..], height: r1 - r0, ..*p };
-    // the matrix follows the whole picture's height
-    i420_rgb(&planar(&part), c, matrix_for(c, p.height), out, dst, stride)
-}
-
 /// NV12 to packed RGB (13-bit kernels; yuvutils' 6-bit Fast mode wraps around on some inputs
 /// and is not used).
 pub fn nv12_to_rgb(p: &Nv12, c: &ColorInfo, out: Rgb, dst: &mut [u8], stride: usize) -> Result<(), String> {

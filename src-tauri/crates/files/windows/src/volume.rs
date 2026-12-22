@@ -19,10 +19,6 @@ pub const ABI_VERSION: u32 = 4;
 pub const MIN_ABI_VERSION: u32 = 2;
 
 pub const BG_LOW_PRIORITY: u32 = 0x01;
-/// The wire change kinds, plus CHANGE_ALL.
-pub const CHANGE_DIR: u32 = 0;
-pub const CHANGE_FILE: u32 = 1;
-pub const CHANGE_GONE: u32 = 2;
 pub const CHANGE_ALL: u32 = 3;
 
 pub const ENTRY_DIR: u32 = 0x01;
@@ -111,10 +107,7 @@ pub struct TfvStage {
     pub busy_us: u64,
 }
 
-pub const STAGE_FIRST_BYTE: u32 = 0;
-pub const STAGE_READ_WAIT: u32 = 1;
 pub const STAGE_DEVICE_READ: u32 = 2;
-pub const STAGE_DEVICE_WRITE: u32 = 3;
 
 /// How the volume moves file data. Defaults are the best cells measured on the cable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

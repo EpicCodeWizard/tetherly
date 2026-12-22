@@ -168,20 +168,8 @@ pub mod cmd {
     pub fn vts(digit: char) -> Vec<u8> {
         command_line(&format!("+VTS={digit}"))
     }
-    pub fn bind_set() -> Vec<u8> {
-        command_line("+BIND=1,2")
-    }
-    pub fn bind_test() -> Vec<u8> {
-        command_line("+BIND=?")
-    }
-    pub fn bind_read() -> Vec<u8> {
-        command_line("+BIND?")
-    }
     pub fn xapl(vendor: &str, features: u8) -> Vec<u8> {
         command_line(&format!("+XAPL={vendor},{features}"))
-    }
-    pub fn iphoneaccev_battery(level_0_9: u8) -> Vec<u8> {
-        command_line(&format!("+IPHONEACCEV=1,1,{}", level_0_9.min(9)))
     }
 }
 

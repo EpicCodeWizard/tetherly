@@ -418,12 +418,6 @@ impl Engine {
         self.results.lock().unwrap().get(id).cloned().unwrap_or_default()
     }
 
-    pub fn clear_out(&self) {
-        for s in self.results.lock().unwrap().values_mut() {
-            s.out = None;
-        }
-    }
-
     fn set_out(&self, id: &MethodId, status: Status, detail: String, iface: Option<String>) {
         {
             let mut r = self.results.lock().unwrap();

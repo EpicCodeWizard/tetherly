@@ -19,7 +19,6 @@ pub const HEADER_LEN: usize = 128;
 pub const TYPE_VIDEO: u8 = 0;
 pub const TYPE_CODEC: u8 = 1;
 pub const TYPE_HEARTBEAT: u8 = 2;
-pub const TYPE_REPORT: u8 = 5;
 /// Guard against a corrupt size field allocating gigabytes.
 pub const MAX_PAYLOAD: usize = 32 << 20;
 /// Where UxPlay reads the HEVC parameter set records (the hvcC arrays of the sample entry).

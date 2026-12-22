@@ -405,7 +405,7 @@ pub fn hint(text: &str) {
     }
 }
 
-/// The `ios_shortcuts` setting was saved (the window's toggle or the settings form).
+/// The `ios_shortcuts` setting was saved (the window's toggle).
 pub fn shortcuts_changed(on: bool) {
     if let Some(w) = session(|s| s.win.clone()) {
         w.set_shortcuts(on);

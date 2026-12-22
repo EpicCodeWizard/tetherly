@@ -8,13 +8,8 @@ pub const NAL_SEI: u8 = 6;
 pub const NAL_SPS: u8 = 7;
 pub const NAL_PPS: u8 = 8;
 pub const NAL_AUD: u8 = 9;
-pub const NAL_END_SEQ: u8 = 10;
-pub const NAL_END_STREAM: u8 = 11;
-pub const NAL_FILLER: u8 = 12;
-pub const NAL_SPS_EXT: u8 = 13;
 pub const NAL_PREFIX: u8 = 14;
 pub const NAL_SUBSET_SPS: u8 = 15;
-pub const NAL_AUX_SLICE: u8 = 19;
 pub const NAL_SLICE_EXT: u8 = 20;
 pub const NAL_SLICE_EXT_DEPTH: u8 = 21;
 

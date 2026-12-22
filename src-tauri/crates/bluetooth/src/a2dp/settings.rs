@@ -23,15 +23,6 @@ pub fn load() -> Settings {
         .unwrap_or_default()
 }
 
-pub fn save(s: &Settings) -> Result<(), String> {
-    let p = path();
-    if let Some(dir) = p.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    let json = serde_json::to_vec_pretty(s).map_err(|e| e.to_string())?;
-    std::fs::write(&p, json).map_err(|e| format!("{}: {e}", p.display()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

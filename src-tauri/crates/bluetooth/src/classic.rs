@@ -270,17 +270,6 @@ mod win {
         (found, l)
     }
 
-    /// Waits (at most `wait`) for a paired classic record for `addr` to appear: CTKD derives it
-    /// from the LE bond, and Windows adds the record a moment later.
-    pub fn wait_paired(addr: u64, wait: Duration) -> bool {
-        if is_paired(addr) {
-            return true;
-        }
-        let Ok(sel) = BluetoothDevice::GetDeviceSelectorFromPairingState(true) else { return false };
-        let found = watch_for(&sel, wait, move |id| classic_addr_of(id).filter(|(a, _)| *a == addr).map(|(a, _)| a));
-        found.is_some() || is_paired(addr)
-    }
-
     /// Discovery, last resort: an unpaired classic device whose name contains `hint` (any case),
     /// seen while the iPhone shows Settings > Bluetooth (it is discoverable only there).
     pub fn discover(hint: &str, wait: Duration) -> Option<u64> {

@@ -16,7 +16,6 @@ use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
 pub const FORMAT: u32 = 1;
-pub const SIDECAR: &str = "Tetherly.ipa.json";
 pub const ALLOW_ENV: &str = "TETHERLY_ALLOW_STALE_IPA";
 /// Set for `scripts/build-ios.mjs` (tauri's beforeBuildCommand): no iOS build, the IPA that is
 /// there is bundled with a warning, like [`ALLOW_ENV`].

@@ -26,7 +26,7 @@ opt() {
 
 # bin/: runs inside tetherly.exe or is loaded by it
 need "$rel/camerafy_mf.dll" "$bin/camerafy_mf.dll"
-opt  "$rel/tetherfs_volume.dll" "$bin/tetherfs_volume.dll" "x64 only: WinFsp SDK, see crates/files/windows/native/CMakeLists.txt"
+opt  "$rel/tetherfs_volume.dll" "$bin/tetherfs_volume.dll" "x64 only: WinFsp SDK, see crates/files/windows/build.rs"
 opt  "$rel/resources" "$bin/resources" "build.rs copies it"
 opt  "$rel/third_party" "$bin/third_party" "build.rs copies it"
 opt  "$rel/imaging" "$bin/imaging" "x64 only: cbpng build, see image-utils/native/build.bat"

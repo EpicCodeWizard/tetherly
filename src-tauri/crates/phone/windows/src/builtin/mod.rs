@@ -12,13 +12,7 @@ pub mod bthf;
 #[cfg(all(windows, feature = "builtin"))]
 pub use bluetooth::hfp::builtin::btsock;
 #[cfg(all(windows, feature = "builtin"))]
-pub mod hotkey;
-#[cfg(all(windows, feature = "builtin"))]
 pub mod phoneline;
-#[cfg(all(windows, feature = "builtin"))]
-pub use bluetooth::hfp::builtin::rfcomm;
-#[cfg(all(windows, feature = "builtin"))]
-pub mod slc;
 #[cfg(all(windows, feature = "builtin"))]
 pub use bluetooth::com as winrt;
 

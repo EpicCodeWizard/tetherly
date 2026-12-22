@@ -189,8 +189,3 @@ fn parse_hex_u16(s: &str) -> Result<u16, String> {
     let s = s.trim_start_matches("0x").trim_start_matches("0X");
     u16::from_str_radix(s, 16).map_err(|e| format!("invalid hex u16 '{s}': {e}"))
 }
-
-/// The saved config with the `run` flags layered over it.
-pub fn apply_run_args(cfg: crate::config::Config, args: &RunArgs) -> crate::config::Config {
-    crate::api::Options::from(args).apply(cfg)
-}

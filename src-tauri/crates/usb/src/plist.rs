@@ -260,9 +260,6 @@ impl Writer {
     pub fn node(&self) -> Node {
         Node::Dict(self.entries.clone())
     }
-    pub fn into_node(self) -> Node {
-        Node::Dict(self.entries)
-    }
     pub fn finish(&self) -> String {
         to_xml(&self.node(), Layout::Compact)
     }

@@ -39,6 +39,19 @@
   color: var(--muted); font-size: 12px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
 }
 .driver-link:hover { color: var(--tether-ink); }
+/* start at sign-in: a smaller copy of the settings switch, set off by a rule */
+.signin-tip { flex-shrink: 0; margin-left: 6px; }
+.signin {
+  display: flex; align-items: center; gap: 8px; padding-left: 12px; border-left: 1px solid var(--line);
+  cursor: pointer;
+}
+.signin-label { color: var(--muted); font-size: 12px; }
+.signin-err .signin-label { color: var(--red); }
+.signin .ui-switch { zoom: 0.75; }
+.update-btn { background: var(--tether-ink); border-color: var(--tether-ink); color: var(--surface); }
+.update-btn:hover { background: var(--tether-ink); opacity: 0.9; }
+.update-btn:disabled { background: var(--tether-ink); opacity: 0.7; }
+.update-failed { background: transparent; color: var(--tether-ink); border-color: var(--line-strong); }
 
 /* the links: B's chips, on dark blue with a darker blue outline */
 .links { display: flex; gap: 10px; flex-shrink: 0; }
@@ -161,7 +174,7 @@
   .link { height: 32px; }
 }
 @media (max-width: 640px) {
-  .who-label { display: none; }
+  .who-label, .signin-label { display: none; }
   .link-text { display: none; }
   .link { padding: 0 9px; }
   .statusbar { padding-left: 16px; gap: 8px; }

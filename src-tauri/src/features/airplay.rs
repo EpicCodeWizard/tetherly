@@ -5,26 +5,11 @@ use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use airplay_windows::api::{self, Options};
-use airplay_windows::settings;
 use tetherly_windows::Ctx;
 
-use crate::feature::{CommandCall, Feature, Kind, SettingField, Spec};
+use crate::feature::{CommandCall, Feature, Kind, Spec};
 
 pub struct Airplay;
-
-fn form(s: &settings::Settings) -> Vec<SettingField> {
-    settings::fields(s)
-        .into_iter()
-        .map(|f| SettingField {
-            id: f.id.into(),
-            label: f.label.into(),
-            kind: f.kind.into(),
-            value: f.value,
-            options: f.options,
-            note: f.note.into(),
-        })
-        .collect()
-}
 
 impl Feature for Airplay {
     fn spec(&self) -> Spec {
@@ -44,7 +29,6 @@ impl Feature for Airplay {
             .exit_note(api::EXIT_NO_DECODER, i18n::t("settings.feature.airplay.exitNoDecoder"))
             .exit_note(api::EXIT_PORT_IN_USE, i18n::t("settings.feature.airplay.exitPortInUse"))
             .exit_note(api::EXIT_ALREADY_RUNNING, i18n::t("settings.feature.airplay.exitAlreadyRunning"))
-            .with_settings()
             .setup_actions()
     }
 
@@ -53,18 +37,6 @@ impl Feature for Airplay {
             return api::run_audio(Options::default(), ctx);
         }
         api::run(Options::default(), ctx)
-    }
-
-    fn settings(&self) -> Vec<SettingField> {
-        form(&settings::load())
-    }
-
-    fn set_setting(&self, id: &str, value: &str) -> Result<Vec<SettingField>, String> {
-        let mut s = settings::load();
-        settings::set(&mut s, id, value)?;
-        let s = s.normalized();
-        settings::save(&s)?;
-        Ok(form(&s))
     }
 
     /// `--tool airplay setup|uninstall [opts]` (elevated by the window's Set up / Uninstall):

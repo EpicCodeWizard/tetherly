@@ -90,3 +90,6 @@ src-tauri/crates/_old/
 
 # crash dumps from msys tools
 *.stackdump
+
+# removed code kept locally
+/attic/

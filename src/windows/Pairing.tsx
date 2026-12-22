@@ -56,6 +56,8 @@ const STATE_TEXT = {
 // a step that waits on this PC (the UAC prompt, Bluetooth off) says so instead
 function stateText(s: PairStep): string {
   if (s.state === "needs" && s.detail?.includes("this PC")) return t("setup.stepState.needsYou");
+  // skipping file access shares no drives; there is nothing to turn on later
+  if (s.state === "skipped" && s.id === "file_access") return t("setup.stepState.skippedFiles");
   return t(STATE_TEXT[s.state]);
 }
 

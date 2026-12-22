@@ -518,9 +518,6 @@ impl CbError {
             Self::Other(m) => Self::Other(m.clone()),
         }
     }
-    pub fn into_io(self) -> io::Error {
-        io::Error::other(CodecIoMarker(Box::new(self)))
-    }
 }
 
 pub type CbResult<T> = Result<T, CbError>;

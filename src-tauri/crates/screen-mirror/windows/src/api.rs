@@ -4,7 +4,6 @@
 
 use crate::log::{self, Chan};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
 use tetherly_windows::Ctx;
 
 /// Every flag, typed; `Options::default()` is the exe with no arguments.
@@ -86,27 +85,6 @@ pub fn usb_restore(udid: &str) -> Result<String, String> {
     };
     let (code, text) = captured(|| crate::ingest::usb::run_usb_restore(&o));
     if code == 0 { Ok(text) } else { Err(text) }
-}
-
-/// The `--selftest` run (`tetherly_tests::mirror::selftest::run_selftest`): it lives in the tests
-/// crate, which depends on this one, so the host registers it before `run`.
-pub type SelftestFn = fn(&Options) -> i32;
-
-static SELFTEST: OnceLock<SelftestFn> = OnceLock::new();
-
-/// Registers the self test `--selftest` runs; the first registration wins.
-pub fn set_selftest(f: SelftestFn) {
-    let _ = SELFTEST.set(f);
-}
-
-pub(crate) fn run_selftest(o: &Options) -> i32 {
-    match SELFTEST.get() {
-        Some(f) => f(o),
-        None => {
-            crate::error!("--selftest: the self test is not linked into this build");
-            1
-        }
-    }
 }
 
 /// Ok if the process holds no socket but the loopback lockdown connection (standalone exe only).

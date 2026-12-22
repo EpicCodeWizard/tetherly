@@ -228,12 +228,6 @@ impl Supervisor {
         }
     }
 
-    pub fn any_opened(&self) -> bool {
-        self.sessions
-            .values()
-            .any(|e| e.session.state() == SessionState::Opened)
-    }
-
     /// Runs until `stop_rx` fires, then shuts down; always returns [`ExitCode::Interrupted`].
     pub fn run(&mut self, stop_rx: &Receiver<()>, emit: &mut Emit<'_>) -> ExitCode {
         // cloned so `select!` doesn't borrow `self` across the arms

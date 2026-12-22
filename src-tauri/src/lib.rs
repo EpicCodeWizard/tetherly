@@ -46,7 +46,7 @@ use tauri::{
     AppHandle, Emitter, Manager, RunEvent, State, WindowEvent,
 };
 
-use crate::host::{ActionResult, Event, Host, Options, Row, Status};
+use crate::host::{ActionResult, Event, Host, Options, Row};
 
 /// `--tool <feature> <args>`: an elevated setup step, or the files tester's child mount.
 pub const TOOL_ARG: &str = "--tool";
@@ -174,18 +174,6 @@ async fn blocking<T: Send + 'static>(
 }
 
 #[tauri::command]
-async fn start_feature(host: State<'_, Host>, id: String) -> Result<Status, String> {
-    let host = host.inner().clone();
-    blocking(move || host.start(&id)).await
-}
-
-#[tauri::command]
-async fn stop_feature(host: State<'_, Host>, id: String) -> Result<Status, String> {
-    let host = host.inner().clone();
-    blocking(move || host.stop(&id)).await
-}
-
-#[tauri::command]
 async fn run_action(
     host: State<'_, Host>,
     id: String,
@@ -194,37 +182,6 @@ async fn run_action(
 ) -> Result<ActionResult, String> {
     let host = host.inner().clone();
     blocking(move || host.run_action(&id, &action, input.as_deref())).await
-}
-
-#[tauri::command]
-async fn feature_settings(host: State<'_, Host>, id: String) -> Result<Vec<feature::SettingField>, String> {
-    let host = host.inner().clone();
-    blocking(move || {
-        if id == host_settings::ID {
-            return Ok(host_settings::form(&host_settings::load()));
-        }
-        Ok(host.feature(&id).ok_or_else(|| format!("unknown feature: {id}"))?.settings())
-    })
-    .await
-}
-
-#[tauri::command]
-async fn set_feature_setting(
-    host: State<'_, Host>,
-    id: String,
-    key: String,
-    value: String,
-) -> Result<Vec<feature::SettingField>, String> {
-    let host = host.inner().clone();
-    blocking(move || {
-        if id == host_settings::ID {
-            return host_settings::set(&key, &value);
-        }
-        host.feature(&id)
-            .ok_or_else(|| format!("unknown feature: {id}"))?
-            .set_setting(&key, &value)
-    })
-    .await
 }
 
 #[derive(Clone, Serialize)]
@@ -239,12 +196,11 @@ struct UpdateInfo {
 async fn update_check(app: AppHandle) -> Result<UpdateInfo, String> {
     use tauri_plugin_updater::UpdaterExt;
     let current = app.package_info().version.to_string();
-    let update = app
-        .updater()
-        .map_err(|e| e.to_string())?
-        .check()
-        .await
-        .map_err(|e| e.to_string())?;
+    let update = async { app.updater()?.check().await }.await.map_err(|e| {
+        // quiet: the window shows nothing on a failed check
+        eprintln!("update check: {e}");
+        e.to_string()
+    })?;
     Ok(UpdateInfo {
         current,
         available: update.as_ref().map(|u| u.version.clone()),
@@ -266,46 +222,42 @@ async fn update_install(app: AppHandle, host: State<'_, Host>) -> Result<String,
         return Ok(i18n::t("settings.update.upToDate").into());
     };
     let version = update.version.clone();
+    let mut got = 0u64;
+    let mut last = None;
+    let progress = app.clone();
     let bytes = update
-        .download(|_, _| {}, || {})
+        .download(
+            move |chunk, total| {
+                got += chunk as u64;
+                let pct = total.filter(|t| *t > 0).map(|t| (got * 100 / t).min(100) as u8);
+                // once per percent, not per chunk
+                if last != Some(pct) {
+                    last = Some(pct);
+                    let _ = progress.emit("update://progress", pct);
+                }
+            },
+            || {},
+        )
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            eprintln!("update download: {e}");
+            e.to_string()
+        })?;
     // features must be down before the installer swaps the exe and the DLLs they use
     let host = host.inner().clone();
     blocking(move || {
-        host.stop_all();
-        wired::on_exit(&host);
+        stop_for_exit(&host);
         Ok(())
     })
     .await?;
-    tuning::release_gpu_warm();
     SHUTDOWN_DONE.store(true, Ordering::SeqCst);
-    update.install(bytes).map_err(|e| e.to_string())?;
+    // runs the installer and exits this process; the installer starts the new version
+    if let Err(e) = update.install(bytes) {
+        // everything is stopped by now; a restart here could lose the single-instance race
+        eprintln!("update install: {e}");
+        return Err(i18n::tf("settings.update.installFailed", &[("error", &e.to_string())]));
+    }
     Ok(i18n::tf("settings.update.installing", &[("version", &version)]))
-}
-
-#[tauri::command]
-async fn save_background_list(host: State<'_, Host>) -> Result<String, String> {
-    let host = host.inner().clone();
-    blocking(move || {
-        let rows: Vec<String> = host
-            .rows()
-            .into_iter()
-            .filter(|r| r.status.state == host::State::Running)
-            // the cards own their rows
-            .filter(|r| !uiwin::card_row(&r.id))
-            .map(|r| r.id)
-            .collect();
-        let path = instance::background_list_path();
-        instance::save_background_list(&path, &rows)
-            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-        Ok(if rows.is_empty() {
-            i18n::tf("settings.background.savedEmpty", &[("path", &path.display())])
-        } else {
-            i18n::tf("settings.background.saved", &[("rows", &rows.join(", ")), ("path", &path.display())])
-        })
-    })
-    .await
 }
 
 /// What the startup admin step left undone (`setup_batch::AdminState`).
@@ -388,6 +340,16 @@ static SHUTTING_DOWN: AtomicBool = AtomicBool::new(false);
 /// `--background`: closing the window keeps the app and its features running.
 static BACKGROUND: AtomicBool = AtomicBool::new(false);
 
+/// Everything an exit (or an update's installer) needs stopped first. Blocks.
+fn stop_for_exit(host: &Host) {
+    datalinkcmds::shutdown();
+    bluetooth::authguard::stop();
+    host.stop_all();
+    // a wired screen mirror gives the phone back to Apple's driver while the helper runs
+    wired::on_exit(host);
+    tuning::release_gpu_warm();
+}
+
 /// Stops all features on a worker thread, then exits; the window stays until then.
 fn begin_shutdown(app: &AppHandle) {
     if SHUTTING_DOWN.swap(true, Ordering::SeqCst) {
@@ -397,12 +359,7 @@ fn begin_shutdown(app: &AppHandle) {
     let _ = std::thread::Builder::new()
         .name("shutdown".into())
         .spawn(move || {
-            datalinkcmds::shutdown();
-            bluetooth::authguard::stop();
-            app.state::<Host>().stop_all();
-            // a wired screen mirror gives the phone back to Apple's driver while the helper runs
-            wired::on_exit(app.state::<Host>().inner());
-            tuning::release_gpu_warm();
+            stop_for_exit(app.state::<Host>().inner());
             SHUTDOWN_DONE.store(true, Ordering::SeqCst);
             app.exit(0);
         });
@@ -625,16 +582,11 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             list_features,
-            start_feature,
-            stop_feature,
             run_action,
-            feature_settings,
-            set_feature_setting,
             ui_ready,
             admin_status,
             admin_retry,
             admin_dismiss,
-            save_background_list,
             update_check,
             update_install,
             uiwin::window_open,
@@ -643,7 +595,6 @@ pub fn run() {
             phonelink::phonelink_status,
             phonelink::phonelink_open_settings,
             win::open_apple_id_page,
-            uiwin::window_close,
             uiwin::windows_open,
             uiwin::cards_get,
             uiwin::cards_set,
@@ -667,7 +618,6 @@ pub fn run() {
             datalinkcmds::datalink_connect,
             datalinkcmds::datalink_status,
             datalinkcmds::datalink_probe,
-            featuregate::feature_gates,
             features::contacts::contacts_list,
             features::contacts::contacts_get,
             features::contacts::contacts_photo,
@@ -689,14 +639,11 @@ pub fn run() {
             pairflow::pair_remove_iphone,
             pairflow::pair_app_status,
             pairflow::pair_app_done,
-            assistive::assistive_state,
-            assistive::assistive_prompt,
             features::photos::photos_albums,
             features::photos::photos_list,
             features::photos::photos_thumb,
             features::photos::photos_page_thumb,
             features::photos::photos_page_prefetch,
-            features::photos::photos_page_leave,
             features::photos::photos_download,
             features::photos::photos_upload,
             features::photos::photos_cancel,
@@ -707,8 +654,6 @@ pub fn run() {
             features::photos::photos_file,
             features::photos::photos_pick,
             features::photos::photos_reveal,
-            features::phone_audio::phone_audio_settings,
-            features::phone_audio::phone_audio_set,
             linkprofiles::reconnect,
             linkprofiles::profile_cancel,
             linkprofiles::transport_default,

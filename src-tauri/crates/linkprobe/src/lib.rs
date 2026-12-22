@@ -342,10 +342,6 @@ impl ProbeHandle {
         self.cancel.cancel();
     }
 
-    pub fn cancel_token(&self) -> CancellationToken {
-        self.cancel.clone()
-    }
-
     pub async fn join(self) -> ProbeReport {
         self.join.await.unwrap_or_else(|e| {
             let now = coord::unix_ms();

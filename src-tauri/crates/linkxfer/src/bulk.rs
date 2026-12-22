@@ -178,11 +178,6 @@ impl BulkSender {
         &self.offer
     }
 
-    /// Chunks the receiver reported verified, as ranges (what a resume needs).
-    pub fn done_ranges(&self) -> Vec<(u32, u32)> {
-        ranges_of(self.chunks.iter().map(|c| c.done))
-    }
-
     /// The transfer moves to a new path (or the connection was re-made): packets in flight are
     /// forgotten without counting as loss, the rate controller starts over, the epoch changes so
     /// the receiver restarts its packet number tracking. Chunk state (what is acknowledged)
@@ -205,15 +200,6 @@ impl BulkSender {
         self.bbr = Bbr::new(new_cap);
         self.next_send = now;
         self.last_progress = now;
-    }
-
-    /// Marks chunks the receiver already has (a resume from the receiver's saved state).
-    pub fn apply_done(&mut self, ranges: &[(u32, u32)]) {
-        for &(s, l) in ranges {
-            for c in s..s.saturating_add(l) {
-                self.mark_done(c as usize);
-            }
-        }
     }
 
     fn mark_done(&mut self, c: usize) {

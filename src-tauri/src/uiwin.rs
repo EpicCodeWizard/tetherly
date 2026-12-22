@@ -525,11 +525,6 @@ pub async fn window_open(app: AppHandle, label: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn window_close(app: AppHandle, label: String) {
-    close(&app, &label);
-}
-
-#[tauri::command]
 pub fn windows_open() -> Vec<String> {
     open_list()
 }

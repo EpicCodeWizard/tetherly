@@ -281,21 +281,6 @@ pub fn remove_from_store(scope: Scope, store: &str, thumb: &str) -> Result<usize
     Ok(n)
 }
 
-pub fn in_store(scope: Scope, store: &str, thumb: &str) -> bool {
-    let Ok(s) = open_store(scope, store) else { return false };
-    let mut hash = thumb_bytes(thumb);
-    let blob = CRYPT_INTEGER_BLOB { cbData: hash.len() as u32, pbData: hash.as_mut_ptr() };
-    // SAFETY: the found context is freed.
-    unsafe {
-        let c = CertFindCertificateInStore(s.0, ENC, 0, CERT_FIND_SHA1_HASH, Some(&blob as *const _ as *const _), None);
-        if c.is_null() {
-            return false;
-        }
-        let _ = CertFreeCertificateContext(Some(c));
-        true
-    }
-}
-
 /// The CDF text for `cat_name` in `dir` with one entry per file (tag `<hash>F<n>`, each with the
 /// OS attribute).
 pub fn cdf_text(cat_name: &str, dir: &Path, files: &[PathBuf]) -> String {

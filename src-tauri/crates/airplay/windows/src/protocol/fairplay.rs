@@ -70,10 +70,6 @@ impl PlayFair {
         }
     }
 
-    pub fn has_keymsg(&self) -> bool {
-        self.keymsg.is_some()
-    }
-
     /// The 72-byte `ekey` to the 16-byte AES key.
     pub fn decrypt_key(&self, ekey: &[u8]) -> Result<[u8; 16], String> {
         let mut m = self.keymsg.ok_or("ekey before the fp-setup handshake")?;

@@ -519,10 +519,6 @@ impl SessionValidator {
         }
     }
 
-    pub fn items_seen(&self) -> usize {
-        self.items
-    }
-
     pub fn accept(&mut self, h: &FrameHeader, manifest: Option<&BundleManifest>) -> CbResult<()> {
         if self.finished {
             return Err(seq("frame after the end of the stream"));

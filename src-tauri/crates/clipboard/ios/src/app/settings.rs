@@ -342,13 +342,6 @@ pub mod launch_at_login {
         name.eq_ignore_ascii_case(HOST_EXE).then(|| format!("\"{}\" --background --start clipboard", exe.display()))
     }
 
-    pub fn is_enabled() -> bool {
-        unsafe {
-            let mut size = 0u32;
-            RegGetValueW(HKEY_CURRENT_USER, &HSTRING::from(RUN_KEY), &HSTRING::from(VALUE_NAME), RRF_RT_REG_SZ, None, None, Some(&mut size)).is_ok()
-        }
-    }
-
     pub fn set(enabled: bool, exe_path: &std::path::Path) -> Result<(), String> {
         let command = match enabled {
             true => Some(command_for(exe_path).ok_or_else(|| format!("start at sign-in needs {HOST_EXE}, not {}", exe_path.display()))?),

@@ -36,12 +36,6 @@ impl Via {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PhoneStatus {
-    /// The app's own IOPS/UIDevice value, rounded to 5% by iOS. Never used as the battery number.
-    pub percent: i32,
-    pub exact: bool,
-    pub charging: bool,
-    pub plugged_in: bool,
-    pub full: bool,
     pub low_power: bool,
     /// `ProcessInfo.thermalState` (`nominal`, `fair`, `serious`, `critical`); `None` from older
     /// apps that do not send it.
@@ -84,11 +78,6 @@ impl PhoneStatus {
             None => "h:mm".to_owned(),
         };
         Ok(PhoneStatus {
-            percent: d("percent", -1.0) as i32,
-            exact: b("exact"),
-            charging: b("charging"),
-            plugged_in: b("pluggedIn"),
-            full: b("full"),
             low_power: b("lowPower"),
             thermal: r.get("thermal").and_then(Value::as_str).map(str::to_owned),
             time: d("time", 0.0),
@@ -196,46 +185,41 @@ mod tests {
 
     // Shaped exactly like StatusModel.snapshot(): JSONSerialization with .sortedKeys, which
     // escapes "/" and writes doubles with up to 17 significant digits.
-    const IOPS_CHARGING: &str = r#"{"charging":true,"debug":[{"name":"batteryLevel (Swift description)","source":"UIDevice","value":"0.85"},{"name":"batteryState","source":"UIDevice","value":"2 (1 unplugged, 2 charging, 3 full)"},{"name":"isLowPowerModeEnabled","source":"ProcessInfo","value":"false"},{"name":"Current\/Max x 100","source":"IOPS[0]","value":"85"}],"exact":true,"full":false,"hour24":false,"lowPower":false,"note":"","percent":85,"pluggedIn":true,"time":1762790512.1234569,"timePattern":"h:mm","tzOffset":-18000,"v":2}"#;
-    const UIDEVICE_LOW_POWER: &str = r#"{"charging":false,"debug":[{"name":"disabled","source":"debugIOPS2","value":"crashed on an earlier launch"}],"exact":false,"full":false,"hour24":true,"lowPower":true,"note":"disabled after a crash","percent":20,"pluggedIn":false,"time":1762790513.5,"timePattern":"HH:mm","tzOffset":3600,"v":2}"#;
-    const UNKNOWN_LEVEL_FULL: &str = r#"{"charging":false,"debug":[],"exact":false,"full":true,"hour24":true,"lowPower":false,"note":"no power source info","percent":-1,"pluggedIn":true,"time":1762790514,"timePattern":"H.mm","tzOffset":7200,"v":2}"#;
+    const NOMINAL: &str = r#"{"hour24":false,"lowPower":false,"thermal":"nominal","time":1762790512.1234569,"timePattern":"h:mm","tzOffset":-18000,"v":2}"#;
+    const LOW_POWER: &str = r#"{"hour24":true,"lowPower":true,"thermal":"fair","time":1762790513.5,"timePattern":"HH:mm","tzOffset":3600,"v":2}"#;
+    // older apps also sent battery fields; they stay in `raw` only
+    const WITH_BATTERY: &str = r#"{"charging":false,"debug":[],"exact":false,"full":true,"hour24":true,"lowPower":false,"note":"","percent":-1,"pluggedIn":true,"time":1762790514,"timePattern":"H.mm","tzOffset":7200,"v":2}"#;
     // v1 lines had no timePattern; it comes from hour24
     const OLD_NO_PATTERN: &str = r#"{"charging":false,"hour24":true,"lowPower":false,"percent":50,"pluggedIn":false,"time":1762790515,"tzOffset":0}"#;
 
     #[test]
-    fn parses_iops_charging() {
-        let s = PhoneStatus::parse(IOPS_CHARGING, Via::Usb).unwrap();
-        assert_eq!(s.percent, 85);
-        assert!(s.exact && s.charging && s.plugged_in && !s.full && !s.low_power);
+    fn parses_a_line() {
+        let s = PhoneStatus::parse(NOMINAL, Via::Usb).unwrap();
+        assert!(!s.low_power);
+        assert_eq!(s.thermal.as_deref(), Some("nominal"));
         assert_eq!(s.time, 1_762_790_512.123_457);
         assert_eq!(s.tz_offset, -18000);
         assert_eq!(s.time_pattern, "h:mm");
         assert_eq!(s.raw["v"], 2);
-        assert_eq!(s.raw["debug"][3]["name"], "Current/Max x 100");
-        assert_eq!(s.raw["note"], "");
     }
 
     #[test]
-    fn parses_low_power_and_unknown() {
-        let s = PhoneStatus::parse(UIDEVICE_LOW_POWER, Via::Usb).unwrap();
-        assert!(s.low_power && !s.plugged_in && !s.exact);
-        assert_eq!((s.percent, s.tz_offset, s.time_pattern.as_str()), (20, 3600, "HH:mm"));
+    fn parses_low_power_and_old_battery_lines() {
+        let s = PhoneStatus::parse(LOW_POWER, Via::Usb).unwrap();
+        assert!(s.low_power);
+        assert_eq!((s.tz_offset, s.time_pattern.as_str()), (3600, "HH:mm"));
         assert_eq!(s.via, Via::Usb);
-        let s = PhoneStatus::parse(UNKNOWN_LEVEL_FULL, Via::Usb).unwrap();
-        assert_eq!(s.percent, -1);
-        assert!(s.full && s.plugged_in && !s.charging);
+        let s = PhoneStatus::parse(WITH_BATTERY, Via::Usb).unwrap();
+        assert_eq!(s.raw["percent"], -1);
         assert_eq!(s.time, 1762790514.0);
     }
 
     #[test]
     fn thermal_from_new_apps_and_none_from_old() {
-        // StatusSampler adds "thermal" between "pluggedIn" and "time" (sorted keys).
-        let new = r#"{"charging":false,"debug":[],"exact":true,"full":false,"hour24":true,"lowPower":true,"note":"","percent":61,"pluggedIn":false,"thermal":"serious","time":1762790516,"timePattern":"HH:mm","tzOffset":0,"v":2}"#;
-        let s = PhoneStatus::parse(new, Via::Usb).unwrap();
-        assert_eq!(s.thermal.as_deref(), Some("serious"));
-        assert!(s.low_power);
-        assert_eq!(s.raw["thermal"], "serious");
-        assert_eq!(PhoneStatus::parse(IOPS_CHARGING, Via::Usb).unwrap().thermal, None);
+        let s = PhoneStatus::parse(LOW_POWER, Via::Usb).unwrap();
+        assert_eq!(s.thermal.as_deref(), Some("fair"));
+        assert_eq!(s.raw["thermal"], "fair");
+        assert_eq!(PhoneStatus::parse(WITH_BATTERY, Via::Usb).unwrap().thermal, None);
         assert_eq!(PhoneStatus::parse(r#"{"thermal":2}"#, Via::Usb).unwrap().thermal, None);
     }
 
@@ -251,12 +235,12 @@ mod tests {
     #[test]
     fn defaults_and_wrong_types() {
         let s = PhoneStatus::parse(
-            r#"{"percent":"85","charging":1,"lowPower":"true","time":null}"#,
+            r#"{"tzOffset":"3600","lowPower":"true","time":null}"#,
             Via::Usb,
         )
         .unwrap();
-        assert_eq!(s.percent, -1);
-        assert!(!s.charging && !s.low_power);
+        assert_eq!(s.tz_offset, 0);
+        assert!(!s.low_power);
         assert_eq!(s.time, 0.0);
     }
 
@@ -289,7 +273,7 @@ mod tests {
 
     #[test]
     fn clock_uses_phone_zone_and_ticks() {
-        let mut s = PhoneStatus::parse(IOPS_CHARGING, Via::Usb).unwrap();
+        let mut s = PhoneStatus::parse(NOMINAL, Via::Usb).unwrap();
         // 1762790512 is 2025-11-10 16:01:52 UTC; tzOffset -5 h.
         s.received = UNIX_EPOCH + Duration::from_secs(1_000_000);
         assert_eq!(s.clock(s.received), "11:01");

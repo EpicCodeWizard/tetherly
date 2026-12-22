@@ -150,21 +150,21 @@ pub fn load_background_list(path: &Path) -> Vec<String> {
         .collect()
 }
 
-pub fn save_background_list(path: &Path, rows: &[String]) -> std::io::Result<()> {
-    if let Some(d) = path.parent() {
-        std::fs::create_dir_all(d)?;
-    }
-    let mut text = String::from("# Rows tetherly.exe --background starts, one per line.\n");
-    for r in rows {
-        text.push_str(r);
-        text.push('\n');
-    }
-    std::fs::write(path, text)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn save_background_list(path: &Path, rows: &[String]) -> std::io::Result<()> {
+        if let Some(d) = path.parent() {
+            std::fs::create_dir_all(d)?;
+        }
+        let mut text = String::from("# Rows tetherly.exe --background starts, one per line.\n");
+        for r in rows {
+            text.push_str(r);
+            text.push('\n');
+        }
+        std::fs::write(path, text)
+    }
 
     #[test]
     fn background_list_round_trips() {

@@ -465,9 +465,6 @@ impl Device {
     pub fn config_descriptor(&self) -> &[u8] {
         &self.cfg
     }
-    pub fn string_descriptors(&self) -> &[Vec<u8>] {
-        &self.strings
-    }
     pub fn streaming_alt(&self) -> u8 {
         self.alt
     }

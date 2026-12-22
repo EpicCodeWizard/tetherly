@@ -221,7 +221,7 @@ pub struct BtHfBackend {
     shared: Arc<Mutex<Shared>>,
     stop: Arc<AtomicBool>,
     reader: Option<JoinHandle<()>>,
-    /// Cleared by the reader when the socket drops; the hotkey watchdog reconnects on it.
+    /// Cleared by the reader when the socket drops.
     alive: Arc<AtomicBool>,
     /// Called by the reader after each line it handled.
     changed: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -269,29 +269,6 @@ impl BtHfBackend {
 
     pub fn is_connected(&self) -> bool {
         self.alive.load(Ordering::SeqCst)
-    }
-
-    /// Ends any call (`AT+CHUP`) or redials (`AT+BLDN`), decided from the reader's
-    /// live indicators with no round trip.
-    pub fn toggle_call(&mut self) -> Vec<String> {
-        if !self.is_connected() {
-            return vec!["not connected".into()];
-        }
-        let on_call = {
-            let sh = self.shared.lock().unwrap();
-            sh.indicators.call() == 1
-                || sh.indicators.callsetup() != 0
-                || sh.indicators.callheld() != 0
-        };
-        if on_call {
-            let mut out = vec![">> call active → ending it (AT+CHUP)".to_string()];
-            out.extend(self.send(&cmd::chup(), Some("hang up")));
-            out
-        } else {
-            let mut out = vec![">> idle → redialing last number (AT+BLDN)".to_string()];
-            out.extend(self.send(&cmd::dial_last(), Some("redial")));
-            out
-        }
     }
 
     /// Leaves the backend ready to connect again.

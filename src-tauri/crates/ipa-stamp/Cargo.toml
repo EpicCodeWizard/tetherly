@@ -7,10 +7,6 @@ description = "Hash of the iOS sources and the Tetherly.ipa.json sidecar that pr
 [lib]
 path = "src/lib.rs"
 
-[[bin]]
-name = "ipa-stamp"
-path = "src/main.rs"
-
 [dependencies]
 sha2 = "0.10"
 serde = { version = "1", features = ["derive"] }

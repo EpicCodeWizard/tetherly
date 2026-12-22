@@ -8,7 +8,6 @@ import photo from "framework7-icons/svg/photo.svg?raw";
 import mic from "framework7-icons/svg/mic.svg?raw";
 import phone from "framework7-icons/svg/phone.svg?raw";
 import videocam from "framework7-icons/svg/videocam.svg?raw";
-import infoCircle from "framework7-icons/svg/info_circle.svg?raw";
 import gearAlt from "framework7-icons/svg/gear_alt.svg?raw";
 import macwindow from "framework7-icons/svg/macwindow.svg?raw";
 import { f7 } from "./f7.ts";
@@ -35,7 +34,6 @@ export const IconPhotos = icon(photo);
 export const IconMic = icon(mic);
 export const IconPhone = icon(phone);
 export const IconCamera = icon(videocam);
-export const IconInfo = icon(infoCircle);
 export const IconGear = icon(gearAlt);
 export const IconWindow = icon(macwindow);
 

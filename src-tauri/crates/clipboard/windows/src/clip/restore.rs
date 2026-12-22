@@ -65,10 +65,6 @@ impl ClipboardRestore {
         }
     }
 
-    pub fn current_session_directory(&self) -> Option<PathBuf> {
-        self.current.lock().unwrap().clone()
-    }
-
     /// Must run on the STA thread.
     pub fn restore(&self, content: &ClipContent, o: &RestoreOptions) -> CbResult<RestoreReport> {
         if !self.thread.is_current_thread() {

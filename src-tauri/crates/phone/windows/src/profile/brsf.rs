@@ -44,12 +44,8 @@ pub mod ag {
     pub const THREE_WAY: u16 = 1 << 0;
     pub const EC_NR: u16 = 1 << 1;
     pub const VOICE_RECOGNITION: u16 = 1 << 2;
-    pub const IN_BAND_RING: u16 = 1 << 3;
-    pub const VOICE_TAG: u16 = 1 << 4;
-    pub const REJECT_CALL: u16 = 1 << 5;
     pub const ENHANCED_CALL_STATUS: u16 = 1 << 6;
     pub const ENHANCED_CALL_CONTROL: u16 = 1 << 7;
-    pub const EXTENDED_ERRORS: u16 = 1 << 8;
     pub const CODEC_NEGOTIATION: u16 = 1 << 9;
     pub const HF_INDICATORS: u16 = 1 << 10;
     pub const ESCO_S4: u16 = 1 << 11;

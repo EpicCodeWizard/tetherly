@@ -9,7 +9,7 @@ use screen_mirror_windows::api::{self, Options};
 use serde::{Deserialize, Serialize};
 use tetherly_windows::Ctx;
 
-use crate::feature::{CommandCall, Feature, Kind, SettingField, Spec};
+use crate::feature::{CommandCall, Feature, Kind, Spec};
 
 pub struct ScreenMirror;
 
@@ -49,43 +49,6 @@ fn migrate(mut s: Settings) -> Settings {
         s.audio_off_default = true;
     }
     s
-}
-
-fn save_settings(s: &Settings) -> Result<(), String> {
-    let p = settings_path();
-    if let Some(d) = p.parent() {
-        std::fs::create_dir_all(d).map_err(|e| format!("cannot create {}: {e}", d.display()))?;
-    }
-    let text = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
-    // write then rename, so a crash never leaves half a file
-    let tmp = p.with_extension("json.tmp");
-    std::fs::write(&tmp, text).map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, &p).map_err(|e| format!("cannot write {}: {e}", p.display()))
-}
-
-fn set_field(s: &mut Settings, id: &str, value: &str) -> Result<(), String> {
-    match id {
-        "play_audio" => {
-            s.play_audio = match value {
-                "true" => true,
-                "false" => false,
-                _ => return Err(format!("play_audio: expected true or false, got {value}")),
-            }
-        }
-        _ => return Err(format!("unknown setting: {id}")),
-    }
-    Ok(())
-}
-
-fn form(s: &Settings) -> Vec<SettingField> {
-    vec![SettingField {
-        id: "play_audio".into(),
-        label: i18n::t("settings.feature.screenMirror.playAudioLabel").into(),
-        kind: "bool".into(),
-        value: s.play_audio.to_string(),
-        options: vec![],
-        note: i18n::t("settings.feature.screenMirror.playAudioNote").into(),
-    }]
 }
 
 /// The mirror's flags for these settings.
@@ -128,7 +91,6 @@ impl Feature for ScreenMirror {
             )
             .requires("csmuxd")
             .exit_note(api::ALREADY_RUNNING_IN_PROCESS, i18n::t("settings.feature.screenMirror.exitAlreadyRunning"))
-            .with_settings()
             .setup_actions()
     }
 
@@ -172,17 +134,6 @@ impl Feature for ScreenMirror {
                 1
             }
         }
-    }
-
-    fn settings(&self) -> Vec<SettingField> {
-        form(&load_settings())
-    }
-
-    fn set_setting(&self, id: &str, value: &str) -> Result<Vec<SettingField>, String> {
-        let mut s = load_settings();
-        set_field(&mut s, id, value)?;
-        save_settings(&s)?;
-        Ok(form(&s))
     }
 
     /// `--tool screen-mirror setup|uninstall [opts]` (elevated by the window's Set up / Uninstall);
@@ -246,21 +197,15 @@ mod tests {
     }
 
     #[test]
-    fn settings_parse_and_form() {
+    fn settings_parse() {
         let s: Settings = serde_json::from_str("{}").unwrap();
         assert!(!s.play_audio);
         // an old file with the old default on is reset once, a later choice is kept
-        let mut s = migrate(serde_json::from_str(r#"{"play_audio": true}"#).unwrap());
+        let s = migrate(serde_json::from_str(r#"{"play_audio": true}"#).unwrap());
         assert!(!s.play_audio && s.audio_off_default);
-        set_field(&mut s, "play_audio", "true").unwrap();
-        let back: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        let on = Settings { play_audio: true, ..s };
+        let back: Settings = serde_json::from_str(&serde_json::to_string(&on).unwrap()).unwrap();
         assert!(migrate(back.clone()).play_audio);
-        assert_eq!(back, s);
-        set_field(&mut s, "play_audio", "false").unwrap();
-        assert!(!s.play_audio);
-        assert!(set_field(&mut s, "play_audio", "maybe").is_err());
-        assert!(set_field(&mut s, "volume", "1").is_err());
-        let f = form(&s);
-        assert_eq!((f[0].id.as_str(), f[0].kind.as_str(), f[0].value.as_str()), ("play_audio", "bool", "false"));
+        assert_eq!(back, on);
     }
 }

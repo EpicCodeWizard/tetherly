@@ -122,9 +122,6 @@ pub fn run(mut o: Options) -> i32 {
             gpu::report(gpu::Job::H264Decode, gpu::pref(), 0, true)
         })
     );
-    if o.selftest {
-        return crate::api::run_selftest(&o);
-    }
     if o.usb_probe {
         return crate::usb::probe::run_usb_probe();
     }

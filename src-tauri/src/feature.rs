@@ -76,21 +76,6 @@ pub struct Spec {
     pub hidden: bool,
     /// Variant rows kept out of the window until their backend exists.
     pub hidden_rows: Vec<&'static str>,
-    /// Has a settings form ([`Feature::settings`]).
-    pub settings: bool,
-}
-
-/// One field of a feature's settings form.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct SettingField {
-    pub id: String,
-    pub label: String,
-    /// `text`, `number`, `bool` or `select`; a text field's options are suggestions.
-    pub kind: String,
-    pub value: String,
-    /// (value, label)
-    pub options: Vec<(String, String)>,
-    pub note: String,
 }
 
 impl Spec {
@@ -108,13 +93,7 @@ impl Spec {
             realtime: false,
             hidden: false,
             hidden_rows: Vec::new(),
-            settings: false,
         }
-    }
-
-    pub fn with_settings(mut self) -> Self {
-        self.settings = true;
-        self
     }
 
     pub fn realtime(mut self) -> Self {
@@ -124,12 +103,6 @@ impl Spec {
 
     pub fn hidden(mut self) -> Self {
         self.hidden = true;
-        self
-    }
-
-    /// Keeps one variant row out of the window; it can still be started by id.
-    pub fn hide_row(mut self, id: &'static str) -> Self {
-        self.hidden_rows.push(id);
         self
     }
 
@@ -243,16 +216,6 @@ pub trait Feature: Send + Sync + 'static {
     /// `tetherly.exe --tool <feature> <args>`: setup steps that need their own (elevated) process.
     fn tool(&self, _args: &[String], _ctx: Ctx) -> Option<i32> {
         None
-    }
-
-    /// The settings form, read fresh each time.
-    fn settings(&self) -> Vec<SettingField> {
-        Vec::new()
-    }
-
-    /// Changes and saves one setting; returns the form as it is now.
-    fn set_setting(&self, id: &str, _value: &str) -> Result<Vec<SettingField>, String> {
-        Err(format!("unknown setting: {id}"))
     }
 }
 

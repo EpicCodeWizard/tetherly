@@ -21,15 +21,6 @@ impl FsError {
             FsError::Io => "io error",
         }
     }
-    pub fn from_i32(v: i32) -> Self {
-        match v {
-            0 => FsError::Ok,
-            1 => FsError::NotFound,
-            2 => FsError::AccessDenied,
-            3 => FsError::NotConnected,
-            _ => FsError::Io,
-        }
-    }
 }
 
 impl std::fmt::Display for FsError {
@@ -37,9 +28,6 @@ impl std::fmt::Display for FsError {
         f.write_str(self.as_str())
     }
 }
-
-/// `Ok(())` for FsError::Ok, so `?` works on the C-style codes.
-pub type FsResult<T> = Result<T, FsError>;
 
 impl From<usb::pipe::PipeError> for FsError {
     fn from(e: usb::pipe::PipeError) -> Self {

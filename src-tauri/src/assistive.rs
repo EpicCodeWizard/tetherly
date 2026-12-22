@@ -3,12 +3,11 @@
 //!
 //! The `assistive` service on the data link carries newline JSON both ways:
 //! - PC to phone: `{"type":"remote","on":bool}` (the HID is connected with the mouse on; the
-//!   phone shows its "Turn on AssistiveTouch" modal while AssistiveTouch is off) and
-//!   `{"type":"show"}` (show the modal again after "Not now").
+//!   phone shows its "Turn on AssistiveTouch" modal while AssistiveTouch is off).
 //! - Phone to PC: `{"type":"assistive","on":bool}` on every connect and every change.
 //!
-//! The desktop hears `assistive://state` (`View`) and asks with `assistive_state` and
-//! `assistive_prompt`. A phone without the service (an older build) leaves `phone` unknown.
+//! The desktop hears `assistive://state` (`View`). A phone without the service (an older
+//! build) leaves `phone` unknown.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -210,22 +209,6 @@ fn open_channel() -> Result<(), String> {
             let _ = w.flush().await;
         }
     });
-    Ok(())
-}
-
-#[tauri::command]
-pub fn assistive_state() -> View {
-    view()
-}
-
-/// The desktop's "Show on iPhone": the phone shows its modal again.
-#[tauri::command]
-pub fn assistive_prompt() -> Result<(), String> {
-    if lock(&TO_PHONE).is_none() {
-        return Err(i18n::t("screen.assistiveNotConnected").into());
-    }
-    tell_remote();
-    let _ = send_phone(serde_json::json!({ "type": "show" }));
     Ok(())
 }
 

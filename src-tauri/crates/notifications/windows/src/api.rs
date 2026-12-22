@@ -12,8 +12,6 @@ pub const EXIT_OK: i32 = 0;
 pub const EXIT_USAGE: i32 = 1;
 /// A launch preflight check failed (radio off, no adapter, ...).
 pub const EXIT_PREFLIGHT: i32 = 3;
-/// Unrecoverable Bluetooth stack error (including a refused bond).
-pub const EXIT_BLUETOOTH: i32 = 5;
 /// Another ancs-bridge holds the single-instance mutex. The exe reports 1.
 pub const EXIT_ALREADY_RUNNING: i32 = 6;
 
@@ -84,7 +82,7 @@ pub struct Options {
     pub ams_record: Option<PathBuf>,
     /// `--ams-bench`
     pub ams_bench: Option<u32>,
-    /// `-v` count; only takes effect when the exe's tracing handle is set.
+    /// `-v` count; ignored in the host, which owns tracing.
     pub verbose: u8,
     /// Prompt for the pairing code on stderr; when false a `pin` event is sent.
     pub console_pin_prompt: bool,

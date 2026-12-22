@@ -7,7 +7,6 @@ pub const FR_IDR: u32 = 1 << 0;
 pub const FR_HAS_PARAMS: u32 = 1 << 1;
 /// Decoded but not presented: a newer frame was already queued.
 pub const FR_STALE: u32 = 1 << 2;
-pub const FR_SKIPPED: u32 = 1 << 3;
 pub const FR_PHONE_TIME: u32 = 1 << 4;
 /// Decoded but lost before the presenter took it: the decoder needed its surface again.
 pub const FR_DROPPED: u32 = 1 << 5;

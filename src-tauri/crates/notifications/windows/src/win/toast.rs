@@ -928,24 +928,6 @@ impl Toaster {
         self.remove(uid)
     }
 
-    /// Best effort.
-    #[allow(dead_code)]
-    pub fn clear_all(&mut self) {
-        for e in self.entries.values() {
-            let _ = remove_from_history(&e.place, &e.aumid);
-        }
-        {
-            let (lock, _) = &*self.stack;
-            let mut st = lock.lock().unwrap();
-            st.stack.drain();
-            st.copies.clear();
-        }
-        self.live.clear();
-        self.entries.clear();
-        self.slots.clear();
-        *self.on_screen.lock().unwrap() = None;
-    }
-
     fn wire_handlers(
         &self,
         toast: &ToastNotification,

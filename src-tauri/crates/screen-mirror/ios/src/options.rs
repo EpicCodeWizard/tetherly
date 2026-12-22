@@ -145,7 +145,6 @@ pub struct Options {
     pub csv_path: Option<PathBuf>,
     pub duration_s: f64,
     pub record_path: Option<PathBuf>,
-    pub selftest: bool,
     pub verbose: bool,
     pub verify_no_network: bool,
     pub usb_probe: bool,
@@ -224,7 +223,6 @@ impl Default for Options {
             csv_path: None,
             duration_s: 0.0,
             record_path: None,
-            selftest: false,
             verbose: false,
             verify_no_network: false,
             usb_probe: false,
@@ -429,9 +427,6 @@ pub struct Cli {
     /// Record the raw USB session
     #[arg(long, value_name = "FILE.csrec")]
     pub record: Option<PathBuf>,
-    /// GPU/D3D/interop/protocol checks (no phone needed for most)
-    #[arg(long)]
-    pub selftest: bool,
     /// List Apple USB devices, configurations and the driver stack
     #[arg(long)]
     pub usb_probe: bool,
@@ -756,7 +751,6 @@ impl Cli {
             o.duration_s = d;
         }
         o.record_path = self.record;
-        o.selftest = self.selftest;
         o.usb_probe = self.usb_probe;
         o.usb_restore = self.usb_restore;
         o.verify_no_network = self.verify_no_network;

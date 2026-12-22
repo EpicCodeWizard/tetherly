@@ -358,11 +358,6 @@ pub fn plan() -> &'static CpuPlan {
     PLAN.get_or_init(|| CpuPlan::build(&topology()))
 }
 
-/// Installs a plan before anyone asked for one. False if the plan was already fixed.
-pub fn set_plan(p: CpuPlan) -> bool {
-    PLAN.set(p).is_ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

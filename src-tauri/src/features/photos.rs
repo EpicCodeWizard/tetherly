@@ -6,7 +6,7 @@
 //! -> `{total, offset, items}`, `photos_thumb {id, modified?, px?, prefetch?: [{id, modified}]}`
 //! -> JPEG bytes (raw IPC response), `photos_page_thumb {page, id, modified?, px?}` -> JPEG bytes
 //! (`page` grows with each page the panel opens; a newer page cancels an older one's requests),
-//! `photos_page_prefetch {page, items, px?}`, `photos_page_leave {page}`, `photos_download {ids, folder?, heicToJpeg?, liveVideo?,
+//! `photos_page_prefetch {page, items, px?}`, `photos_download {ids, folder?, heicToJpeg?, liveVideo?,
 //! edited?}` -> job id, `photos_upload {paths, album?}` -> job id, `photos_cancel {job}`,
 //! `photos_info {id}` -> `{id, name, size, w, h, created, lat?, lon?, place?, make?, model?, lens?,
 //! focal?, aperture?, exposure?, iso?, ...}`, `photos_favorite {id, on}` -> bool,
@@ -25,45 +25,20 @@ use std::sync::Arc;
 
 use photos_windows::api::{Photos, ThumbRef};
 use photos_windows::jobs::{self, DownloadOptions};
-use photos_windows::settings::{self, Settings};
+use photos_windows::settings;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter};
 use tetherly_windows::Ctx;
 
-use crate::feature::{CommandCall, Feature, Kind, SettingField, Spec};
+use crate::feature::{CommandCall, Feature, Kind, Spec};
 
 pub struct PhotosFeature;
-
-fn form(s: &Settings) -> Vec<SettingField> {
-    let flag = |id: &str, label: &str, v: bool, note: &str| SettingField {
-        id: id.into(),
-        label: label.into(),
-        kind: "bool".into(),
-        value: v.to_string(),
-        options: vec![],
-        note: note.into(),
-    };
-    vec![
-        SettingField {
-            id: "folder".into(),
-            label: i18n::t("settings.feature.photos.folderLabel").into(),
-            kind: "text".into(),
-            value: s.folder.clone(),
-            options: vec![],
-            note: i18n::tf("settings.feature.photos.folderEmpty", &[("path", &settings::default_folder().display())]),
-        },
-        flag("heic_to_jpeg", i18n::t("settings.feature.photos.heicLabel"), s.heic_to_jpeg, i18n::t("settings.feature.photos.heicNote")),
-        flag("live_video", i18n::t("settings.feature.photos.liveVideoLabel"), s.live_video, i18n::t("settings.feature.photos.liveVideoNote")),
-        flag("edited", i18n::t("settings.feature.photos.editedLabel"), s.edited, i18n::t("settings.feature.photos.editedNote")),
-    ]
-}
 
 impl Feature for PhotosFeature {
     fn spec(&self) -> Spec {
         Spec::new("photos", i18n::t("settings.featureGroup.clipboardFiles"), Kind::Toggle)
             .variant("photos", i18n::t("settings.feature.photos.label"), i18n::t("settings.feature.photos.note"))
             .call("open-folder", i18n::t("settings.feature.photos.openFolder"), None)
-            .with_settings()
     }
 
     fn run(&self, _variant: &str, ctx: Ctx, _commands: Receiver<CommandCall>) -> i32 {
@@ -80,17 +55,6 @@ impl Feature for PhotosFeature {
             }
             _ => Err(format!("unknown action: {id}")),
         }
-    }
-
-    fn settings(&self) -> Vec<SettingField> {
-        form(&settings::load())
-    }
-
-    fn set_setting(&self, id: &str, value: &str) -> Result<Vec<SettingField>, String> {
-        let mut s = settings::load();
-        settings::set(&mut s, id, value)?;
-        settings::save(&s)?;
-        Ok(form(&s))
     }
 }
 
@@ -136,11 +100,6 @@ pub async fn photos_page_thumb(page: u64, id: String, modified: Option<i64>, px:
 #[tauri::command]
 pub fn photos_page_prefetch(page: u64, items: Vec<ThumbRef>, px: Option<u32>) {
     Photos::global().page_prefetch(page, items, px.unwrap_or(256));
-}
-
-#[tauri::command]
-pub fn photos_page_leave(page: u64) {
-    Photos::global().page_leave(page);
 }
 
 #[tauri::command]

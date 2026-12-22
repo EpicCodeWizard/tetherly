@@ -231,10 +231,6 @@ impl SeqFormat {
         SeqFormat::from_cuvid(&f)
     }
 
-    pub fn is_h264(&self) -> bool {
-        self.codec == CODEC_H264
-    }
-
     pub fn is_420_8bit(&self) -> bool {
         self.chroma_format == CUDA_VIDEO_CHROMA_420 && self.bit_depth_luma_minus8 == 0
     }
@@ -403,10 +399,6 @@ impl Nvdec {
         self.ka.get()
     }
 
-    pub fn set_keepalive(&self, k: KeepaliveUser) {
-        let _ = self.ka.set(k);
-    }
-
     #[inline]
     pub fn has_decoder(&self) -> bool {
         !self.dec.load(Ordering::Acquire).is_null()
@@ -433,13 +425,6 @@ impl Nvdec {
         )?;
         self.lock.store(lock, Ordering::Relaxed);
         Ok(())
-    }
-
-    pub fn destroy_lock(&self) {
-        let l = self.lock.swap(std::ptr::null_mut(), Ordering::Relaxed);
-        if !l.is_null() {
-            unsafe { (cuda::cuvid().cuvidCtxLockDestroy)(l) };
-        }
     }
 
     /// A CUVID parser for `codec` calling back into `sink`, which must stay at its address for

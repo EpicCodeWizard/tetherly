@@ -1,7 +1,5 @@
 //! Minimal H.264 header parsing. Only the few bytes we read ourselves are unescaped.
 
-use crate::nal_scan::NAL_IDR;
-
 /// Removes emulation-prevention bytes (00 00 03 -> 00 00). Returns bytes written.
 pub fn unescape(src: &[u8], dst: &mut [u8]) -> usize {
     let mut o = 0;
@@ -315,32 +313,4 @@ pub fn parse_pps(rbsp: &[u8]) -> Option<Pps> {
     p.bottom_field_pic_order_in_frame_present = br.u(1) != 0;
     p.valid = !br.overrun() && p.pps_id < 256 && p.sps_id < 32;
     p.valid.then_some(p)
-}
-
-/// Parses only up to pic_order_cnt_lsb.
-pub fn parse_slice_header(rbsp: &[u8], nal_type: u8, sps: &Sps) -> Option<SliceHeader> {
-    let mut br = BitReader::new(rbsp);
-    let mut h = SliceHeader {
-        first_mb: br.ue(),
-        slice_type: br.ue(),
-        pps_id: br.ue(),
-        ..SliceHeader::default()
-    };
-    if sps.valid {
-        h.frame_num = br.u(sps.log2_max_frame_num);
-        if !sps.frame_mbs_only {
-            h.field_pic = br.u(1) != 0;
-            if h.field_pic {
-                h.bottom_field = br.u(1) != 0;
-            }
-        }
-        if nal_type == NAL_IDR {
-            h.idr_pic_id = br.ue();
-        }
-        if sps.poc_type == 0 {
-            h.poc_lsb = br.u(sps.log2_max_poc_lsb);
-        }
-    }
-    h.valid = !br.overrun();
-    h.valid.then_some(h)
 }

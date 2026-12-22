@@ -613,9 +613,7 @@ fn find_scratch(c: &mut Ctx, app: &UsbmuxFsBackend, leaf: &str) -> Option<String
             cands.push(e.symlink_target.clone());
         }
     }
-    if let Ok(locs) = app.enumerate("/Tether-Locations") {
-        cands.extend(locs.iter().filter(|e| e.is_symlink && !e.symlink_target.is_empty()).map(|e| e.symlink_target.clone()));
-    }
+    // the root lists the phone's locations as plain folders
     if let Ok(root) = app.enumerate("/") {
         cands.extend(root.iter().filter(|e| e.is_dir && !e.is_symlink).take(10).map(|e| join_backend("/", &e.name)));
     }

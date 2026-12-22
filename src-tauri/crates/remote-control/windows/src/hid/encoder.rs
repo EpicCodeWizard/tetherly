@@ -113,9 +113,6 @@ impl Encoder {
     pub fn held_key_count(&self) -> usize {
         self.held_keys.len()
     }
-    pub fn consumer_usage(&self) -> u16 {
-        self.consumer
-    }
 
     fn set_modifier(&mut self, bit: u8, down: bool) -> bool {
         let before = self.modifiers;

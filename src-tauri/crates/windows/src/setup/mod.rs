@@ -59,13 +59,6 @@ impl Outcome {
         }
     }
 
-    /// `Failed(e)` for an `Err(e)`, `Done(msg)` otherwise.
-    pub fn from_result(r: Result<String, String>) -> Outcome {
-        match r {
-            Ok(m) => Outcome::Done(m),
-            Err(e) => Outcome::Failed(e),
-        }
-    }
 }
 
 /// One line of a read-only check.

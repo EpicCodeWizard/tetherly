@@ -1,6 +1,5 @@
 //! OBEX over RFCOMM, the subset a PBAP client needs: CONNECT with a target, GET with Continue,
-//! DISCONNECT. Ported from the bt-survey CLI (`crates\bt-survey\src\obex.rs`) without its packet
-//! log. Packet encoding and parsing are pure and tested; the client runs over any [`Link`].
+//! DISCONNECT. Packet encoding and parsing are pure and tested; the client runs over any [`Link`].
 
 use std::time::{Duration, Instant};
 

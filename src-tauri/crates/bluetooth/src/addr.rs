@@ -12,9 +12,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default, Serialize, Deserialize)]
 pub struct BtAddr(pub u64);
 
-/// The HCI name for the same address.
-pub type BdAddr = BtAddr;
-
 impl BtAddr {
     pub const ZERO: BtAddr = BtAddr(0);
 

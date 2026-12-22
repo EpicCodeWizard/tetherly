@@ -20,10 +20,6 @@ use tokio::sync::mpsc;
 
 /// The PC's link service (`bluetooth::link_gatt` has the same).
 pub const SERVICE_UUID: &str = "0000FFF1-0000-1000-8000-00805F9B34FB";
-/// Notify, encryption required: PC to phone.
-pub const PC_TO_PHONE_UUID: &str = "8B1F5A31-6C2D-4E37-9A41-7D5E0C3B2F10";
-/// Write with response, encryption required: phone to PC.
-pub const PHONE_TO_PC_UUID: &str = "8B1F5A32-6C2D-4E37-9A41-7D5E0C3B2F10";
 pub const MIN_MTU: usize = 23;
 pub const ATT_OVERHEAD: usize = 3;
 pub const MAX_SEGMENT: usize = 8192;

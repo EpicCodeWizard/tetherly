@@ -194,9 +194,6 @@ impl Decoder {
     pub fn format(&self) -> VideoFormat {
         self.inner.f.fmt
     }
-    pub fn effective_keepalive(&self) -> Keepalive {
-        self.inner.f.opt.keepalive
-    }
     pub fn describe(&self) -> String {
         let i = &self.inner.f;
         format!(

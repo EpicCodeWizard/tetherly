@@ -158,14 +158,14 @@ async fn wifi_uses_the_app_only() {
     assert!(snap.connected);
     // the fake phone's transport is wifi:loopback
     assert_eq!(snap.via, Some("wifi"));
-    // no battery percent on Wi-Fi, though the app's line carries one
+    // no battery on Wi-Fi: the app does not send it
     assert_eq!((snap.percent, snap.percent_source), (None, None));
-    assert_eq!((snap.low_power, snap.plugged_in), (Some(false), Some(true)));
+    assert_eq!((snap.low_power, snap.plugged_in), (Some(false), None));
     assert_eq!(snap.time_pattern.as_deref(), Some("h:mm"));
     assert!(snap.lockdown.is_none() && snap.name.is_none());
-    assert_eq!(snap.app.as_ref().unwrap()["percent"], 85);
-    sources_are(&snap, "app", &["lowPower", "pluggedIn", "clock"]);
-    assert!(!snap.sources.contains_key("percent"));
+    assert_eq!(snap.app.as_ref().unwrap()["lowPower"], false);
+    sources_are(&snap, "app", &["lowPower", "clock"]);
+    assert!(!snap.sources.contains_key("percent") && !snap.sources.contains_key("pluggedIn"));
     assert!(
         lines.lock().unwrap().iter().any(|l| l.contains("link: connected (wifi:loopback)")),
         "{:?}",

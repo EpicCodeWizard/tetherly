@@ -139,10 +139,6 @@ impl Service {
         self.rx.recv().await
     }
 
-    /// A channel already waiting, if any.
-    pub fn try_accept(&mut self) -> Option<Accepted> {
-        self.rx.try_recv().ok()
-    }
 }
 
 struct FakeLink {

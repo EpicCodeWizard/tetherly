@@ -680,11 +680,6 @@ mod win {
             &self.name
         }
 
-        /// The PC never pairs here.
-        pub fn paired_now(&self) -> bool {
-            false
-        }
-
         pub fn live(&self) -> bool {
             lock(&self.p.st).slot.live(self.gen)
         }

@@ -143,10 +143,6 @@ impl Pipe {
         self.abort = Some(slot);
     }
 
-    pub fn abort_slot(&self) -> Option<&AbortSlot> {
-        self.abort.as_ref()
-    }
-
     /// Takes over a connected socket and applies the options.
     pub fn adopt(&mut self, s: TcpStream) {
         let ms = Some(Duration::from_millis(self.options.timeout_ms as u64));

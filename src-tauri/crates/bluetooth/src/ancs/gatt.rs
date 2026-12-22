@@ -394,11 +394,6 @@ impl AncsClient {
         Ok(token)
     }
 
-    /// The response arrives later on Data Source; the engine correlates it.
-    pub async fn write_control_point(&self, command: &[u8]) -> AppResult<()> {
-        self.start_control_point_write(command)?.finish()
-    }
-
     /// Hands the write to the Bluetooth stack and returns at once; [`ControlPointWrite::finish`]
     /// waits for the phone's write response. Lets the caller show a toast while the request is
     /// on the air.

@@ -281,8 +281,6 @@ impl Options {
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_FAILED: i32 = 1;
 pub const EXIT_BAD_OPTIONS: i32 = 2;
-pub const EXIT_NOT_USB_ONLY: i32 = 3;
-pub const EXIT_NETWORK_VIOLATION: i32 = 4;
 pub const EXIT_ALREADY_RUNNING: i32 = 5;
 
 fn internal(opts: &Options, ctx: &Ctx) -> Result<options::Options, i32> {

@@ -3,27 +3,12 @@ use std::sync::mpsc::Receiver;
 use remote_control_windows::api::{self, Command, Options};
 use tetherly_windows::Ctx;
 
-use crate::feature::{CommandCall, Feature, Kind, SettingField, Spec, typed_commands};
+use crate::feature::{CommandCall, Feature, Kind, Spec, typed_commands};
 
 pub struct RemoteControl;
 
-const IOS_SHORTCUTS: &str = "ios_shortcuts";
-
-/// Saved in remote control's own config, read at each start.
-fn form(c: &remote_control_windows::config::Config) -> Vec<SettingField> {
-    vec![SettingField {
-        id: IOS_SHORTCUTS.into(),
-        label: i18n::t("settings.feature.remoteControl.shortcutsLabel").into(),
-        kind: "bool".into(),
-        value: c.ios_shortcuts.to_string(),
-        options: Vec::new(),
-        note: i18n::t("settings.feature.remoteControl.shortcutsNote").into(),
-    }]
-}
-
-/// Saves `ios_shortcuts`: the settings form and the mirror window's toggle both come here. A
-/// running forwarding loop takes it from the next key (`Config::save`), and the window's toggle
-/// follows.
+/// Saves `ios_shortcuts` from the mirror window's toggle. A running forwarding loop takes it
+/// from the next key (`Config::save`), and the window's toggle follows.
 pub fn set_ios_shortcuts(on: bool) -> Result<remote_control_windows::config::Config, String> {
     let mut c = remote_control_windows::config::Config::load();
     c.ios_shortcuts = on;
@@ -52,25 +37,6 @@ impl Feature for RemoteControl {
             .command("toggle", i18n::t("settings.feature.remoteControl.toggle"), None)
             // the mirror window's pointer lock: exclusive input; hold Escape for a second to let go
             .command("lock", i18n::t("settings.feature.remoteControl.lock"), None)
-            .with_settings()
-    }
-
-    fn settings(&self) -> Vec<SettingField> {
-        form(&remote_control_windows::config::Config::load())
-    }
-
-    fn set_setting(&self, id: &str, value: &str) -> Result<Vec<SettingField>, String> {
-        match id {
-            IOS_SHORTCUTS => {
-                let on = match value.trim() {
-                    "true" | "1" | "on" => true,
-                    "false" | "0" | "off" => false,
-                    v => return Err(format!("{v} is not on or off")),
-                };
-                Ok(form(&set_ios_shortcuts(on)?))
-            }
-            _ => Err(format!("unknown setting: {id}")),
-        }
     }
 
     fn run(&self, _variant: &str, ctx: Ctx, commands: Receiver<CommandCall>) -> i32 {

@@ -80,10 +80,6 @@ impl WindowsClipboardAdapter {
         &self.thread
     }
 
-    pub fn restore_engine(&self) -> &Arc<ClipboardRestore> {
-        &self.restore
-    }
-
     pub fn enable_eager(self: &Arc<Self>, limit: u64) {
         let Ok(rt) = tokio::runtime::Handle::try_current() else { return };
         if limit == 0 || self.eager.task.lock().unwrap().is_some() {

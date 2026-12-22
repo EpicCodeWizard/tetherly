@@ -223,10 +223,7 @@ impl State {
         let Some(s) = &self.status else { return };
         snap.connected = true;
         let mut f = Fields::new(snap, FROM_APP);
-        // no battery percent on Wi-Fi: the app's value is never used
-        f.set(|x| &mut x.plugged_in, "pluggedIn", Some(s.plugged_in));
-        f.set(|x| &mut x.charging, "charging", Some(s.charging));
-        f.set(|x| &mut x.full, "full", Some(s.full));
+        // no battery on Wi-Fi: the app does not send it
         f.set(|x| &mut x.low_power, "lowPower", Some(s.low_power));
         f.set(|x| &mut x.thermal, "thermal", s.thermal.clone());
         f.set(|x| &mut x.time, "time", Some(s.time));
@@ -258,7 +255,7 @@ impl<'a> Fields<'a> {
 
 /// One output line: every field from the one source of the transport in use (`via`), and
 /// `sources` naming it per field (`lockdown`, `bluetooth` or `app`). `percent` is lockdown's
-/// exact value on the cable, the phone's Battery Level on Bluetooth, the app's on Wi-Fi.
+/// exact value on the cable, the phone's Battery Level on Bluetooth, none on Wi-Fi.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Snapshot {
@@ -497,7 +494,7 @@ mod tests {
         assert_eq!(st.exact_percent(t0 + FRESH), None);
     }
 
-    const LINE: &str = r#"{"charging":true,"exact":true,"full":false,"hour24":true,"lowPower":true,"percent":85,"pluggedIn":true,"time":1762790512,"timePattern":"HH:mm","tzOffset":0,"v":2}"#;
+    const LINE: &str = r#"{"hour24":true,"lowPower":true,"time":1762790512,"timePattern":"HH:mm","tzOffset":0,"v":2}"#;
 
     fn app(via: Via) -> Event {
         Event::App(Some(PhoneStatus::parse(LINE, via).unwrap()))
@@ -648,8 +645,8 @@ mod tests {
         let s = st.snapshot(t0, SystemTime::now());
         assert!(s.connected);
         assert_eq!((s.percent, s.percent_source), (None, None));
-        assert_eq!((s.plugged_in, s.low_power), (Some(true), Some(true)));
-        assert_eq!(s.app.as_ref().unwrap()["percent"], 85);
+        assert_eq!((s.plugged_in, s.low_power), (None, Some(true)));
+        assert_eq!(s.app.as_ref().unwrap()["lowPower"], true);
         assert!(s.ble.is_none() && s.model.is_none());
         let j: Value = serde_json::from_str(&s.to_line()).unwrap();
         assert_eq!(j["via"], "wifi");

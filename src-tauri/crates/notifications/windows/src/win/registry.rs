@@ -82,15 +82,6 @@ pub fn check_toast_registration() -> Check {
     }
 }
 
-#[allow(dead_code)]
-pub fn unregister_aumid() -> AppResult<()> {
-    use windows::Win32::System::Registry::RegDeleteKeyW;
-    let subkey = wide(&subkey_path());
-    // SAFETY: deletes the leaf key; ignores "not found".
-    let _ = unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, PCWSTR(subkey.as_ptr())) };
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     #[test]

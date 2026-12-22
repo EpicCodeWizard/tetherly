@@ -149,7 +149,3 @@ pub fn run(toast_registration: impl FnOnce() -> Check) -> Vec<Check> {
     checks.push(toast_registration());
     checks
 }
-
-pub fn all_passed(checks: &[Check]) -> bool {
-    checks.iter().all(|c| c.passed)
-}

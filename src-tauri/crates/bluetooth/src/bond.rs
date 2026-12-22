@@ -39,10 +39,6 @@ impl PairNote {
 /// Where the pairing notes go (the data link's status). Called on WinRT threads.
 pub type Notes = std::sync::Arc<dyn Fn(PairNote) + Send + Sync>;
 
-pub fn no_notes() -> Notes {
-    std::sync::Arc::new(|_| {})
-}
-
 /// The pairing ceremony Windows asks the app to handle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ceremony {

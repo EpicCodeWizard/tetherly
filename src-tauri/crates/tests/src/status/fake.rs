@@ -20,8 +20,8 @@ use datalink::testing::FakePhone;
 use tetherly_ios::status::SERVICE;
 
 // Shaped like StatusModel.snapshot() output (sorted keys, "\/" escapes).
-pub const APP_LINE_A: &str = r#"{"charging":true,"debug":[{"name":"batteryLevel (Swift description)","source":"UIDevice","value":"0.85"},{"name":"Current\/Max x 100","source":"IOPS[0]","value":"85"}],"exact":true,"full":false,"hour24":false,"lowPower":false,"note":"","percent":85,"pluggedIn":true,"time":1762790512.1234569,"timePattern":"h:mm","tzOffset":-18000,"v":2}"#;
-pub const APP_LINE_B: &str = r#"{"charging":false,"debug":[],"exact":false,"full":false,"hour24":true,"lowPower":true,"note":"disabled after a crash","percent":80,"pluggedIn":true,"time":1762790513.5,"timePattern":"HH:mm","tzOffset":3600,"v":2}"#;
+pub const APP_LINE_A: &str = r#"{"hour24":false,"lowPower":false,"thermal":"nominal","time":1762790512.1234569,"timePattern":"h:mm","tzOffset":-18000,"v":2}"#;
+pub const APP_LINE_B: &str = r#"{"hour24":true,"lowPower":true,"thermal":"fair","time":1762790513.5,"timePattern":"HH:mm","tzOffset":3600,"v":2}"#;
 
 #[derive(Clone)]
 pub struct Opts {

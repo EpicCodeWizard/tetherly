@@ -61,11 +61,6 @@ impl LogControl {
 
 static LOG_CONTROL: OnceLock<LogControl> = OnceLock::new();
 
-/// Called by the exe; an embedding host owns tracing and leaves it unset.
-pub fn set_log_control(log: LogControl) {
-    let _ = LOG_CONTROL.set(log);
-}
-
 pub(crate) fn log_control() -> Option<&'static LogControl> {
     LOG_CONTROL.get()
 }

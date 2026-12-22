@@ -1,9 +1,11 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type SVGProps } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import * as autostart from "@tauri-apps/plugin-autostart";
 
 import TitleBar from "../ui/TitleBar";
 import Tooltip from "../ui/Tooltip";
+import Switch from "../ui/controls/Switch";
 import {
   IconBell,
   IconCamera,
@@ -176,6 +178,83 @@ const CHIP_TEXT: Record<ChipState, Key> = {
 
 /** The data link is up: something carries the cards. */
 const linkUpOf = (s: DataLinkStatus | null) => s?.active != null || (s?.transports.some((t) => !!t.transport) ?? false);
+
+// the autostart entry runs tetherly.exe --background: tray only, no window
+const StartAtSignIn = memo(function StartAtSignIn() {
+  const [on, setOn] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  useEffect(() => {
+    let alive = true;
+    autostart
+      .isEnabled()
+      .then((v) => alive && setOn(v))
+      .catch((e) => console.error("autostart", e));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const change = (v: boolean) => {
+    setBusy(true);
+    setErr("");
+    (v ? autostart.enable() : autostart.disable())
+      .then(() => autostart.isEnabled())
+      .then(setOn)
+      .catch((e) => setErr(t("statusbar.startAtSignInFailed", { error: String(e) })))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Tooltip text={err || t("statusbar.startAtSignInTip")} side="top" className="signin-tip">
+      <label className={`signin${err ? " signin-err" : ""}`}>
+        <span className="signin-label">{t("statusbar.startAtSignIn")}</span>
+        <Switch on={on ?? false} disabled={on === null || busy} onChange={change} label={t("statusbar.startAtSignIn")} />
+      </label>
+    </Tooltip>
+  );
+});
+
+type UpdateStep = { kind: "ready" } | { kind: "downloading"; pct: number | null } | { kind: "installing" } | { kind: "failed"; error: string };
+
+// checked once per window load; a failed check only logs (the backend logs it too)
+const UpdateButton = memo(function UpdateButton() {
+  const [version, setVersion] = useState<string | null>(null);
+  const [step, setStep] = useState<UpdateStep>({ kind: "ready" });
+  useEffect(() => {
+    let alive = true;
+    invoke<{ current: string; available: string | null }>("update_check")
+      .then((u) => alive && setVersion(u.available))
+      .catch((e) => console.warn("update check", e));
+    const off = listen<number | null>("update://progress", (ev) => {
+      if (alive) setStep(ev.payload === 100 ? { kind: "installing" } : { kind: "downloading", pct: ev.payload });
+    });
+    return () => {
+      alive = false;
+      void off.then((f) => f());
+    };
+  }, []);
+  if (!version) return null;
+  const install = () => {
+    setStep({ kind: "downloading", pct: null });
+    // on success this process exits into the installer; resolving means nothing newer after all
+    invoke<string>("update_install")
+      .then(() => setVersion(null))
+      .catch((e) => setStep({ kind: "failed", error: String(e) }));
+  };
+  const label =
+    step.kind === "downloading"
+      ? step.pct === null ? t("statusbar.updateDownloadingNoPct") : t("statusbar.updateDownloading", { pct: step.pct })
+      : step.kind === "installing" ? t("statusbar.updateInstalling")
+      : t("statusbar.update", { version: `v${version}` });
+  const busy = step.kind === "downloading" || step.kind === "installing";
+  const tip = step.kind === "failed" ? t("statusbar.updateFailed", { error: step.error }) : t("statusbar.updateTip", { version: `v${version}` });
+  return (
+    <Tooltip text={tip} side="top">
+      <button className={`pair-new update-btn${step.kind === "failed" ? " update-failed" : ""}`} disabled={busy} onClick={install}>
+        {label}
+      </button>
+    </Tooltip>
+  );
+});
 
 // reads only the three chip states from the link's status, so its other changes render nothing here
 const LinkStatus = memo(function LinkStatus({ phoneBt, phoneWired }: { phoneBt: boolean; phoneWired: boolean }) {
@@ -789,6 +868,8 @@ export default function Main() {
               </button>
             </Tooltip>
           )}
+          <StartAtSignIn />
+          <UpdateButton />
         </div>
         <LinkStatus phoneBt={phoneBt} phoneWired={phoneWired} />
       </footer>

@@ -14,8 +14,6 @@ pub const PROCESS: &str = "AppleMobileDeviceProcess";
 const FAMILY_PREFIX: &str = "AppleInc.AppleDevices_";
 /// The Apple Devices app's package name in the Microsoft Store.
 pub const STORE_PACKAGE: &str = "AppleInc.AppleDevices";
-/// Its Store product id.
-pub const STORE_PRODUCT_ID: &str = "9NP83LWLPZ9K";
 pub const STORE_PAGE: &str = "ms-windows-store://pdp/?ProductId=9NP83LWLPZ9K";
 
 /// Apple's usbmux answers: something listens on 127.0.0.1:27015 (the service, or the Apple

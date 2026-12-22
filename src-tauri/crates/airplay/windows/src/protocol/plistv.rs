@@ -80,10 +80,6 @@ pub fn get_str<'a>(d: &'a Dictionary, key: &str) -> Option<&'a str> {
     d.get(key).and_then(Value::as_string)
 }
 
-pub fn get_bool(d: &Dictionary, key: &str) -> Option<bool> {
-    d.get(key).and_then(Value::as_boolean)
-}
-
 pub fn uint(v: u64) -> Value {
     Value::Integer(v.into())
 }

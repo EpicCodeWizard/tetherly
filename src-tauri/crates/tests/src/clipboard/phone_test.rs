@@ -103,7 +103,7 @@ pub const STEPS: [(u32, &str, bool); 15] = [
     (8, "Wired phone to PC: HTML", false),
     (9, "Wired phone to PC: image", false),
     (10, "Wired phone to PC: file", false),
-    (11, "Universal Send shortcut with rich text", true),
+    (11, "Set Clipboard action with rich text", true),
     (12, "Wireless: phone reaches the PC", false),
     (13, "Wireless phone to PC and PC to phone: text", false),
     (14, "Status", false),
@@ -547,11 +547,11 @@ impl Tester {
         if self.o.non_interactive {
             return (Outcome::Pass, m);
         }
-        emit(&self.o.sink, "Rich text (PC bold) is on the Windows clipboard. On the phone, run the Universal Receive shortcut,");
+        emit(&self.o.sink, "Rich text (PC bold) is on the Windows clipboard. On the phone, run Tetherly's Get Clipboard action,");
         emit(&self.o.sink, "then paste into Notes.");
         match self.ask("Does Notes show \"PC bold\" with bold formatting?") {
             Some(true) => (Outcome::Pass, m),
-            _ => (Outcome::Fail("rich text did not arrive formatted; check the shortcut and the app's result card".into()), m),
+            _ => (Outcome::Fail("rich text did not arrive formatted; check the Get Clipboard action and the app's result card".into()), m),
         }
     }
 
@@ -583,10 +583,10 @@ impl Tester {
 
     async fn step_universal_send(&self) -> (Outcome, Value) {
         if self.o.non_interactive {
-            return (Outcome::Skip("needs a person (shortcut on the phone)".into()), json!({}));
+            return (Outcome::Skip("needs a person (action on the phone)".into()), json!({}));
         }
         let before = unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() };
-        self.wait_enter("On the phone, copy a word in bold from Notes, then run the Universal Send shortcut.");
+        self.wait_enter("On the phone, copy a word in bold from Notes, then run Tetherly's Set Clipboard action.");
         let deadline = Instant::now() + Duration::from_secs(30);
         while unsafe { windows::Win32::System::DataExchange::GetClipboardSequenceNumber() } == before && Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(200)).await;
@@ -601,7 +601,7 @@ impl Tester {
         if has_html || has_rtf {
             (Outcome::Pass, m)
         } else {
-            (Outcome::Fail("no HTML or RTF on the Windows clipboard; check the shortcut's result".into()), m)
+            (Outcome::Fail("no HTML or RTF on the Windows clipboard; check the Set Clipboard action's result".into()), m)
         }
     }
 

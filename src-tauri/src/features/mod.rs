@@ -11,12 +11,11 @@ pub mod clipboard;
 pub mod contacts;
 pub mod photos;
 pub mod device_status;
+#[cfg(test)]
 pub mod dummy;
 pub mod files_windows;
 pub mod microphone;
 pub mod notifications;
-/// Output and volume commands of the Screen audio and AirPlay audio rows (not a registry row).
-pub mod phone_audio;
 pub mod phone_calls;
 pub mod remote_control;
 pub mod screen_mirror;

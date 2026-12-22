@@ -274,9 +274,9 @@ bool isShellProbeName(const std::wstring& leaf) {
 }
 
 // exported from the library on read: a thumbnail read would pull the whole asset
+// the phone's root holds the Photos library as /Photos (a location named Photos is renamed)
 bool isRemoteContentDir(const std::wstring& dir) {
-    return dir.rfind(L"/Tether-Libraries/Photos", 0) == 0 ||
-           dir.rfind(L"/Tether-Libraries/Music", 0) == 0;
+    return dir == L"/Photos" || dir.rfind(L"/Photos/", 0) == 0;
 }
 
 constexpr auto kTrustListingFor = std::chrono::seconds(5);  // misses in a listing this fresh are final
@@ -751,14 +751,7 @@ size_t TetherVolume::buildSymlinkReparse(const std::wstring& linkBackend, const 
 const wchar_t* TetherVolume::specialIconFile(const std::wstring& leaf) const {
     struct Special { const wchar_t* name; const wchar_t* ico; };
     static const Special kSpecial[] = {
-        {L"Tether-Libraries", L"libraries.ico"},
-        {L"Tether-Locations", L"locations.ico"},
         {L"Photos", L"photos.ico"},
-        {L"Music", L"music.ico"},
-        {L"Contacts", L"contacts.ico"},
-        {L"Calendars", L"calendars.ico"},
-        {L"Reminders", L"reminders.ico"},
-        {L"Clipboard", L"clipboard.ico"},
     };
     for (const auto& s : kSpecial) {
         if (_wcsicmp(leaf.c_str(), s.name) == 0) {

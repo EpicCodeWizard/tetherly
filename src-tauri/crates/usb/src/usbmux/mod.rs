@@ -676,64 +676,6 @@ impl Listener {
         Ok(())
     }
 
-    /// Listen for as long as the listener lives: reconnects `retry` after the daemon goes away,
-    /// polls the stop flag every `poll`. Never fails.
-    pub fn start_retrying(
-        client: Client,
-        poll: Duration,
-        retry: Duration,
-        cb: impl Fn(bool, &Device) + Send + 'static,
-    ) -> Listener {
-        let stop = Arc::new(AtomicBool::new(false));
-        let st = stop.clone();
-        let thread = std::thread::Builder::new()
-            .name("usbmux-listen".into())
-            .spawn(move || {
-                while !st.load(Ordering::SeqCst) {
-                    if let Ok(mut s) = client.open() {
-                        if send_frame(&mut s, &client.request("Listen", &[]), next_tag()) {
-                            let _ = s.set_read_timeout(Some(poll));
-                            let mut frames = FrameBuf::default();
-                            let mut chunk = [0u8; 8192];
-                            while !st.load(Ordering::SeqCst) {
-                                match s.read(&mut chunk) {
-                                    Ok(0) => break,
-                                    Ok(n) => {
-                                        frames.push(&chunk[..n]);
-                                        for f in frames.take(client.max_frame) {
-                                            if let Some((attached, d)) = parse_event(&f) {
-                                                cb(attached, &d);
-                                            }
-                                        }
-                                    }
-                                    Err(e)
-                                        if matches!(
-                                            e.kind(),
-                                            std::io::ErrorKind::TimedOut
-                                                | std::io::ErrorKind::WouldBlock
-                                        ) => {}
-                                    Err(_) => break,
-                                }
-                            }
-                        }
-                    }
-                    let slices = (retry.as_millis() / poll.as_millis().max(1)).max(1);
-                    for _ in 0..slices {
-                        if st.load(Ordering::SeqCst) {
-                            break;
-                        }
-                        std::thread::sleep(poll);
-                    }
-                }
-            })
-            .ok();
-        Listener {
-            sock: None,
-            thread,
-            stop,
-        }
-    }
-
     pub fn stop(&mut self) {
         self.stop.store(true, Ordering::SeqCst);
         if let Some(s) = self.sock.take() {

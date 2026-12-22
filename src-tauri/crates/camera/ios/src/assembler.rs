@@ -592,9 +592,6 @@ impl Assembler {
         hot_event(EvSource::Assembler, Ev::StreamResync, 0, pos);
     }
 
-    pub fn have_sps(&self) -> bool {
-        self.st().sps.valid
-    }
 }
 
 pub struct Ctx<'a> {

@@ -147,11 +147,6 @@ fn redial_kind(id: &MethodId) -> Option<&'static str> {
     }
 }
 
-/// True when [`revalidate`] can test a link of this method on its own (no coordination needed).
-pub fn redialable(id: &MethodId) -> bool {
-    redial_kind(id).is_some()
-}
-
 fn need(reason: impl Into<String>) -> Revalidation {
     Revalidation::NeedsProbe { reason: reason.into() }
 }

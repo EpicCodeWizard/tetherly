@@ -4,9 +4,7 @@
     "cancel": "Cancel",
     "close": "Close",
     "delete": "Delete",
-    "done": "Done",
     "next": "Next",
-    "retry": "Retry",
     "tryAgain": "Try again",
     "minimize": "Minimize",
     "maximize": "Maximize",
@@ -140,6 +138,15 @@
     "retryAdminTip": "{tip}: {items}",
     "ownDriverTip": "This PC uses Tetherly's own USB driver. Switch the iPhone back to Apple's driver.",
     "useAppleDriver": "Use Apple's driver",
+    "startAtSignIn": "Start at sign-in",
+    "startAtSignInTip": "Tetherly starts in the tray when you sign in to Windows.",
+    "startAtSignInFailed": "Couldn't change Start at sign-in: {error}",
+    "update": "Update to {version}",
+    "updateTip": "Tetherly {version} is ready. Installing closes Tetherly and opens the new version.",
+    "updateDownloading": "Downloading {pct}%",
+    "updateDownloadingNoPct": "Downloading",
+    "updateInstalling": "Installing",
+    "updateFailed": "Update failed: {error}",
     "links": {
       "label": "Links to the iPhone",
       "wired": "Wired",
@@ -196,6 +203,7 @@
       "done": "Done",
       "needs": "Approve on your iPhone",
       "skipped": "Off, enable later",
+      "skippedFiles": "Skipped",
       "needsYou": "Needs you"
     },
     "testflight": "TestFlight coming soon",
@@ -216,7 +224,8 @@
       "permCamera": "Camera access",
       "permMicrophone": "Microphone access",
       "permLocalNetwork": "Local network access",
-      "permNotifications": "Notifications for Tetherly"
+      "permNotifications": "Notifications for Tetherly",
+      "fileAccess": "File access"
     },
     "backend": {
       "wiredSkip": "Off in wired mode",
@@ -242,7 +251,6 @@
       "callsConnecting": "Calls are connecting. Keep the iPhone nearby with Bluetooth on.",
       "notificationsOff": "The iPhone does not share notifications yet. Settings > Bluetooth > (i) next to {name} > turn on Share System Notifications. If it is already on, turn it off and on again.",
       "contactsOff": "The iPhone does not share contacts yet. Settings > Bluetooth > (i) next to {name} > turn on Sync Contacts and every option under it. If it is already on, turn it off and on again.",
-      "contactsDidNotSync": "Contacts did not sync: {error}",
       "contactsChecking": "Checking contacts sync. If the iPhone asks to sync contacts with {name}, tap Allow.",
       "contactsPcCannotReach": "This PC can't reach the iPhone's contacts service. Keep the iPhone close with Bluetooth on. Trying again.",
       "contactsPcCannotReachReset": "This PC still can't reach the iPhone's contacts service. Turn Bluetooth off and on, on the iPhone and on {name}, or continue without it.",
@@ -253,6 +261,11 @@
       "tapPcInBluetooth": "On the iPhone, open Settings, then Bluetooth, and tap {name}",
       "openApp": "Open Tetherly on the iPhone",
       "tapAllow": "Tap Allow on the iPhone",
+      "chooseDrives": "Choose drives on the iPhone, then tap Done",
+      "filesNone": "No locations",
+      "filesOne": "1 location",
+      "filesMany": "{count} locations",
+      "filesSkipped": "No drives shared",
       "noBluetooth": "This PC has no Bluetooth",
       "turningOnBluetooth": "Turning on Bluetooth on this PC",
       "bluetoothDisabled": "Bluetooth is disabled in Windows on this PC",
@@ -924,7 +937,6 @@
       "playing": "Playing the phone's audio.",
       "waiting": "Waiting for the phone. Unlock it if it is locked."
     },
-    "assistiveNotConnected": "The iPhone is not connected",
     "airplayPrompt": "On the phone, open Control Center, tap Screen Mirroring and pick this PC.",
     "airplayNoWifi": "Put the phone and this PC on the same Wi-Fi. Then, on the phone, open Control Center, tap Screen Mirroring and pick this PC.",
     "wiredNote": "Wired mode is not recommended. It is slower to start, switches the phone to Tetherly's driver, and the Apple Devices app loses the phone until you leave it. AirPlay mode is better.",
@@ -1287,18 +1299,8 @@
     },
     "update": {
       "upToDate": "Already up to date.",
-      "installing": "Installing {version}."
-    },
-    "background": {
-      "savedEmpty": "Nothing runs: saved an empty list to {path}",
-      "saved": "Saved {rows} to {path}"
-    },
-    "hwAccel": {
-      "label": "Hardware acceleration",
-      "auto": "Auto",
-      "gpu": "GPU",
-      "cpu": "CPU",
-      "note": "Auto: the GPU, the CPU when no GPU can. GPU or CPU: only that. Features pick it up when they start."
+      "installing": "Installing {version}.",
+      "installFailed": "The installer didn't start ({error}). Close Tetherly from the tray and open it again."
     },
     "backend": {
       "cameraNeedsWin11": "Windows 11 is needed for the hardware camera",
@@ -1347,13 +1349,7 @@
         "note": "Plays the phone's audio on this PC over Bluetooth. The Screen window starts it when Bluetooth is the only link, and it stops during calls. The iPhone must be paired with this PC once in Windows Bluetooth settings.",
         "exitNoAdapter": "Bluetooth is off or there is no adapter.",
         "exitNoPhone": "No paired phone found.",
-        "exitNoSinkApi": "This Windows version has no Bluetooth audio sink API.",
-        "phoneLabel": "Phone",
-        "automatic": "Automatic (the iPhone)",
-        "appliesNextStart": "Applies at the next Start.",
-        "noPairedPhone": "No paired phone yet. Pair the iPhone in Windows Bluetooth settings.",
-        "listFailed": "Could not list Bluetooth devices: {error}",
-        "savedNotPaired": "Saved phone (not paired now)"
+        "exitNoSinkApi": "This Windows version has no Bluetooth audio sink API."
       },
       "camera": {
         "label": "Continuity Camera",
@@ -1414,33 +1410,21 @@
       "photos": {
         "label": "Photos",
         "note": "Needs Photos turned on in the Tetherly app on the phone.",
-        "openFolder": "Open download folder",
-        "folderLabel": "Download folder",
-        "folderEmpty": "Empty: {path}",
-        "heicLabel": "HEIC as JPEG",
-        "heicNote": "The phone converts HEIC photos to JPEG on download. Keeps the photo's details.",
-        "liveVideoLabel": "Live Photo video",
-        "liveVideoNote": "Download the video part of Live Photos too.",
-        "editedLabel": "Edited versions",
-        "editedNote": "Download the edited version instead of the original."
+        "openFolder": "Open download folder"
       },
       "remoteControl": {
         "label": "Remote control",
         "start": "Start forwarding",
         "stop": "Stop forwarding",
         "toggle": "Toggle forwarding",
-        "lock": "Take the keyboard and mouse",
-        "shortcutsLabel": "Windows shortcuts on the iPhone",
-        "shortcutsNote": "Ctrl+C, Ctrl+V and the like go out as Cmd shortcuts, Ctrl+arrows and Ctrl+Backspace work by word, Home and End go to the line's start and end. Off: keys go out as pressed."
+        "lock": "Take the keyboard and mouse"
       },
       "screenMirror": {
         "label": "Screen mirror",
         "note": "Start switches the phone to the mirror's USB driver for the session and Stop gives it back to Apple's driver. Meanwhile the data link and the other cable features go through Tetherly's driver beside it.",
         "audioLabel": "Screen audio",
         "audioNote": "Plays what the phone plays, over the cable, with no video. Same driver as screen mirror; one of the two runs at a time. Output and volume apply at once.",
-        "exitAlreadyRunning": "Screen mirror or screen audio is already running.",
-        "playAudioLabel": "Play audio",
-        "playAudioNote": "The phone's sound on this PC's default output. Off: the sound stays on the phone. Applies at the next Start; the mirror window's Audio button decides while it is open."
+        "exitAlreadyRunning": "Screen mirror or screen audio is already running."
       },
       "csmuxd": {
         "label": "csmuxd (usbmux on libusb0)",

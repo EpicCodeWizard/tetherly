@@ -262,9 +262,6 @@ impl JitterBuffer {
     pub fn catch_ups(&self) -> u64 {
         self.catch_ups
     }
-    pub fn dropped_frames(&self) -> u64 {
-        self.dropped
-    }
     pub fn src_rate(&self) -> u32 {
         self.src_rate
     }

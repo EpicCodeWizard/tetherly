@@ -531,21 +531,6 @@ pub fn ls(path: &str) -> Result<Vec<Entry>, String> {
     app.enumerate(path).map_err(|e| format!("phone says: {e}"))
 }
 
-pub fn listing_lines(entries: &[Entry]) -> Vec<String> {
-    entries
-        .iter()
-        .map(|e| {
-            format!(
-                "{} {:10}  {}{}",
-                if e.is_dir { "d" } else if e.is_symlink { "l" } else { "-" },
-                e.size,
-                e.name,
-                if e.read_only { "  (read-only)" } else { "" }
-            )
-        })
-        .collect()
-}
-
 pub fn write_text(b: &dyn FsBackend, path: &str, text: &str) -> Result<u64, String> {
     b.create_node(path, false).map_err(|e| format!("create: {e}"))?;
     b.write_range(path, 0, text.as_bytes()).map_err(|e| format!("wrote -1 bytes on the phone ({e})"))

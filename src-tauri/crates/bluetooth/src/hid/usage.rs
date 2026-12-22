@@ -10,7 +10,6 @@ pub const UUID_BOOT_KEYBOARD_INPUT: u16 = 0x2A22;
 pub const UUID_BOOT_KEYBOARD_OUTPUT: u16 = 0x2A32;
 pub const UUID_BOOT_MOUSE_INPUT: u16 = 0x2A33;
 pub const UUID_REPORT_REFERENCE: u16 = 0x2908; // descriptor
-pub const UUID_CCCD: u16 = 0x2902; // descriptor (managed by the OS stack)
 
 pub const UUID_DEVICE_INFORMATION_SERVICE: u16 = 0x180A;
 pub const UUID_PNP_ID: u16 = 0x2A50;
@@ -28,11 +27,6 @@ pub const REPORT_TYPE_FEATURE: u8 = 0x03;
 pub const REPORT_ID_KEYBOARD: u8 = 0x01;
 pub const REPORT_ID_MOUSE: u8 = 0x02;
 pub const REPORT_ID_CONSUMER: u8 = 0x03;
-
-/// "Human Interface Device": HID without claiming keyboard-only or mouse-only.
-pub const APPEARANCE_HID_GENERIC: u16 = 0x03C0;
-pub const APPEARANCE_KEYBOARD: u16 = 0x03C1;
-pub const APPEARANCE_MOUSE: u16 = 0x03C2;
 
 /// Fills all six key slots on rollover overflow.
 pub const KEY_ERROR_ROLLOVER: u8 = 0x01;

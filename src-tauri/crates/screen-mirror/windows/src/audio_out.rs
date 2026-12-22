@@ -693,20 +693,6 @@ impl LowLatencyOutput {
         self.push_s16le(bytes);
     }
 
-    /// One packet of interleaved stereo float samples in -1..1 (clipped).
-    pub fn push_f32(&self, pcm: &[f32]) {
-        let q = |x: f32| (x * 32768.0).round().clamp(-32768.0, 32767.0) as i16 as u16 as u32;
-        let frames = pcm.chunks_exact(2).map(|f| q(f[0]) | (q(f[1]) << 16));
-        if self.sh.level && pcm.len() >= 2 {
-            let ss: f64 = pcm.iter().map(|&x| (x as f64 * 32768.0).powi(2)).sum();
-            let rms = (ss / pcm.len() as f64).sqrt() as u32;
-            self.sh.peak_rms.fetch_max(rms, Ordering::Relaxed);
-        }
-        self.sh
-            .ring
-            .push_frames_at(frames, crate::audio_cushion::now_us());
-    }
-
     pub fn stats(&self) -> LowLatencyStats {
         let s = &*self.sh;
         let rate = s.dev_rate.load(Ordering::Relaxed);

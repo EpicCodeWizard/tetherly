@@ -47,33 +47,3 @@ fn path() -> PathBuf {
 pub fn load() -> Settings {
     std::fs::read_to_string(path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
-
-pub fn save(s: &Settings) -> Result<(), String> {
-    let p = path();
-    if let Some(d) = p.parent() {
-        std::fs::create_dir_all(d).map_err(|e| format!("cannot create {}: {e}", d.display()))?;
-    }
-    let text = serde_json::to_string_pretty(s).map_err(|e| e.to_string())?;
-    let tmp = p.with_extension("json.tmp");
-    std::fs::write(&tmp, text).map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, &p).map_err(|e| format!("cannot write {}: {e}", p.display()))
-}
-
-fn flag(v: &str, id: &str) -> Result<bool, String> {
-    match v {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        _ => Err(format!("{id}: expected true or false, got {v}")),
-    }
-}
-
-pub fn set(s: &mut Settings, id: &str, value: &str) -> Result<(), String> {
-    match id {
-        "heic_to_jpeg" => s.heic_to_jpeg = flag(value, id)?,
-        "live_video" => s.live_video = flag(value, id)?,
-        "edited" => s.edited = flag(value, id)?,
-        "folder" => s.folder = value.trim().to_string(),
-        _ => return Err(format!("unknown setting: {id}")),
-    }
-    Ok(())
-}

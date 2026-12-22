@@ -42,9 +42,6 @@ pub fn cache_root() -> String {
 pub fn log_dir() -> String {
     windows_join(&cache_root(), "logs")
 }
-pub fn sync_root_path(phone_name: &str) -> String {
-    windows_join(&windows_join(&tether_root(), &sanitize_for_path(phone_name)), "RootFS")
-}
 
 pub fn ensure_directory(path: &str) -> bool {
     std::fs::create_dir_all(path).is_ok()

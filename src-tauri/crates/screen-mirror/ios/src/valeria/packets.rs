@@ -42,13 +42,10 @@ pub const SBUF: u32 = fourcc(b"sbuf");
 pub const OPTS: u32 = fourcc(b"opts");
 pub const STIA: u32 = fourcc(b"stia");
 pub const SDAT: u32 = fourcc(b"sdat");
-pub const SATT: u32 = fourcc(b"satt");
 pub const SARY: u32 = fourcc(b"sary");
-pub const SSIZ: u32 = fourcc(b"ssiz");
 pub const NSMP: u32 = fourcc(b"nsmp");
 pub const FDSC: u32 = fourcc(b"fdsc");
 pub const VIDE: u32 = fourcc(b"vide");
-pub const SOUN: u32 = fourcc(b"soun");
 pub const MDIA: u32 = fourcc(b"mdia");
 pub const VDIM: u32 = fourcc(b"vdim");
 pub const CODC: u32 = fourcc(b"codc");
@@ -308,20 +305,6 @@ pub fn dict_get_idx(body: &[u8], idx: u16) -> Option<Atom<'_>> {
         .filter_map(|a| parse_keyv(a.body))
         .find(|kv| kv.is_index && kv.index == idx)
         .map(|kv| kv.value)
-}
-
-/// nmbv: u8 type + value (3 int32, 4 int64, 5 4-byte, 6 float64).
-pub fn nmbv_to_f64(a: &Atom) -> Option<f64> {
-    if a.magic != NMBV || a.body.is_empty() {
-        return None;
-    }
-    let b = a.body;
-    match b[0] {
-        3 | 5 if b.len() >= 5 => Some(rd32(&b[1..]) as i32 as f64),
-        4 if b.len() >= 9 => Some(rd64(&b[1..]) as i64 as f64),
-        6 if b.len() >= 9 => Some(f64::from_le_bytes(b[1..9].try_into().unwrap())),
-        _ => None,
-    }
 }
 
 #[derive(Clone, Copy, Default, Debug)]
