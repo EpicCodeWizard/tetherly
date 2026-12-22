@@ -1,6 +1,6 @@
 [package]
 name = "tetherly"
-version = "0.6.0"
+version = "0.6.1"
 description = "A Microsoft Phone Link alternative for iPhone"
 authors = ["Sarvesh Madullapalli"]
 license = "AGPL-3.0-only"
