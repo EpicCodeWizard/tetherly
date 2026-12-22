@@ -454,6 +454,11 @@ impl Tracker {
             if hold_through_drop(call_was_up, self.lost_after_end, p.phase, since.elapsed()) {
                 return;
             }
+            // the link stays down for the whole call (call audio stays on the phone); the checks
+            // between keep seeing the call
+            if p.call_seen && !self.lost_after_end {
+                return;
+            }
             if !self.lost_after_end {
                 bluetooth::btlog::log(serde_json::json!({ "svc": "call", "up": false, "note": "the link stayed down past the grace: the call leaves the screen" }));
             }
@@ -1072,6 +1077,20 @@ mod tests {
         let mut t = Tracker::default();
         t.check(&ctx, &PromptState { phase: Phase::InCall, ..PromptState::default() });
         assert!(cap.has(r#""phase":"in-call""#));
+    }
+
+    /// The link stays down for the call past the grace, and a check still sees the call: it stays.
+    #[test]
+    fn a_call_seen_by_the_checks_stays_past_the_grace() {
+        let cap = Arc::new(Cap::default());
+        let (ctx, _ctl) = Ctx::new(cap.clone());
+        let mut t = Tracker::default();
+        t.check(&ctx, &PromptState { phase: Phase::InCall, ..PromptState::default() });
+        t.lost = Some(std::time::Instant::now() - CALL_GRACE - Duration::from_secs(1));
+        t.check(&ctx, &PromptState { phase: Phase::Disconnected, call_seen: true, ..PromptState::default() });
+        assert!(!cap.has(r#""phase":"disconnected""#));
+        t.check(&ctx, &PromptState { phase: Phase::Disconnected, ..PromptState::default() });
+        assert!(cap.has(r#""phase":"disconnected""#));
     }
 
     /// Up in a call, drops, comes back: no "disconnected" in between.

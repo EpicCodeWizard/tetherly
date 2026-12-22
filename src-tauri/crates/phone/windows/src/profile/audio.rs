@@ -146,6 +146,11 @@ impl Guard {
         self.in_call_at.is_some()
     }
 
+    /// A check saw a call within the last few checks: the call is still on, though the link is down.
+    pub fn call_seen_recently(&self, now: Instant) -> bool {
+        self.in_call_at.is_some_and(|t| now.saturating_duration_since(t) < IN_CALL_RETRY * 3)
+    }
+
     /// The link stays down this soon after a release, so iOS has settled the call on the phone,
     /// and between checks while a call is in progress.
     pub fn hold_reconnect(&self, now: Instant) -> bool {

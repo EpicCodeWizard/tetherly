@@ -497,7 +497,10 @@ impl BuiltinBackend for BtHfBackend {
     }
 
     fn prompt(&self) -> PromptState {
-        self.shared.lock().unwrap().prompt.clone()
+        let sh = self.shared.lock().unwrap();
+        let mut p = sh.prompt.clone();
+        p.call_seen = sh.audio.call_seen_recently(Instant::now());
+        p
     }
 
     fn interrupter(&self) -> Option<Box<dyn Fn() + Send + Sync>> {

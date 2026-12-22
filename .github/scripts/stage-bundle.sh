@@ -26,7 +26,12 @@ opt() {
 
 # bin/: runs inside tetherly.exe or is loaded by it
 need "$rel/camerafy_mf.dll" "$bin/camerafy_mf.dll"
-opt  "$rel/tetherfs_volume.dll" "$bin/tetherfs_volume.dll" "x64 only: WinFsp SDK, see crates/files/windows/build.rs"
+# the Files drive (P:): without it Files fails to mount, so x64 never ships without it
+if [ "$arch" = x64 ]; then
+  need "$rel/tetherfs_volume.dll" "$bin/tetherfs_volume.dll"
+else
+  opt  "$rel/tetherfs_volume.dll" "$bin/tetherfs_volume.dll" "x64 only: WinFsp SDK, see crates/files/windows/build.rs"
+fi
 opt  "$rel/resources" "$bin/resources" "build.rs copies it"
 opt  "$rel/third_party" "$bin/third_party" "build.rs copies it"
 opt  "$rel/imaging" "$bin/imaging" "x64 only: cbpng build, see image-utils/native/build.bat"

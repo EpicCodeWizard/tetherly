@@ -27,6 +27,8 @@ pub struct PromptState {
     pub ending: bool,
     /// The phone's own numbers (`AT+CNUM`). Never shown as the other party of a call.
     pub own_numbers: Vec<String>,
+    /// The link is down, but a reconnect check saw the call still on (`call` 1) a moment ago.
+    pub call_seen: bool,
 }
 
 impl Default for PromptState {
@@ -42,6 +44,7 @@ impl Default for PromptState {
             can_swap: false,
             ending: false,
             own_numbers: Vec::new(),
+            call_seen: false,
         }
     }
 }

@@ -554,7 +554,6 @@ button.ph-field:not(:disabled):active { background: var(--ph-fill); }
 }
 .ph-call-tones > span { flex: none; }
 .ph-call-spacer { flex: 1; }
-.ph-call-audio-note { margin: 0 24px 16px; font-size: 12px; line-height: 1.4; text-align: center; color: rgba(255, 255, 255, 0.7); position: relative; }
 
 /* 78pt glass buttons on a 118pt column pitch, labels in 15pt regular, as on iOS 26 */
 .ph-call-grid { display: grid; grid-template-columns: repeat(3, 78px); gap: 20px 40px; padding-bottom: 44px; }

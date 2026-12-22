@@ -207,10 +207,18 @@ jobs:
           msi=src-tauri/crates/files/windows/third_party/winfsp/winfsp-2.1.25156.msi
           bash .github/scripts/fetch-verified.sh winfsp "$msi"
           if [ "${{ matrix.arch }}" = x64 ]; then
-            # administrative install: unpacks the SDK without installing the driver
+            # administrative install: unpacks the SDK without installing the driver. msiexec returns
+            # before it finishes unless started with /wait, and the SDK lands in a folder under
+            # TARGETDIR, so look for its header
             admin="$RUNNER_TEMP/winfsp-sdk"
-            msiexec //a "$(cygpath -w "$msi")" //qn "TARGETDIR=$(cygpath -w "$admin")"
-            echo "WINFSP_DIR=$admin" >> "$GITHUB_ENV"
+            cmd //c start //wait msiexec //a "$(cygpath -w "$msi")" //qn "TARGETDIR=$(cygpath -w "$admin")" "//l*v" "$(cygpath -w "$RUNNER_TEMP/winfsp-admin.log")"
+            h=$(find "$admin" -path '*/inc/winfsp/winfsp.h' | head -1)
+            if [ -z "$h" ]; then
+              echo "::error::WinFsp SDK header not found under $admin"; tail -40 "$RUNNER_TEMP/winfsp-admin.log" || true; exit 1
+            fi
+            dir=$(cygpath -w "${h%/inc/winfsp/winfsp.h}")
+            echo "WinFsp SDK: $dir"
+            echo "WINFSP_DIR=$dir" >> "$GITHUB_ENV"
           fi
 
       - name: libusb-win32 (official signed release)

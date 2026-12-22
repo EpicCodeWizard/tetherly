@@ -471,7 +471,6 @@
       "keypad": "Keypad",
       "speaker": "Speaker",
       "speakerTip": "Switch the speaker on the iPhone",
-      "audioNote": "Call audio stays on the iPhone. iOS may list this PC as an audio option, but Tetherly never plays calls. Once a call is answered, Tetherly disconnects until it ends; use the iPhone to control it.",
       "facetime": "FaceTime",
       "mute": "Mute",
       "more": "More",

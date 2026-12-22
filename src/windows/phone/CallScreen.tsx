@@ -433,7 +433,6 @@ export default function CallScreen({ call, onInfo, onAddCall, covered }: Props) 
       )}
 
       <div className="ph-call-spacer" />
-      <p className="ph-call-audio-note">{t("phone.call.audioNote")}</p>
 
       {ringing ? (
         <div className="ph-call-incoming">
