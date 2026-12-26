@@ -90,7 +90,7 @@ The Settings button in the status bar opens the Settings dialog. It has Repair B
 | Camera | Uses the iPhone camera as a Windows webcam. | Cable or Wi-Fi |
 | Microphone | Uses the iPhone microphone as a Windows microphone. | Cable or Wi-Fi |
 
-Coming soon: Messages, Find My, Safari tabs, Voice Memos and Passwords sync, with more to follow.
+Coming soon: Messages, Find My, Focus status, Safari tabs, Voice Memos and Passwords sync, with more to follow.
 
 Tetherly uses the cable whenever it is plugged in. Otherwise it tests every Wi-Fi path to the phone and picks the fastest one.
 
