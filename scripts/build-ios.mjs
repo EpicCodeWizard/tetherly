@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Puts the iPhone app, unsigned, at src-tauri/resources/ios/Tetherly.ipa with its stamp
+// Puts the iPhone app, unsigned, at resources/ios/Tetherly.ipa with its stamp
 // Tetherly.ipa.json. Two sources:
 //
 // - a tetherly-ios checkout (TETHERLY_IOS_DIR, or ../tetherly-ios next to this repo): built with
@@ -28,7 +28,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, "..");
 const iosDir = process.env.TETHERLY_IOS_DIR ? path.resolve(process.env.TETHERLY_IOS_DIR) : path.resolve(appDir, "..", "tetherly-ios");
 const pinFile = path.join(appDir, "ios-pin.json");
-const ipa = path.join(appDir, "src-tauri", "resources", "ios", "Tetherly.ipa");
+const ipa = path.join(appDir, "resources", "ios", "Tetherly.ipa");
 const sidecar = `${ipa}.json`;
 const DISTRO = process.env.TETHERLY_WSL_DISTRO || "archlinux";
 const FORMAT = 1;

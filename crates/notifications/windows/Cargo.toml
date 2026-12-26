@@ -1,0 +1,58 @@
+[package]
+name = "notifications-windows"
+version = "0.1.0"
+edition = "2021"
+description = "notifications (Windows side): iPhone notifications as Windows toasts, and the feature's api::run"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+tetherly-windows = { path = "../../windows" }
+logging = { path = "../../logging" }
+i18n = { path = "../../i18n" }
+bluetooth = { path = "../../bluetooth" }
+notifications-ios = { path = "../ios" }
+media-ios = { path = "../../media/ios" }
+media-windows = { path = "../../media/windows" }
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "sync", "time"] }
+clap = { version = "4", features = ["derive"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = "2"
+# decode PNG/JPEG icons, re-encode the rounded header icon
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# finds the one-time code in a notification, on device (see src/otp.rs)
+otpnano = { path = "../../otpnano" }
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Storage_Streams",
+    "UI_Notifications",
+    "Data_Xml_Dom",
+    "System",
+    # home region for the App Store icon lookup
+    "System_UserProfile",
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_WinRT",
+    "Win32_System_Registry",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Threading",
+    # CreateMutexW takes SECURITY_ATTRIBUTES
+    "Win32_Security",
+    "Win32_Graphics_Gdi",
+    # overlay presenter: layered popup, DPI, hover, notification sound
+    "Win32_Graphics_Dwm",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_Media_Audio",
+]
+
+[features]

@@ -8,7 +8,7 @@
 # Needs curl, tar, git and patch (all in Git for Windows).
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-crates="$root/src-tauri/crates"
+crates="$root/crates"
 patches="$root/scripts/patches"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -86,7 +86,7 @@ if ! skip "$pf" "playfair $pf_commit"; then
 fi
 
 # plume_core (MPL-2.0) from Impactor v2.7.2 with the changes in patches/plume_core.patch, used
-# through the workspace [patch] in src-tauri/Cargo.toml.
+# through the workspace [patch] in the root Cargo.toml.
 pc_commit=b13d99559febd63e3710dfdd0ef8cdd78d10ae13
 pc="$crates/sideload/vendor/plume_core"
 pc_pin="plume_core $pc_commit $(sha256 "$patches/plume_core.patch")"

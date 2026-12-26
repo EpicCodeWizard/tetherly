@@ -1,7 +1,8 @@
 name: 'build'
 
-# The Windows x64 build of Tetherly with the iPhone app pinned in ios-pin.json, published as a
-# GitHub release. Nothing prebuilt comes from the repo: native parts are built here from source
+# The Windows x64 build of Tetherly (crates/tetherly-gpui, tetherly.exe) with the iPhone app pinned
+# in ios-pin.json, packaged with cargo-packager (NSIS and MSI, the names and updater files of the
+# earlier releases) and published as a GitHub release. Nothing prebuilt comes from the repo: native parts are built here from source
 # or fetched from a pinned upstream release (.github/scripts/fetch-verified.sh), and the IPA is
 # the tetherly-ios release asset pinned by tag and SHA-256.
 
@@ -24,8 +25,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  RUST_TOOLCHAIN: '1.97.1'
-  PNPM_VERSION: '10.26.1'
+  # rust-toolchain.toml at the repo root says the same
+  RUST_TOOLCHAIN: '1.100.0'
+  CARGO_PACKAGER_VERSION: '0.11.8'
+  # scripts/build-ios.mjs and scripts/check-ios-sync.mjs: plain Node, no packages
   NODE_VERSION: '24'
   # upstream sources, pinned by commit (checked after clone)
   FFMPEG_TAG: 'n8.1.3'
@@ -35,7 +38,7 @@ env:
   LIBHEIF_COMMIT: '413e2a87e6a70b3eccc3a3adc5801179dd2d9e00'   # v1.23.5
   LIBDE265_COMMIT: '4fb298ec1af0686211dc2def73f4f41c2ce19ce5'
   FPNGE_COMMIT: '097ebccf3d3db443d9a8f238b1deed010a82f961'
-  LIBUSB_DIR: 'src-tauri/crates/screen-mirror/windows/third_party/libusb-win32-1.4.0.2/bin'
+  LIBUSB_DIR: 'crates/screen-mirror/windows/third_party/libusb-win32-1.4.0.2/bin'
 
 jobs:
   version:
@@ -49,22 +52,18 @@ jobs:
       - name: read the version and the pinned iPhone app
         id: v
         run: |
-          pkg=$(node -p "require('./package.json').version")
-          cargo=$(grep -m1 '^version' src-tauri/Cargo.toml | cut -d'"' -f2)
-          conf=$(node -p "require('./src-tauri/tauri.conf.json').version")
-          echo "package.json=$pkg Cargo.toml=$cargo tauri.conf.json=$conf"
-          if [ "$pkg" != "$cargo" ] || [ "$pkg" != "$conf" ]; then
-            echo "::error::the version differs between package.json, Cargo.toml and tauri.conf.json"
+          # the app's version lives in one place: crates/tetherly-gpui/Cargo.toml
+          ver=$(grep -m1 '^version' crates/tetherly-gpui/Cargo.toml | cut -d'"' -f2)
+          echo "crates/tetherly-gpui/Cargo.toml=$ver"
+          test -n "$ver" || { echo "::error::no version in crates/tetherly-gpui/Cargo.toml"; exit 1; }
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$ver" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match version v$ver"
             exit 1
           fi
-          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v$pkg" ]; then
-            echo "::error::tag ${GITHUB_REF_NAME} does not match version v$pkg"
-            exit 1
-          fi
-          echo "version=$pkg" >> "$GITHUB_OUTPUT"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
           echo "ios_tag=$(jq -r .tag ios-pin.json)" >> "$GITHUB_OUTPUT"
 
-  build-tauri:
+  build:
     name: Windows ${{ matrix.arch }}
     needs: version
     runs-on: windows-2025
@@ -87,6 +86,8 @@ jobs:
       VERSION: ${{ needs.version.outputs.version }}
       TARGET: ${{ matrix.target }}
       TETHERLY_IOS_DIR: ${{ github.workspace }}/tetherly-ios
+      # iPhone app install screen (Apple ID sign-in); off unless the repo variable is 1
+      TETHERLY_APP_INSTALL: ${{ vars.TETHERLY_APP_INSTALL || '0' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -109,16 +110,9 @@ jobs:
           bash scripts/fetch-deps.sh
           bash tetherly-ios/scripts/fetch-opus.sh
 
-      - uses: pnpm/action-setup@v4
-        with:
-          version: ${{ env.PNPM_VERSION }}
-
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
-
-      - name: install frontend dependencies
-        run: pnpm install --frozen-lockfile
 
       # fails while ios-pin.json has no real SHA-256
       - name: download the pinned iPhone app (SHA-256 checked)
@@ -192,7 +186,7 @@ jobs:
 
       - name: DirectShow filters (x64 and x86)
         shell: bash
-        working-directory: src-tauri/crates
+        working-directory: crates
         run: |
           set -e
           for d in camera/windows/native/ds_filter microphone/windows/native/ds_filter; do
@@ -204,7 +198,7 @@ jobs:
       - name: WinFsp MSI and SDK
         shell: bash
         run: |
-          msi=src-tauri/crates/files/windows/third_party/winfsp/winfsp-2.1.25156.msi
+          msi=crates/files/windows/third_party/winfsp/winfsp-2.1.25156.msi
           bash .github/scripts/fetch-verified.sh winfsp "$msi"
           if [ "${{ matrix.arch }}" = x64 ]; then
             # administrative install: unpacks the SDK without installing the driver. msiexec returns
@@ -247,7 +241,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          root=src-tauri/crates/image-utils/native
+          root=crates/image-utils/native
           bash .github/scripts/fetch-verified.sh vips-x64 "$RUNNER_TEMP/dl/vips-x64.zip"
           rm -rf "$root/vips" "$RUNNER_TEMP/vips-x" && mkdir -p "$root/vips"
           7z x -y -bso0 "$RUNNER_TEMP/dl/vips-x64.zip" -o"$RUNNER_TEMP/vips-x"
@@ -269,65 +263,74 @@ jobs:
           cp "$root/vips/bin/"*.dll "$root/imaging/"
           # libvips loads its modules from <dll folder>/vips-modules-8.18
           cp -r "$root/vips/bin/vips-modules-8.18" "$root/imaging/"
+          # unused by cbpng: JPEG XL, PDF (skipped anyway), slide scans, DICOM, and the C++ binding.
+          # magick stays: BMP, TGA, ICO and PSD decode only through it
+          rm -f "$root/imaging/vips-modules-8.18/"vips-{jxl,openslide,poppler}.dll
+          rm -f "$root/imaging/"{libbrotlicommon,libbrotlidec,libbrotlienc,libdicom-1,libjxl,libjxl_cms,libjxl_threads,libopenslide-1,libpoppler-164,libpoppler-glib-8,libsqlite3-0,libvips-cpp-42}.dll
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
           key: ${{ matrix.target }}
 
       # pwsh, not bash: Git Bash's /usr/bin/link.exe would shadow the MSVC linker
+      # (tetherly-gpui's build.rs fails a dist build whose IPA is not the pinned or a fresh one)
       - name: workspace build (dist profile)
         shell: pwsh
-        working-directory: src-tauri
         run: |
           $env:GPU_CPU_FFMPEG_DIR = "$env:RUNNER_TEMP\deps\ffmpeg-${{ matrix.arch }}"
           $env:GPU_CPU_JPEG_DIR = "$env:RUNNER_TEMP\deps\jpeg-${{ matrix.arch }}"
-          # tauri::generate_context! embeds ../dist, so the frontend comes first
-          pnpm build
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --workspace --profile dist --locked --target $env:TARGET
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: stage the bundle inputs
         shell: bash
-        run: bash .github/scripts/stage-bundle.sh "${{ matrix.arch }}" "src-tauri/target/$TARGET/dist" .
+        run: bash .github/scripts/stage-bundle.sh "${{ matrix.arch }}" "target/$TARGET/dist" .
 
-      # installers plus updater artifacts when the signing key is set
-      - name: tauri build (NSIS and MSI)
+      - name: cargo-packager
         shell: pwsh
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          $env:GPU_CPU_FFMPEG_DIR = "$env:RUNNER_TEMP\deps\ffmpeg-${{ matrix.arch }}"
-          $env:GPU_CPU_JPEG_DIR = "$env:RUNNER_TEMP\deps\jpeg-${{ matrix.arch }}"
-          $extra = @()
-          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
-            Write-Output "::warning::TAURI_SIGNING_PRIVATE_KEY is not set: no updater artifacts in this build"
-            Set-Content -Path "$env:RUNNER_TEMP\no-updater.json" -Value '{"bundle":{"createUpdaterArtifacts":false}}'
-            $extra = @("--config", "$env:RUNNER_TEMP\no-updater.json")
-          }
-          pnpm tauri build --target $env:TARGET --config src-tauri/tauri.bundle.conf.json @extra -- --profile dist
+          cargo install cargo-packager --version $env:CARGO_PACKAGER_VERSION --locked
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: collect the release files
+      # NSIS and MSI from crates/tetherly-gpui's [package.metadata.packager]; packager fetches its
+      # own NSIS and WiX. No signing key in this step's environment: signing is the next step.
+      - name: package (NSIS and MSI)
+        shell: pwsh
+        working-directory: crates/tetherly-gpui
+        run: |
+          cargo packager --profile dist --target $env:TARGET --formats nsis,wix
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # the earlier releases' names (Tetherly_<version>_x64-setup.exe, ..._x64_en-US.msi; packager
+      # names them after the binary), then the updater signatures when the key is set: minisign,
+      # base64, `<installer>.sig`, the format every earlier release used, same key and secret names
+      - name: collect and sign the release files
         shell: bash
+        env:
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          CARGO_PACKAGER_SIGN_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -e
           out="$RUNNER_TEMP/release-${{ matrix.arch }}"
           mkdir -p "$out"
-          bundle="src-tauri/target/$TARGET/dist/bundle"
-          found=0
-          while IFS= read -r f; do
-            cp "$f" "$out/"; found=$((found+1))
-          done < <(find "$bundle" -type f \( -name "*-setup.exe" -o -name "*.msi" -o -name "*.sig" \))
-          test "$found" -gt 0 || { echo "::error::no NSIS or MSI bundle was built"; exit 1; }
+          dist="target/$TARGET/dist"
+          a=${{ matrix.arch }}
+          cp "$dist/tetherly_${VERSION}_${a}-setup.exe" "$out/Tetherly_${VERSION}_${a}-setup.exe"
+          cp "$dist/tetherly_${VERSION}_${a}_en-US.msi" "$out/Tetherly_${VERSION}_${a}_en-US.msi"
+          if [ -n "$CARGO_PACKAGER_SIGN_PRIVATE_KEY" ]; then
+            for f in "$out"/Tetherly_*-setup.exe "$out"/Tetherly_*.msi; do
+              cargo packager signer sign "$f"
+              test -f "$f.sig" || { echo "::error::no signature for $f"; exit 1; }
+            done
+          else
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set: no updater signatures in this build"
+          fi
           # portable: tetherly.exe with everything that ships next to it
           port="$RUNNER_TEMP/portable"
           rm -rf "$port" && mkdir -p "$port/Tetherly"
-          cp "src-tauri/target/$TARGET/dist/tetherly.exe" "$port/Tetherly/"
-          cp -r src-tauri/bundle-staging/bin/. "$port/Tetherly/"
-          (cd "$port" && 7z a -tzip -bso0 "$out/Tetherly_${VERSION}_${{ matrix.arch }}_portable.zip" Tetherly)
+          cp "$dist/tetherly.exe" "$port/Tetherly/"
+          cp -r crates/tetherly-gpui/bundle-staging/bin/. "$port/Tetherly/"
+          (cd "$port" && 7z a -tzip -bso0 "$out/Tetherly_${VERSION}_${a}_portable.zip" Tetherly)
           ls -l "$out"
 
       - uses: actions/upload-artifact@v4
@@ -337,7 +340,7 @@ jobs:
           path: ${{ runner.temp }}/release-${{ matrix.arch }}/*
 
   finalize-release:
-    needs: [version, build-tauri]
+    needs: [version, build]
     if: github.event_name == 'push' || inputs.publish
     runs-on: ubuntu-latest
     permissions:
@@ -375,7 +378,8 @@ jobs:
             exit 0
           fi
           url="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
-          # the updater looks up windows-x86_64-<installer> first, then windows-x86_64
+          # the updater looks up windows-x86_64-<installer> first, then windows-x86_64 (the layout of
+          # every earlier release's latest.json)
           jq -n --arg v "$VERSION" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --arg exe_sig "$(cat "$exe.sig")" --arg exe_url "$url/$(basename "$exe")" \
             '{version: $v, pub_date: $date, platforms: {

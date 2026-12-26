@@ -1,0 +1,194 @@
+[workspace]
+resolver = "2"
+members = [
+    # the UI-agnostic app: features, host, setup, pairing, windows' logic
+    "crates/tetherly-core",
+    # the app: the GPUI shell over tetherly-core, binary tetherly.exe
+    "crates/tetherly-gpui",
+    "crates/windows",
+    "crates/ios",
+    "crates/usb",
+    "crates/linkprobe",
+    "crates/linkxfer",
+    "crates/datalink",
+    "crates/sideload",
+    "crates/ipa-stamp",
+    "crates/bluetooth",
+    "crates/logging",
+    "crates/i18n",
+    "crates/tests",
+    "crates/image-utils",
+    "crates/h264-config",
+    "crates/gpu",
+    "crates/gpu/core",
+    "crates/gpu/cpu",
+    "crates/gpu/nvidia",
+    "crates/gpu/general",
+    "crates/gpu/amd",
+    "crates/gpu/intel",
+    "crates/notifications/ios",
+    "crates/notifications/windows",
+    "crates/media/ios",
+    "crates/media/windows",
+    "crates/clipboard/ios",
+    "crates/clipboard/windows",
+    "crates/files/ios",
+    "crates/files/windows",
+    "crates/camera/ios",
+    "crates/camera/windows",
+    "crates/camera/windows/ipc",
+    "crates/camera/windows/mf_source",
+    "crates/screen-mirror/ios",
+    "crates/screen-mirror/windows",
+    "crates/mirror-window",
+    "crates/airplay/windows",
+    "crates/microphone/ios",
+    "crates/microphone/windows",
+    "crates/remote-control/windows",
+    "crates/phone/ios",
+    "crates/phone/windows",
+    "crates/contacts/ios",
+    "crates/contacts/windows",
+    "crates/photos/ios",
+    "crates/photos/windows",
+    "crates/hosted-network/windows",
+    "crates/otpnano",
+    "crates/mock-phone",
+    # benches of the backend against the mock phone; not shipped, not a default member
+    "crates/latency-bench",
+]
+# a bare `cargo build` or `cargo test` at the root: everything but the latency benches
+default-members = [
+    "crates/tetherly-core",
+    "crates/tetherly-gpui",
+    "crates/windows",
+    "crates/ios",
+    "crates/usb",
+    "crates/linkprobe",
+    "crates/linkxfer",
+    "crates/datalink",
+    "crates/sideload",
+    "crates/ipa-stamp",
+    "crates/bluetooth",
+    "crates/logging",
+    "crates/i18n",
+    "crates/tests",
+    "crates/image-utils",
+    "crates/h264-config",
+    "crates/gpu",
+    "crates/gpu/core",
+    "crates/gpu/cpu",
+    "crates/gpu/nvidia",
+    "crates/gpu/general",
+    "crates/gpu/amd",
+    "crates/gpu/intel",
+    "crates/notifications/ios",
+    "crates/notifications/windows",
+    "crates/media/ios",
+    "crates/media/windows",
+    "crates/clipboard/ios",
+    "crates/clipboard/windows",
+    "crates/files/ios",
+    "crates/files/windows",
+    "crates/camera/ios",
+    "crates/camera/windows",
+    "crates/camera/windows/ipc",
+    "crates/camera/windows/mf_source",
+    "crates/screen-mirror/ios",
+    "crates/screen-mirror/windows",
+    "crates/mirror-window",
+    "crates/airplay/windows",
+    "crates/microphone/ios",
+    "crates/microphone/windows",
+    "crates/remote-control/windows",
+    "crates/phone/ios",
+    "crates/phone/windows",
+    "crates/contacts/ios",
+    "crates/contacts/windows",
+    "crates/photos/ios",
+    "crates/photos/windows",
+    "crates/hosted-network/windows",
+    "crates/otpnano",
+    "crates/mock-phone",
+]
+# crates/sideload/vendor/plume_core is Impactor's plume_core with small Tetherly changes, and
+# crates/sideload/vendor/srp is srp 0.7.0-rc.3 with a constant-time compare that builds when
+# another crate turns on hybrid-array's subtle feature. scripts/fetch-deps.sh fetches both and
+# applies scripts/patches; they are used through the [patch] below and are not members.
+exclude = ["crates/_old", "crates/sideload/vendor/plume_core", "crates/sideload/vendor/srp", "crates/tetherly-gpui/vendor/gpui-fast-d3d11", "crates/tetherly-gpui/vendor/gpui-fast-windows"]
+
+[workspace.dependencies]
+# Used with `workspace = true` by camera-windows and camerafy_mf.
+windows-core = "0.62"
+
+# panic = "unwind": the host catches a feature's panic and shows it as a Crashed row.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+# no debuginfo in shipped builds (dist inherits it); test builds (fast) keep line tables
+debug = false
+panic = "unwind"
+
+# No opt-level "z" overrides: every crate builds at 3, latency first.
+
+# otpnano runs its models on every notification; unoptimized it is many times slower
+[profile.dev.package.otpnano]
+opt-level = 3
+
+# test builds: optimized but quick to rebuild (incremental, cached on D:); release and dist keep fat LTO
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+debug = 1
+
+# the shipped build (`cargo build -p tetherly-gpui --profile dist`, then `cargo packager --profile dist`).
+# target-cpu x86-64-v2 comes from .cargo/config.toml, the static vcruntime from tetherly-gpui's build.rs.
+# rust-lld, thin lto, pgo and mimalloc measured no gain (phase2\PROFILES.md), so link.exe and fat lto stay
+[profile.dist]
+inherits = "release"
+codegen-units = 1
+lto = "fat"
+strip = true
+opt-level = 3
+debug = false
+# the host catches a feature's panic (catch_unwind), so never abort
+panic = "unwind"
+incremental = false
+debug-assertions = false
+overflow-checks = false
+
+# GPUI layout and pixel work: dependencies at opt 3 once (cached on D:), own crates at opt 1
+[profile.gpui-dev]
+inherits = "dev"
+opt-level = 1
+debug = "line-tables-only"
+incremental = true
+codegen-units = 256
+
+[profile.gpui-dev.package."*"]
+opt-level = 3
+debug = false
+
+[profile.gpui-dev.build-override]
+opt-level = 3
+codegen-units = 16
+
+# Impactor v2.7.2 (https://github.com/claration/Impactor, MIT; plume_core, omnisette and
+# apple-codesign are MPL-2.0). Its workspace patches apple-codesign with the copy in 3rdparty/;
+# a [patch] in a dependency's workspace is ignored, so it is repeated here. plume_core is the
+# fetched copy with the anisette source and header overrides (scripts/patches/plume_core.patch).
+[patch.crates-io]
+apple-codesign = { git = "https://github.com/claration/Impactor", rev = "b13d99559febd63e3710dfdd0ef8cdd78d10ae13" }
+srp = { path = "crates/sideload/vendor/srp" }
+# gpui-fast 0.1.24's D3D11 renderer with the waitable swap chain and Present(1) pacing
+# (crates/tetherly-gpui/vendor/gpui-fast-d3d11/src/frame_pacing.rs); only the GPUI app uses it
+gpui-fast-d3d11 = { path = "crates/tetherly-gpui/vendor/gpui-fast-d3d11" }
+# gpui-fast 0.1.24's windows platform; the message loop takes a pending paint ahead of queued
+# input so a fast mouse or wheel cannot starve frames (vendor/gpui-fast-windows/src/platform.rs)
+gpui-fast-windows = { path = "crates/tetherly-gpui/vendor/gpui-fast-windows" }
+
+[patch."https://github.com/claration/Impactor"]
+plume_core = { path = "crates/sideload/vendor/plume_core" }

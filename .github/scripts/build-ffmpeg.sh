@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the minimal static libavcodec/libavutil (H.264 + HEVC decoders) from an upstream FFmpeg
-# checkout with MSVC. Same configure flags as src-tauri/crates/gpu/cpu/scripts/build_ffmpeg.sh;
+# checkout with MSVC. Same configure flags as crates/gpu/cpu/scripts/build_ffmpeg.sh;
 # only the target arch differs. Runs in an MSYS2 shell (make, pkgconf) with the MSVC environment
 # already on PATH (ilammy/msvc-dev-cmd) and nasm on PATH.
 # usage: build-ffmpeg.sh <x64|x86> <ffmpeg-source-dir> <install-prefix>

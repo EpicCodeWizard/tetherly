@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Copies what ships next to tetherly.exe (bin/) and what the setup steps install from (setup/)
-# into src-tauri/bundle-staging. scripts/stage-bundle.ps1 is the local equivalent.
+# into crates/tetherly-gpui/bundle-staging, where cargo-packager's resources (the crate's
+# [package.metadata.packager]) pick them up. scripts/stage-bundle.ps1 is the local equivalent.
 #
 # usage: stage-bundle.sh <x64|x86> <cargo-profile-dir> <repo-dir>
-#   cargo-profile-dir  e.g. src-tauri/target/x86_64-pc-windows-msvc/dist
+#   cargo-profile-dir  e.g. target/x86_64-pc-windows-msvc/dist
 # Items marked "x64 only" are not built for i686; they are skipped there with a warning.
 set -euo pipefail
 arch=$1; rel=$2; repo=$3
-crates="$repo/src-tauri/crates"
-stage="$repo/src-tauri/bundle-staging"
+crates="$repo/crates"
+stage="$repo/crates/tetherly-gpui/bundle-staging"
 bin="$stage/bin"; setup="$stage/setup"
 rm -rf "$stage"
 mkdir -p "$bin" "$setup"
@@ -33,11 +34,14 @@ else
   opt  "$rel/tetherfs_volume.dll" "$bin/tetherfs_volume.dll" "x64 only: WinFsp SDK, see crates/files/windows/build.rs"
 fi
 opt  "$rel/resources" "$bin/resources" "build.rs copies it"
-opt  "$rel/third_party" "$bin/third_party" "build.rs copies it"
+# WinFsp MSI once, beside the exe: the mount and the Files setup both look there first
+need "$crates/files/windows/third_party/winfsp" "$bin/third_party/winfsp"
 opt  "$rel/imaging" "$bin/imaging" "x64 only: cbpng build, see image-utils/native/build.bat"
 
 # the iPhone app the install step signs and installs: <exe folder>\ios\Tetherly.ipa
-need "$repo/src-tauri/resources/ios/Tetherly.ipa" "$bin/ios/Tetherly.ipa"
+need "$repo/resources/ios/Tetherly.ipa" "$bin/ios/Tetherly.ipa"
+# its stamp, when it is a local build (the pinned release asset has none)
+opt  "$repo/resources/ios/Tetherly.ipa.json" "$bin/ios/Tetherly.ipa.json" "the pinned release IPA has no stamp"
 
 # libusb-win32 libusb0.dll: upstream binary, pinned by the workflow (LIBUSB_DIR)
 libusb_dir=${LIBUSB_DIR:?LIBUSB_DIR must point at the upstream libusb-win32 bin/ folder}
@@ -57,7 +61,6 @@ opt  "$crates/notifications/windows/icons" "$bin/icons" "runtime cache"
 
 # setup/: what the setup steps install from
 need "$crates/screen-mirror/windows/third_party" "$setup/screen-mirror/windows/third_party"
-need "$crates/files/windows/third_party/winfsp" "$setup/files-windows/third_party/winfsp"
 for a in x64 x86; do
   need "$ds_mic/$a/Release/continuitymicrophone_ds.dll" "$setup/microphone/native/ds_filter/build/$a/Release/continuitymicrophone_ds.dll"
   need "$ds_cam/$a/Release/camerafy_ds.dll" "$setup/camera/native/ds_filter/build/$a/Release/camerafy_ds.dll"

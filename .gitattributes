@@ -2,3 +2,5 @@
 *.sh text eol=lf
 *.patch text eol=lf
 scripts/opus-files.txt text eol=lf
+# otpnano's embedded models: bytes, never line-ending converted
+crates/otpnano/src/*.bin binary

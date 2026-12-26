@@ -1,0 +1,5 @@
+# The whole workspace builds with this compiler. gpui-fast 0.1.24 (the GPUI app) needs 1.100 for
+# std's drop_guard; the release workflow's RUST_TOOLCHAIN matches it.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"

@@ -1,16 +1,19 @@
 diff -ru -x LICENSE a/plume_core/Cargo.toml b/plume_core/Cargo.toml
 --- a/plume_core/Cargo.toml
 +++ b/plume_core/Cargo.toml
-@@ -1,28 +1,37 @@
+@@ -1,28 +1,40 @@
 +# Vendored copy of Impactor v2.7.2 (rev b13d99559febd63e3710dfdd0ef8cdd78d10ae13)
 +# crates/plume_core, MPL-2.0 (see LICENSE for the workspace's MIT text).
 +# Build-time only: nothing here ships as source. The workspace dependencies of the original
 +# manifest are written out. Tetherly changes (search "TETHERLY"):
-+#   auth/anisette_data.rs   swappable anisette source, client-info and X-Xcode-Version overrides,
-+#                           get_header keeps the value's case (Impactor #317)
-+#   auth/account/*          voice 2FA, errors instead of panics for missing 2FA fields,
-+#                           GSA posts retried on 502/503/504 (post_gsa)
-+#   lib.rs                  Error::AnisetteSource
++#   auth/anisette_data.rs   swappable anisette source (with resync), client-info and X-Xcode-Version
++#                           overrides, the source's User-Agent, get_header keeps the value's case
++#                           (Impactor #317)
++#   auth/account/*          one identity (client info + User-Agent) on login, 2FA and token calls,
++#                           hsc 434 resync, voice 2FA, wrong codes asked again (-21669), SMS limits
++#                           (-22979/-22981) and 403 fallback, errors instead of panics, GSA posts
++#                           retried on 503 only (post_gsa)
++#   lib.rs                  Error::AnisetteSource, a new connection per request
  [package]
  name = "plume_core"
 -description = "Core library for Impactor tools."
@@ -59,7 +62,7 @@ diff -ru -x LICENSE a/plume_core/Cargo.toml b/plume_core/Cargo.toml
  # Cryptography
  aes = "0.9"
  aes-gcm = "0.11.0-rc.3"
-@@ -35,25 +44,15 @@
+@@ -35,25 +47,15 @@
  pem = "3.0"
  pem-rfc7468 = "0.7"
  rcgen = "0.12"
@@ -106,38 +109,134 @@ diff -ru -x LICENSE a/plume_core/src/auth/account/login.rs b/plume_core/src/auth
      LoginState, RequestHeader, TrustedPhoneNumber, TwoFactorAction, TwoFactorMethod,
      TwoFactorRequest,
  };
-@@ -100,6 +100,9 @@
+@@ -70,6 +70,11 @@
+         // Cached so the caller can be offered an SMS fallback even when a trusted
+         // device handled the push. Fetched lazily the first time 2FA is needed.
+         let mut trusted_phone_numbers: Vec<TrustedPhoneNumber> = Vec::new();
++        // TETHERLY: a refused code (-21669) asks again, up to MAX_CODES codes in all; the
++        // full login after a good code runs once (xtool allows one).
++        let mut codes_tried = 0u32;
++        let mut retry = false;
++        let mut relogins = 0u32;
+ 
+         loop {
+             match response {
+@@ -90,16 +95,29 @@
+                     let request = TwoFactorRequest {
+                         method: TwoFactorMethod::Device,
+                         trusted_phone_numbers: trusted_phone_numbers.clone(),
++                        retry,
+                     };
+                     match tfa_closure(request).map_err(|e| {
+                         Error::AuthSrpWithMessage(0, format!("Failed to get 2FA code: {}", e))
+                     })? {
+                         TwoFactorAction::SubmitCode(code) => {
+-                            response = _self.verify_2fa(code).await?
++                            codes_tried += 1;
++                            response = match _self.verify_2fa(code).await {
++                                Err(e) if is_wrong_code(&e) && codes_tried < MAX_CODES => {
++                                    retry = true;
++                                    LoginState::Needs2FAVerification
++                                }
++                                r => r?,
++                            }
+                         }
                          TwoFactorAction::SendSms(id) => {
++                            retry = false;
                              response = _self.send_sms_2fa_to_devices(id).await?
                          }
 +                        TwoFactorAction::SendVoice(id) => {
++                            retry = false;
 +                            response = _self.send_voice_2fa_to_phone(id).await?
 +                        }
                      }
                  }
                  LoginState::NeedsSMS2FA => {
-@@ -113,7 +116,7 @@
+@@ -113,21 +131,42 @@
                  }
                  LoginState::NeedsSMS2FAVerification(body) => {
                      let request = TwoFactorRequest {
 -                        method: TwoFactorMethod::Sms,
 +                        method: if body.mode == "voice" { TwoFactorMethod::Voice } else { TwoFactorMethod::Sms },
                          trusted_phone_numbers: trusted_phone_numbers.clone(),
++                        retry,
                      };
                      match tfa_closure(request).map_err(|e| {
-@@ -122,6 +125,9 @@
+                         Error::AuthSrpWithMessage(0, format!("Failed to get SMS 2FA code: {}", e))
+                     })? {
                          TwoFactorAction::SubmitCode(code) => {
-                             response = _self.verify_sms_2fa(code, body).await?
-                         }
-+                        TwoFactorAction::SendVoice(id) => {
-+                            response = _self.send_voice_2fa_to_phone(id).await?
+-                            response = _self.verify_sms_2fa(code, body).await?
++                            codes_tried += 1;
++                            response = match _self.verify_sms_2fa(code, body.clone()).await {
++                                Err(e) if is_wrong_code(&e) && codes_tried < MAX_CODES => {
++                                    retry = true;
++                                    LoginState::NeedsSMS2FAVerification(body)
++                                }
++                                r => r?,
++                            }
 +                        }
++                        TwoFactorAction::SendVoice(id) => {
++                            retry = false;
++                            response = _self.send_voice_2fa_to_phone(id).await?
+                         }
                          TwoFactorAction::SendSms(id) => {
++                            retry = false;
                              response = _self.send_sms_2fa_to_devices(id).await?
                          }
-@@ -188,15 +194,7 @@
-         let mut buffer = Vec::new();
-         plist::to_writer_xml(&mut buffer, &init_packet)?;
+                     }
+                 }
+                 LoginState::NeedsLogin => {
++                    relogins += 1;
++                    if relogins > 1 {
++                        return Err(Error::AuthSrpWithMessage(
++                            0,
++                            "Apple asked for the password login again after the code was accepted".into(),
++                        ));
++                    }
++                    retry = false;
+                     response = _self.login_email_pass(&username, &password).await?
+                 }
+                 LoginState::LoggedIn => return Ok(_self),
+@@ -152,57 +191,47 @@
+         let a: Vec<u8> = (0..32).map(|_| rand::random::<u8>()).collect();
+         let a_pub = srp_client.compute_public_ephemeral(&a);
+ 
+-        let anisette = self.get_anisette().await;
+-
+-        let mut gsa_headers = HeaderMap::new();
+-        gsa_headers.insert(
+-            "Content-Type",
+-            HeaderValue::from_str("text/x-xml-plist").unwrap(),
+-        );
+-        gsa_headers.insert("Accept", HeaderValue::from_str("*/*").unwrap());
+-        gsa_headers.insert(
+-            "User-Agent",
+-            HeaderValue::from_str("akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0").unwrap(),
+-        );
+-        gsa_headers.insert(
+-            "X-MMe-Client-Info",
+-            HeaderValue::from_str(&anisette.get_header("x-mme-client-info")?).unwrap(),
+-        );
++        let mut anisette = self.get_anisette().await;
+ 
+         let header = RequestHeader {
+             version: "1.0.1".to_string(),
+         };
+-        let init_body = InitRequestBody {
+-            a_pub: plist::Value::Data(a_pub),
+-            cpd: anisette.to_plist(true, false, false),
+-            operation: "init".to_string(),
+-            ps: vec!["s2k".to_string(), "s2k_fo".to_string()],
+-            username: username_for_spd.clone(),
+-        };
+-
+-        let init_packet = InitRequest {
+-            header: header.clone(),
+-            request: init_body,
+-        };
+-
+-        let mut buffer = Vec::new();
+-        plist::to_writer_xml(&mut buffer, &init_packet)?;
  
 -        let res = self
 -            .client
@@ -146,14 +245,55 @@ diff -ru -x LICENSE a/plume_core/src/auth/account/login.rs b/plume_core/src/auth
 -            .body(buffer)
 -            .send()
 -            .await;
--
++        // TETHERLY: every header comes from the one identity of the anisette source (client info,
++        // User-Agent, device id), and `hsc` 434 resyncs the anisette data once, then repeats init.
++        let mut resynced = false;
++        let (res, gsa_headers) = loop {
++            let gsa_headers = gsa_headers_of(&anisette)?;
++            let init_packet = InitRequest {
++                header: header.clone(),
++                request: InitRequestBody {
++                    a_pub: plist::Value::Data(a_pub.clone()),
++                    cpd: anisette.to_plist(true, false, false),
++                    operation: "init".to_string(),
++                    ps: vec!["s2k".to_string(), "s2k_fo".to_string()],
++                    username: username_for_spd.clone(),
++                },
++            };
++            let mut buffer = Vec::new();
++            plist::to_writer_xml(&mut buffer, &init_packet)?;
+ 
 -        let res = parse_response(res).await?;
-+        let res = post_gsa(&self.client, gsa_headers.clone(), buffer).await?;
-         check_error(&res)?;
+-        check_error(&res)?;
++            let res = post_gsa(&self.client, gsa_headers.clone(), buffer).await?;
++            if !resynced && super::status_hsc(&res) == Some(434) {
++                if let Some(sim) = super::resync_data(&res) {
++                    resynced = true;
++                    anisette = anisette.resync(sim).await?;
++                    *self.anisette.lock().await = anisette.clone();
++                    continue;
++                }
++            }
++            check_error(&res)?;
++            break (res, gsa_headers);
++        };
  
-         let salt = res.get("s").unwrap().as_data().unwrap();
-@@ -236,15 +234,7 @@
+-        let salt = res.get("s").unwrap().as_data().unwrap();
+-        let b_pub = res.get("B").unwrap().as_data().unwrap();
+-        let iters = res.get("i").unwrap().as_signed_integer().unwrap();
+-        let c = res.get("c").unwrap().as_string().unwrap();
++        let salt = res.get("s").and_then(|v| v.as_data()).ok_or(Error::Parse)?;
++        let b_pub = res.get("B").and_then(|v| v.as_data()).ok_or(Error::Parse)?;
++        let iters = res.get("i").and_then(|v| v.as_signed_integer()).ok_or(Error::Parse)?;
++        let c = res.get("c").and_then(|v| v.as_string()).ok_or(Error::Parse)?;
  
+         let hashed_password = Sha256::digest(password.as_bytes());
+ 
+@@ -234,17 +263,10 @@
+         let mut buffer = Vec::new();
+         plist::to_writer_xml(&mut buffer, &challenge_packet)?;
+ 
++        let mut gsa_headers = gsa_headers;
          gsa_headers.insert("Connection", HeaderValue::from_static("close"));
  
 -        let res = self
@@ -169,22 +309,83 @@ diff -ru -x LICENSE a/plume_core/src/auth/account/login.rs b/plume_core/src/auth
          check_error(&res)?;
  
          let m2 = res.get("M2").unwrap().as_data().unwrap();
+@@ -268,6 +290,8 @@
+             return match auth_type.as_str() {
+                 "trustedDeviceSecondaryAuth" => Ok(LoginState::NeedsDevice2FA),
+                 "secondaryAuth" => Ok(LoginState::NeedsSMS2FA),
++                // TETHERLY: no 2FA set up on the account; signed in (xtool #455, isideload)
++                "repair" => Ok(LoginState::LoggedIn),
+                 other => Ok(LoginState::NeedsExtraStep(other.to_string())),
+             };
+         }
+@@ -299,3 +323,28 @@
+         locked.clone()
+     }
+ }
++
++/// TETHERLY: codes asked for in one sign-in before it gives up.
++pub const MAX_CODES: u32 = 3;
++
++/// TETHERLY: Apple refused the code itself (-21669, or the SMS check's error status), so the
++/// user may type it again; anything else ends the sign-in.
++pub fn is_wrong_code(e: &Error) -> bool {
++    matches!(e, Error::Bad2faCode | Error::AuthSrpWithMessage(-21669, _))
++}
++
++/// TETHERLY: the GrandSlam headers of one identity: its client info and its User-Agent.
++pub(crate) fn gsa_headers_of(anisette: &AnisetteData) -> Result<HeaderMap, Error> {
++    let mut h = HeaderMap::new();
++    h.insert("Content-Type", HeaderValue::from_static("text/x-xml-plist"));
++    h.insert("Accept", HeaderValue::from_static("*/*"));
++    h.insert(
++        "User-Agent",
++        HeaderValue::from_str(&anisette.user_agent()).map_err(|_| Error::Parse)?,
++    );
++    h.insert(
++        "X-MMe-Client-Info",
++        HeaderValue::from_str(&anisette.get_header("x-mme-client-info")?).map_err(|_| Error::Parse)?,
++    );
++    Ok(h)
++}
 diff -ru -x LICENSE a/plume_core/src/auth/account/mod.rs b/plume_core/src/auth/account/mod.rs
 --- a/plume_core/src/auth/account/mod.rs
 +++ b/plume_core/src/auth/account/mod.rs
-@@ -34,6 +34,33 @@
+@@ -1,6 +1,6 @@
+-mod login;
++pub mod login;
+ mod token;
+-mod two_factor_auth;
++pub mod two_factor_auth;
+ 
+ use aes::cipher::BlockModeDecrypt;
+ use cbc::cipher::{KeyIvInit, block_padding::Pkcs7};
+@@ -27,29 +27,79 @@
+     
+     let text = res.text().await?;
+     let res: plist::Dictionary = plist::from_bytes(text.as_bytes())?;
+-    let res: plist::Value = res.get("Response").unwrap().to_owned();
++    let res: plist::Value = res.get("Response").ok_or(Error::Parse)?.to_owned();
+     match res {
+         plist::Value::Dictionary(dict) => Ok(dict),
+         _ => Err(crate::Error::Parse),
      }
  }
  
-+// TETHERLY: GrandSlam's edge answers a share of requests with a bare 502/503/504 before the body
-+// is read (xtool #523, #540), so those are retried with a short backoff. Anything else returns
-+// at once.
++// TETHERLY: GrandSlam's edge answers a share of requests with a bare 503 before the body is read
++// (xtool #540: at most six attempts, waits 0.4, 0.8, 1.6, 3.2 and 4 s, 503 only). A 503 can also
++// mean the client info is refused, which no retry fixes, so the count stays small.
++pub const GSA_ATTEMPTS: u32 = 6;
++
++/// The wait before retry number `attempt` (0 based) of a 503.
++pub fn gsa_backoff(attempt: u32) -> std::time::Duration {
++    std::time::Duration::from_millis((400u64 << attempt.min(8)).min(4000))
++}
++
 +pub async fn post_gsa(
 +    client: &reqwest::Client,
 +    headers: reqwest::header::HeaderMap,
 +    body: Vec<u8>,
 +) -> Result<plist::Dictionary, Error> {
-+    const ATTEMPTS: u32 = 6;
 +    let mut attempt = 0;
 +    loop {
 +        let res = client
@@ -194,8 +395,8 @@ diff -ru -x LICENSE a/plume_core/src/auth/account/mod.rs b/plume_core/src/auth/a
 +            .send()
 +            .await;
 +        match parse_response(res).await {
-+            Err(Error::GeneralHttpError { status: 502..=504, .. }) if attempt + 1 < ATTEMPTS => {
-+                tokio::time::sleep(std::time::Duration::from_millis((400u64 << attempt).min(4000))).await;
++            Err(Error::GeneralHttpError { status: 503, .. }) if attempt + 1 < GSA_ATTEMPTS => {
++                tokio::time::sleep(gsa_backoff(attempt)).await;
 +                attempt += 1;
 +            }
 +            other => return other,
@@ -203,13 +404,56 @@ diff -ru -x LICENSE a/plume_core/src/auth/account/mod.rs b/plume_core/src/auth/a
 +    }
 +}
 +
++// TETHERLY: no unwrap on a Status without `ec` or `em`
  pub fn check_error(res: &plist::Dictionary) -> Result<(), Error> {
      let res = match res.get("Status") {
          Some(plist::Value::Dictionary(d)) => d,
+         _ => &res,
+     };
+ 
+-    if res.get("ec").unwrap().as_signed_integer().unwrap() != 0 {
+-        return Err(Error::AuthSrpWithMessage(
+-            res.get("ec").unwrap().as_signed_integer().unwrap().into(),
+-            res.get("em").unwrap().as_string().unwrap().to_owned(),
+-        ));
++    let ec = res.get("ec").and_then(|v| v.as_signed_integer()).unwrap_or(0);
++    if ec != 0 {
++        let em = res.get("em").and_then(|v| v.as_string()).unwrap_or("").to_owned();
++        return Err(Error::AuthSrpWithMessage(ec.into(), em));
+     }
+ 
+     Ok(())
+ }
+ 
++/// TETHERLY: `Status.hsc` of a GrandSlam answer.
++pub fn status_hsc(res: &plist::Dictionary) -> Option<i64> {
++    match res.get("Status") {
++        Some(plist::Value::Dictionary(d)) => d.get("hsc").and_then(|v| v.as_signed_integer()),
++        _ => None,
++    }
++}
++
++/// TETHERLY: the `X-Apple-I-MD-DATA` GrandSlam sends with `hsc` 434, in `Status` or beside it.
++pub fn resync_data(res: &plist::Dictionary) -> Option<String> {
++    let find = |d: &plist::Dictionary| d.get("X-Apple-I-MD-DATA").and_then(|v| v.as_string()).map(str::to_owned);
++    match res.get("Status") {
++        Some(plist::Value::Dictionary(d)) => find(d).or_else(|| find(res)),
++        _ => find(res),
++    }
++}
++
+ pub fn decrypt_cbc(usr: &ClientVerifier<Sha256>, data: &[u8]) -> Vec<u8> {
+     let extra_data_key = create_session_key(usr, "extra data key:");
+     let extra_data_iv = create_session_key(usr, "extra data iv:");
 diff -ru -x LICENSE a/plume_core/src/auth/account/token.rs b/plume_core/src/auth/account/token.rs
 --- a/plume_core/src/auth/account/token.rs
 +++ b/plume_core/src/auth/account/token.rs
-@@ -9,9 +9,9 @@
+@@ -4,14 +4,13 @@
+ use aes_gcm::{AeadInOut, Nonce};
+ use hmac::digest::KeyInit;
+ use hmac::{Hmac, Mac};
+-use reqwest::header::{HeaderMap, HeaderValue};
+ 
  use crate::Error;
  use sha2::Sha256;
  
@@ -221,7 +465,30 @@ diff -ru -x LICENSE a/plume_core/src/auth/account/token.rs b/plume_core/src/auth
  };
  
  impl Account {
-@@ -62,16 +62,7 @@
+@@ -27,20 +26,8 @@
+ 
+         let checksum = Self::create_checksum(&sk.to_vec(), dsid, app_name);
+ 
+-        let mut gsa_headers = HeaderMap::new();
+-        gsa_headers.insert(
+-            "Content-Type",
+-            HeaderValue::from_str("text/x-xml-plist").unwrap(),
+-        );
+-        gsa_headers.insert("Accept", HeaderValue::from_str("*/*").unwrap());
+-        gsa_headers.insert(
+-            "User-Agent",
+-            HeaderValue::from_str("akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0").unwrap(),
+-        );
+-        gsa_headers.insert(
+-            "X-MMe-Client-Info",
+-            HeaderValue::from_str(&valid_anisette.get_header("x-mme-client-info")?).unwrap(),
+-        );
++        // TETHERLY: the same client info and User-Agent as the login
++        let gsa_headers = crate::auth::account::login::gsa_headers_of(&valid_anisette)?;
+ 
+         let header = RequestHeader {
+             version: "1.0.1".to_string(),
+@@ -62,16 +49,7 @@
  
          let mut buffer = Vec::new();
          plist::to_writer_xml(&mut buffer, &packet)?;
@@ -242,10 +509,27 @@ diff -ru -x LICENSE a/plume_core/src/auth/account/token.rs b/plume_core/src/auth
 diff -ru -x LICENSE a/plume_core/src/auth/account/two_factor_auth.rs b/plume_core/src/auth/account/two_factor_auth.rs
 --- a/plume_core/src/auth/account/two_factor_auth.rs
 +++ b/plume_core/src/auth/account/two_factor_auth.rs
-@@ -58,6 +58,36 @@
-         return Ok(LoginState::NeedsSMS2FAVerification(body));
-     }
+@@ -49,13 +49,51 @@
+         let status_code = res.status();
  
+         if !status_code.is_success() {
++            // TETHERLY: -22979/-22981 mean Apple sends no more texts for now but the last code
++            // still works, so the code box stays open; a 403 falls back to a trusted-device code
++            // (xtool). Anything else is an error.
++            let text = res.text().await.unwrap_or_default();
++            return match sms_refusal(status_code.as_u16(), &text) {
++                SmsRefusal::KeepCode => Ok(LoginState::NeedsSMS2FAVerification(body)),
++                SmsRefusal::UseDevice => Ok(LoginState::Needs2FAVerification),
++                SmsRefusal::Fail => Err(Error::AuthSrpWithMessage(
++                    status_code.as_u16() as i64,
++                    "Failed to send SMS 2FA to devices".to_string(),
++                )),
++            };
++        }
++
++        return Ok(LoginState::NeedsSMS2FAVerification(body));
++    }
++
 +    /// TETHERLY: like `send_sms_2fa_to_devices`, with mode "voice" (Apple calls the number).
 +    pub async fn send_voice_2fa_to_phone(&self, phone_id: u32) -> Result<LoginState, Error> {
 +        let headers = self.build_2fa_headers(true).await;
@@ -267,22 +551,69 @@ diff -ru -x LICENSE a/plume_core/src/auth/account/two_factor_auth.rs b/plume_cor
 +        let status_code = res.status();
 +
 +        if !status_code.is_success() {
-+            return Err(Error::AuthSrpWithMessage(
-+                status_code.as_u16() as i64,
+             return Err(Error::AuthSrpWithMessage(
+                 status_code.as_u16() as i64,
+-                "Failed to send SMS 2FA to devices".to_string(),
 +                "Failed to request the voice 2FA call".to_string(),
-+            ));
-+        }
-+
-+        Ok(LoginState::NeedsSMS2FAVerification(body))
-+    }
-+
-     pub async fn get_auth_extras(&self) -> Result<AuthenticationExtras, Error> {
-         let headers = self.build_2fa_headers(true);
+             ));
+         }
  
+-        return Ok(LoginState::NeedsSMS2FAVerification(body));
++        Ok(LoginState::NeedsSMS2FAVerification(body))
+     }
+ 
+     pub async fn get_auth_extras(&self) -> Result<AuthenticationExtras, Error> {
+@@ -73,7 +111,8 @@
+         if status == 201 {
+             new_state.new_state = Some(LoginState::NeedsSMS2FAVerification(VerifyBody {
+                 phone_number: PhoneNumber {
+-                    id: new_state.trusted_phone_numbers.first().unwrap().id,
++                    // TETHERLY: no panic on an empty list
++                    id: new_state.trusted_phone_numbers.first().map(|p| p.id).unwrap_or(1),
+                 },
+                 mode: "sms".to_string(),
+                 security_code: None,
+@@ -151,7 +190,11 @@
+             headers.insert("Content-Type", HeaderValue::from_static("application/json"));
+             headers.insert("Accept", HeaderValue::from_static("application/json"));
+         }
+-        headers.insert("User-Agent", HeaderValue::from_static("Xcode"));
++        // TETHERLY: the identity's User-Agent, as on every other GrandSlam request
++        headers.insert(
++            "User-Agent",
++            HeaderValue::from_str(&valid_anisette.user_agent()).unwrap_or(HeaderValue::from_static("Xcode")),
++        );
+         headers.insert("Accept-Language", HeaderValue::from_static("en-us"));
+         headers.append(
+             "X-Apple-Identity-Token",
+@@ -165,3 +208,23 @@
+         headers
+     }
+ }
++
++/// TETHERLY: what an SMS request Apple refused means for the prompt.
++#[derive(Debug, PartialEq, Eq)]
++pub enum SmsRefusal {
++    /// No more texts for now, but the last code still works.
++    KeepCode,
++    /// Texts are refused for this client: ask for a trusted-device code.
++    UseDevice,
++    Fail,
++}
++
++pub fn sms_refusal(status: u16, body: &str) -> SmsRefusal {
++    if body.contains("-22979") || body.contains("-22981") {
++        SmsRefusal::KeepCode
++    } else if status == 403 {
++        SmsRefusal::UseDevice
++    } else {
++        SmsRefusal::Fail
++    }
++}
 diff -ru -x LICENSE a/plume_core/src/auth/anisette_data.rs b/plume_core/src/auth/anisette_data.rs
 --- a/plume_core/src/auth/anisette_data.rs
 +++ b/plume_core/src/auth/anisette_data.rs
-@@ -1,10 +1,45 @@
+@@ -1,10 +1,55 @@
  use std::collections::HashMap;
 +use std::future::Future;
 +use std::pin::Pin;
@@ -299,7 +630,17 @@ diff -ru -x LICENSE a/plume_core/src/auth/anisette_data.rs b/plume_core/src/auth
 +/// Where anisette headers come from. The host's implementation walks its server list.
 +pub trait AnisetteSource: Send + Sync {
 +    fn fetch(&self) -> Pin<Box<dyn Future<Output = Result<HashMap<String, String>, String>> + Send>>;
++    /// Headers after GrandSlam asked for a resync (`hsc` 434): `sim` is its `X-Apple-I-MD-DATA`.
++    fn resync(&self, _sim: String) -> Pin<Box<dyn Future<Output = Result<HashMap<String, String>, String>> + Send>> {
++        Box::pin(async { Err("this anisette source cannot resync".to_string()) })
++    }
 +}
++
++/// The base header a source uses to hand over the User-Agent that goes with its client info. It is
++/// never sent as a header or put in `cpd`: [`AnisetteData::user_agent`] reads it.
++pub const USER_AGENT_KEY: &str = "User-Agent";
++/// Impactor's own GrandSlam User-Agent, for a source that gives none.
++const DEFAULT_USER_AGENT: &str = "akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0";
 +
 +/// Replacements for headers Impactor hard-codes.
 +#[derive(Clone, Debug, Default)]
@@ -328,7 +669,7 @@ diff -ru -x LICENSE a/plume_core/src/auth/anisette_data.rs b/plume_core/src/auth
  #[derive(Debug, Clone)]
  pub struct AnisetteData {
      pub base_headers: HashMap<String, String>,
-@@ -14,8 +49,13 @@
+@@ -14,8 +59,13 @@
  
  impl AnisetteData {
      pub async fn new(config: AnisetteConfiguration) -> Result<Self, Error> {
@@ -344,13 +685,42 @@ diff -ru -x LICENSE a/plume_core/src/auth/anisette_data.rs b/plume_core/src/auth
  
          Ok(AnisetteData {
              base_headers,
-@@ -48,24 +88,31 @@
+@@ -38,6 +88,26 @@
+         Self::new(self.config.clone()).await
+     }
+ 
++    /// TETHERLY: new headers after GrandSlam answered `hsc` 434 with `X-Apple-I-MD-DATA`.
++    pub async fn resync(&self, sim: String) -> Result<Self, crate::Error> {
++        let source = SOURCE.read().unwrap_or_else(|e| e.into_inner()).clone();
++        let Some(source) = source else {
++            return Err(Error::AnisetteSource("no anisette source to resync".into()));
++        };
++        let base_headers = source.resync(sim).await.map_err(Error::AnisetteSource)?;
++        Ok(AnisetteData { base_headers, generated_at: SystemTime::now(), config: self.config.clone() })
++    }
++
++    /// TETHERLY: the User-Agent of the identity these headers belong to. Every GrandSlam request
++    /// sends it, so provisioning, login, 2FA and token requests describe the same computer.
++    pub fn user_agent(&self) -> String {
++        self.base_headers
++            .iter()
++            .find(|(k, _)| k.eq_ignore_ascii_case(USER_AGENT_KEY))
++            .map(|(_, v)| v.clone())
++            .unwrap_or_else(|| DEFAULT_USER_AGENT.to_owned())
++    }
++
+     pub fn generate_headers(
+         &self,
+         cpd: bool,
+@@ -48,24 +118,37 @@
              panic!("Invalid data!")
          }
  
 +        let ov = overrides();
          let mut headers = self.base_headers.clone();
++        headers.retain(|k, _| !k.eq_ignore_ascii_case(USER_AGENT_KEY));
          let old_client_info = headers.remove("X-Mme-Client-Info");
++        let from_source = SOURCE.read().unwrap_or_else(|e| e.into_inner()).is_some();
  
          if client_info {
 -            let client_info = match old_client_info {
@@ -367,6 +737,10 @@ diff -ru -x LICENSE a/plume_core/src/auth/anisette_data.rs b/plume_core/src/auth
 +            let client_info = if let Some(info) = &ov.client_info {
 +                // TETHERLY: a configured client info replaces the header on every call.
 +                info.clone()
++            } else if let (true, Some(v)) = (from_source, &old_client_info) {
++                // TETHERLY: the host's source already chose the identity and provisioned with
++                // it; sending anything else would describe a different computer.
++                v.clone()
 +            } else {
 +                match old_client_info {
 +                    Some(v) => {
@@ -388,7 +762,7 @@ diff -ru -x LICENSE a/plume_core/src/auth/anisette_data.rs b/plume_core/src/auth
          }
  
          if app_info {
-@@ -73,7 +120,10 @@
+@@ -73,7 +156,10 @@
                  "X-Apple-App-Info".to_owned(),
                  "com.apple.gs.xcode.auth".to_owned(),
              );
@@ -400,7 +774,7 @@ diff -ru -x LICENSE a/plume_core/src/auth/anisette_data.rs b/plume_core/src/auth
          }
  
          if cpd {
-@@ -97,16 +147,13 @@
+@@ -97,16 +183,13 @@
          plist
      }
  
@@ -436,7 +810,16 @@ diff -ru -x LICENSE a/plume_core/src/auth/mod.rs b/plume_core/src/auth/mod.rs
  }
  
  /// Context passed to the 2FA callback so the caller can render the right prompt
-@@ -171,6 +173,8 @@
+@@ -162,6 +164,8 @@
+ pub struct TwoFactorRequest {
+     pub method: TwoFactorMethod,
+     pub trusted_phone_numbers: Vec<TrustedPhoneNumber>,
++    /// TETHERLY: Apple refused the previous code; this asks for it again
++    pub retry: bool,
+ }
+ 
+ /// How the caller chose to respond to a 2FA prompt
+@@ -171,6 +175,8 @@
      SubmitCode(String),
      /// Request a fresh code be sent via SMS to the trusted phone number with this id
      SendSms(u32),
@@ -467,6 +850,16 @@ diff -ru -x LICENSE a/plume_core/src/lib.rs b/plume_core/src/lib.rs
      #[error("Serde JSON error: {0}")]
      SerdeJson(#[from] serde_json::Error),
      #[error("RSA error: {0}")]
+@@ -86,6 +89,9 @@
+         // uncomment when debugging w/ charles proxy
+         // .danger_accept_invalid_certs(true)
+         .http1_title_case_headers()
++        // TETHERLY: a new connection for every request; GrandSlam handles reused ones badly
++        // (xtool opens a new one per request, isideload sends Connection: close)
++        .pool_max_idle_per_host(0)
+         .connection_verbose(true)
+         .build()?;
+ 
 diff -ru -x LICENSE a/plume_core/src/utils/certificate.rs b/plume_core/src/utils/certificate.rs
 --- a/plume_core/src/utils/certificate.rs
 +++ b/plume_core/src/utils/certificate.rs

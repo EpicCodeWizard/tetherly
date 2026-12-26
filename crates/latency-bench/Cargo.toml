@@ -1,0 +1,41 @@
+[package]
+name = "latency-bench"
+version = "0.1.0"
+edition = "2021"
+description = "Latency and stress bench of the backend: each area's main flows through the real core code against the mock wired phone, with shaped cables, contention, reconnect storms and startup and shutdown timing"
+publish = false
+
+[[bin]]
+name = "latency-bench"
+path = "src/main.rs"
+
+[dependencies]
+mock-phone = { path = "../mock-phone" }
+datalink = { path = "../datalink" }
+linkprobe = { path = "../linkprobe" }
+usb = { path = "../usb" }
+# the real PC side of each feature
+tetherly-core = { path = "../tetherly-core" }
+tetherly-ios = { path = "../ios" }
+# Ctx, for the host suite's feature wrapper
+tetherly-windows = { path = "../windows" }
+contacts-windows = { path = "../contacts/windows" }
+photos-windows = { path = "../photos/windows" }
+photos-ios = { path = "../photos/ios" }
+files-ios = { path = "../files/ios" }
+clipboard-ios = { path = "../clipboard/ios" }
+otpnano = { path = "../otpnano" }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+  "Win32_Foundation",
+  "Win32_Media",
+  "Win32_System_Threading",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_UI_WindowsAndMessaging",
+]

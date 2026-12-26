@@ -1,0 +1,50 @@
+[package]
+name = "mock-phone"
+version = "0.1.0"
+edition = "2021"
+description = "A mock iPhone on the cable: a usbmux daemon, lockdownd and the Tetherly app's data link services with made-up data, shaped latency and bandwidth, for tests, benches and running the app with no phone"
+publish = false
+
+[lib]
+name = "mock_phone"
+path = "src/lib.rs"
+doctest = false
+
+[[bin]]
+name = "tetherly-mock-phone"
+path = "src/bin/tetherly-mock-phone.rs"
+
+[dependencies]
+datalink = { path = "../datalink" }
+usb = { path = "../usb" }
+# TETHERLY_INSTANCE: a mock per side-by-side test copy keeps its temp folders apart
+tetherly-windows = { path = "../windows" }
+# the phone side of each service, from the same wire definitions the PC uses
+contacts-ios = { path = "../contacts/ios" }
+photos-ios = { path = "../photos/ios" }
+files-ios = { path = "../files/ios" }
+clipboard-ios = { path = "../clipboard/ios" }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+tokio-util = { version = "0.7", features = ["io-util"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+plist = { version = "1", default-features = false }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
+jpeg-encoder = "0.6"
+rand = "0.8"
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+# timeBeginPeriod: sub-millisecond cable delays need the 1 ms timer
+features = ["Win32_Media"]
+
+[dev-dependencies]
+# datalink::store::set_path: the test link's datalink.json in a temp folder
+datalink = { path = "../datalink", features = ["test-harness"] }
+# the real PC side of each feature, driven against the mock over the cable path
+contacts-windows = { path = "../contacts/windows" }
+photos-windows = { path = "../photos/windows" }
+tetherly-ios = { path = "../ios" }
+tempfile = "3"

@@ -1,0 +1,143 @@
+// Modified by Longbridge for gpui-fast.
+#![cfg(target_os = "windows")]
+
+mod directx_atlas;
+mod directx_devices;
+mod directx_renderer;
+#[doc(hidden)]
+pub mod frame_pacing;
+pub mod fast;
+#[cfg(any(test, feature = "headless-renderer"))]
+mod headless;
+
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use windows::Win32::Foundation::HWND;
+
+use directx_devices::{DirectXDevices, try_to_recover_from_device_lost};
+pub use directx_renderer::D3D11Renderer;
+#[cfg(any(test, feature = "headless-renderer"))]
+pub use headless::D3D11HeadlessRenderer;
+
+/// Text rendering preferences used by the D3D11 glyph shaders.
+#[derive(Clone, Copy)]
+pub struct FontRenderingParams {
+    pub gamma_ratios: [f32; 4],
+    pub grayscale_enhanced_contrast: f32,
+    pub subpixel_enhanced_contrast: f32,
+    pub is_bgr: bool,
+}
+
+/// Shared D3D11 devices for windows in one graphics session.
+#[derive(Clone)]
+pub struct D3D11Session {
+    pub(crate) devices: DirectXDevices,
+    fast_idle_flush: fast::atlas_pool::IdleFlush,
+    disable_direct_composition: bool,
+    invalidate_devices: Arc<AtomicBool>,
+}
+
+/// tetherly: the device set, made on a thread of its own while the platform builds its text
+/// system, so the two (each a few hundred ms on a cold start) overlap.
+static PREWARM: std::sync::Mutex<Option<std::thread::JoinHandle<Result<DirectXDevices>>>> =
+    std::sync::Mutex::new(None);
+
+/// Starts making the device set now; the first [`D3D11Session::new`] takes it.
+pub fn prewarm_devices() {
+    let mut p = PREWARM.lock().unwrap_or_else(|e| e.into_inner());
+    if p.is_some() {
+        return;
+    }
+    *p = std::thread::Builder::new()
+        .name("gpui-device-prewarm".into())
+        .spawn(DirectXDevices::new)
+        .ok();
+}
+
+fn take_devices() -> Result<DirectXDevices> {
+    let pre = PREWARM.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(Ok(Ok(d))) = pre.map(|h| h.join()) {
+        return Ok(d);
+    }
+    DirectXDevices::new()
+}
+
+impl D3D11Session {
+    /// Creates the device set shared by the windows of a platform instance.
+    pub fn new(disable_direct_composition: bool) -> Result<Self> {
+        Ok(Self {
+            devices: take_devices().context("Creating DirectX devices")?,
+            fast_idle_flush: Default::default(),
+            disable_direct_composition,
+            invalidate_devices: Arc::new(AtomicBool::new(false)),
+        })
+    }
+
+    /// Whether windows need a DirectComposition presentation target.
+    pub fn uses_direct_composition(&self) -> bool {
+        !self.disable_direct_composition
+    }
+
+    /// Creates the renderer for a window with the platform's font preferences.
+    pub fn create_renderer(
+        &self,
+        hwnd: HWND,
+        font_params: FontRenderingParams,
+    ) -> Result<D3D11Renderer> {
+        D3D11Renderer::new(
+            hwnd,
+            &self.devices,
+            self.disable_direct_composition,
+            font_params,
+            self.invalidate_devices.clone(),
+        )
+        .inspect(|renderer| fast::atlas_pool::connect(self, renderer))
+        .context("Creating DirectX renderer")
+    }
+
+    /// Rebuilds one window's resources using the recovered session's devices.
+    pub fn recover_renderer(&self, renderer: &mut D3D11Renderer) -> Result<()> {
+        renderer.handle_device_lost(&self.devices)
+            .inspect(|()| fast::atlas_pool::connect(self, renderer))
+    }
+
+    /// True for snapshots of the same session, including after device replacement.
+    pub fn same_session(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.invalidate_devices, &other.invalidate_devices)
+    }
+
+    /// Returns a check for the frame thread. On device loss the callback receives
+    /// the replacement session snapshot to install before drawing again.
+    pub fn device_monitor(
+        &self,
+        on_recovered: impl Fn(&D3D11Session) + Send + 'static,
+    ) -> impl FnMut() -> Result<()> + Send + 'static {
+        let mut graphics = self.clone();
+        move || {
+            let device_lost = unsafe { graphics.devices.device.GetDeviceRemovedReason() };
+            if let Err(error) = device_lost {
+                log::error!("DirectX device lost detected: {error:?}");
+                fast::on_device_removed(error.code().0);
+            } else if !graphics.invalidate_devices.swap(false, Ordering::Acquire) {
+                return Ok(());
+            }
+
+            // Recreating the device too soon after loss can leave windows blank.
+            std::thread::sleep(Duration::from_millis(350));
+            graphics.devices = try_to_recover_from_device_lost(|| {
+                DirectXDevices::new()
+                    .context("Failed to recreate new DirectX devices after device lost")
+            })?;
+            log::info!("DirectX devices successfully recreated.");
+
+            graphics.fast_idle_flush = Default::default();
+            on_recovered(&graphics);
+            Ok(())
+        }
+    }
+}

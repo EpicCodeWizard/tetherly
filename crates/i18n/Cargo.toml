@@ -1,0 +1,11 @@
+[package]
+name = "i18n"
+version = "0.1.0"
+edition = "2024"
+description = "The user-facing text, read from crates/i18n/en.json"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+serde_json = "1"

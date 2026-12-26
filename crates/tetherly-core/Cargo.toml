@@ -1,0 +1,84 @@
+[package]
+name = "tetherly-core"
+version = "0.7.1"
+description = "Tetherly's app logic, shared by every UI shell"
+license = "AGPL-3.0-only"
+edition = "2024"
+
+[lib]
+name = "tetherly_core"
+
+[dependencies]
+tetherly-windows = { path = "../windows" }
+gpu = { path = "../gpu" }
+# The features, run in this process through each crate's `api` module.
+tetherly-ios = { path = "../ios" }
+notifications-windows = { path = "../notifications/windows" }
+clipboard-windows = { path = "../clipboard/windows" }
+files-windows = { path = "../files/windows" }
+camera-windows = { path = "../camera/windows" }
+screen-mirror-windows = { path = "../screen-mirror/windows" }
+mirror-window = { path = "../mirror-window" }
+airplay-windows = { path = "../airplay/windows" }
+microphone-windows = { path = "../microphone/windows" }
+remote-control-windows = { path = "../remote-control/windows" }
+phone-windows = { path = "../phone/windows" }
+contacts-windows = { path = "../contacts/windows" }
+photos-windows = { path = "../photos/windows" }
+hosted-network-windows = { path = "../hosted-network/windows" }
+bluetooth = { path = "../bluetooth" }
+linkprobe = { path = "../linkprobe" }
+datalink = { path = "../datalink" }
+usb = { path = "../usb" }
+# Installs the iPhone app with Impactor's libraries (account, anisette, signing, usbmux install).
+sideload = { path = "../sideload" }
+tokio = { version = "1", default-features = false, features = ["sync", "rt-multi-thread", "time", "io-util"] }
+tokio-util = "0.7"
+logging = { path = "../logging" }
+# User-facing text, from app/src/i18n/en.json.
+i18n = { path = "../i18n" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# onboarding: the pairing QR code (rendered as SVG by hand) and its one-time token
+qrcode = { version = "0.14", default-features = false }
+rand = "0.8"
+# the elevated helper's request MACs (HMAC-SHA256, constant-time verify)
+hmac = "0.12"
+sha2 = "0.10"
+
+
+[features]
+# mimalloc as the allocator of the whole process.
+mimalloc = ["tetherly-windows/mimalloc"]
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+  "Foundation",
+  "Foundation_Metadata",
+  "Win32_Foundation",
+  "Win32_Graphics_Direct3D",
+  "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_Dxgi",
+  "Win32_Graphics_Dxgi_Common",
+  "Win32_Graphics_Gdi",
+  "Win32_Globalization",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Console",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_IO",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Kernel",
+  "Win32_System_Pipes",
+  "Win32_System_Registry",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_UI_HiDpi",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+]
+

@@ -1,0 +1,116 @@
+[package]
+name = "tetherly-gpui"
+# the app's version: the installers, the exe's version resource, the updater's current version
+# and the release tag (v<version>) all come from here
+version = "0.7.1"
+description = "A Microsoft Phone Link alternative for iPhone"
+authors = ["Sarvesh Madullapalli"]
+license = "AGPL-3.0-only"
+repository = "https://github.com/EpicCodeWizard/tetherly"
+homepage = "https://tetherly.tools/"
+edition = "2024"
+publish = false
+build = "build.rs"
+
+# tetherly.exe, the name every earlier release installed: shortcuts, the start at sign-in Run
+# value, firewall rules, the microphone's scheduled-task copy and `--tool` children look for it
+[[bin]]
+name = "tetherly"
+path = "src/main.rs"
+
+[dependencies]
+tetherly-core = { path = "../tetherly-core" }
+tetherly-windows = { path = "../windows" }
+i18n = { path = "../i18n" }
+# pinned together: gpui-fast's crates move as one (gpui-fastest.md, section 7); the workspace
+# [patch] swaps in vendor/gpui-fast-d3d11 (waitable swap chain, Present(1))
+gpui-kit = { version = "=1.1.0", default-features = false, features = ["gpui-fast", "component", "assets"] }
+gpui-fast = "=0.1.24"
+anyhow = "1"
+futures = "0.3"
+raw-window-handle = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# the updater's network half (src/update_net.rs); both already in the lockfile
+ureq = "2"
+minisign-verify = "0.3"
+# glyph outlines for the probe rail's turned label (already built for usvg's fontdb)
+ttf-parser = "0.25"
+
+[build-dependencies]
+# the exe's icon and version resource (res/app.rc)
+embed-resource = "3"
+# vcruntime linked in, ucrt from windows: no VC++ redistributable needed
+static_vcruntime = "3"
+# the stale-IPA guard (build.rs): resources/ios/Tetherly.ipa against the tetherly-ios sources
+ipa-stamp = { path = "../ipa-stamp" }
+
+[features]
+mimalloc = ["tetherly-core/mimalloc"]
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_HiDpi",
+    "Win32_Graphics_Gdi",
+    # tray and autostart
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_System_Registry",
+    # av capture and photos video
+    "Win32_Media_MediaFoundation",
+    "Win32_Media_Audio",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_System_Threading",
+    # photos dates and files
+    "Win32_Globalization",
+    "Win32_Storage_FileSystem",
+]
+
+# The installers, built with cargo-packager 0.11.8 (`cargo packager --release` or `--profile dist`,
+# from this folder; scripts/make-release.ps1 and the release workflow run it). The output matches
+# the earlier releases: Tetherly_<version>_x64-setup.exe (NSIS, per user, %LOCALAPPDATA%\Tetherly)
+# and Tetherly_<version>_x64_en-US.msi (per machine, Program Files\Tetherly, the same UpgradeCode),
+# once the release step renames packager's tetherly_* outputs. scripts/stage-bundle.ps1 or
+# .github/scripts/stage-bundle.sh fill bundle-staging/ first. Signing for the updater is a separate
+# step (`cargo packager signer sign`), so no key is read here.
+[package.metadata.packager]
+productName = "Tetherly"
+identifier = "app.tetherly.control"
+publisher = "Sarvesh Madullapalli"
+copyright = "Copyright © 2026 Sarvesh Madullapalli All Rights Reserved"
+category = "Productivity"
+homepage = "https://tetherly.tools/"
+formats = ["nsis", "wix"]
+icons = ["assets/shell/tray.ico"]
+binaries = [{ path = "tetherly", main = true }]
+# bin/ lands beside tetherly.exe, setup/ in <install dir>\setup (what the setup steps install from)
+resources = [
+    { src = "bundle-staging/bin", target = "" },
+    { src = "bundle-staging/setup", target = "setup" },
+]
+
+[package.metadata.packager.windows]
+allowDowngrades = true
+
+[package.metadata.packager.nsis]
+template = "packaging/installer.nsi"
+installMode = "currentUser"
+compression = "lzma"
+installerIcon = "assets/shell/tray.ico"
+languages = ["English"]
+customLanguageFiles = { English = "packaging/English.nsh" }
+
+[package.metadata.packager.wix]
+template = "packaging/main.wxs"
+languages = ["en-US"]
+fragmentPaths = ["packaging/fragment.wxs"]
+componentGroupRefs = ["TetherlyUninstallCleanup"]

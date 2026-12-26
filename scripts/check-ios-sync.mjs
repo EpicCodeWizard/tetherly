@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Fails when this repo and the tetherly-ios checkout disagree on what they share:
-// - the clipboard test vectors copied into src-tauri/crates/tests/data/clipboard/vectors
+// - the clipboard test vectors copied into crates/tests/data/clipboard/vectors
 //   (byte for byte against tetherly-ios/protocol/test-vectors)
 // - the URL scheme, the Windows clipboard type prefix and the app's bundle IDs
 // - an ios-pin.json SHA-256 that isn't one
@@ -43,7 +43,7 @@ if (!fs.existsSync(path.join(iosDir, "Package.swift"))) {
 }
 
 // clipboard test vectors, byte for byte
-const deskVectors = path.join(appDir, "src-tauri/crates/tests/data/clipboard/vectors");
+const deskVectors = path.join(appDir, "crates/tests/data/clipboard/vectors");
 const iosVectors = path.join(iosDir, "protocol/test-vectors");
 for (const name of fs.readdirSync(deskVectors).sort()) {
   const mine = path.join(deskVectors, name);
@@ -57,9 +57,9 @@ for (const name of fs.readdirSync(deskVectors).sort()) {
 }
 
 // URL scheme: the desktop's pairing links against the iOS app's registered scheme
-const pairScheme = grab(appDir, "src-tauri/crates/clipboard/ios/src/app/pairing.rs",
+const pairScheme = grab(appDir, "crates/clipboard/ios/src/app/pairing.rs",
   /PAIR_PREFIX:\s*&str\s*=\s*"([a-z][a-z0-9+.-]*):\/\//, "clipboard pairing scheme");
-const flowScheme = grab(appDir, "src-tauri/src/pairflow.rs",
+const flowScheme = grab(appDir, "crates/tetherly-core/src/pairflow.rs",
   /format!\(\s*"([a-z][a-z0-9+.-]*):\/\/pair\?/, "setup pairing scheme");
 const plist = (() => { try { return read(iosDir, "Info.plist"); } catch { fail("Info.plist missing in tetherly-ios"); return ""; } })();
 const schemesBlock = plist.match(/<key>CFBundleURLSchemes<\/key>\s*<array>([\s\S]*?)<\/array>/);
@@ -72,7 +72,7 @@ for (const [what, s] of [["clipboard pairing", pairScheme], ["setup pairing", fl
 }
 
 // Windows clipboard type prefix
-const deskPrefix = grab(appDir, "src-tauri/crates/clipboard/ios/src/core/model.rs",
+const deskPrefix = grab(appDir, "crates/clipboard/ios/src/core/model.rs",
   /WIN_UTI_PREFIX:\s*&str\s*=\s*"([^"]+)"/, "clipboard type prefix (desktop)");
 const iosPrefix = grab(iosDir, "Sources/ClipboardCore/Model.swift",
   /windowsPrefix\s*=\s*"([^"]+)"/, "clipboard type prefix (iOS)");
@@ -81,7 +81,7 @@ if (deskPrefix && iosPrefix && deskPrefix !== iosPrefix) {
 }
 
 // bundle IDs: what the installer signs against what the app is built with
-const deskBundle = grab(appDir, "src-tauri/crates/sideload/src/bundleid.rs",
+const deskBundle = grab(appDir, "crates/sideload/src/bundleid.rs",
   /const PLAIN:\s*&str\s*=\s*"([^"]+)"/, "bundle ID (desktop)");
 const yml = (() => { try { return read(iosDir, "xtool.yml"); } catch { fail("xtool.yml missing in tetherly-ios"); return ""; } })();
 const ymlIds = [...yml.matchAll(/^\s*bundleID:\s*(\S+)\s*$/gm)].map((m) => m[1]);
